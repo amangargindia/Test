@@ -102,6 +102,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("useProjectColor", true)
         set(v) { sp.edit { putBoolean("useProjectColor", v) }; bump() }
 
+    /** Voice typing settings, as JSON (see voice.VoiceConfig). */
+    var voiceJson: String?
+        get() = sp.getString("voice", null)
+        set(v) { sp.edit { putString("voice", v) }; bump() }
+
     // ---------- AI access (local API) ----------
     var apiEnabled: Boolean
         get() = sp.getBoolean("apiEnabled", false)

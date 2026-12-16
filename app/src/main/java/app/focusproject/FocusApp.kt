@@ -30,6 +30,8 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
     lateinit var timer: TimerController; private set
     lateinit var links: app.focusproject.notes.LinkPreviews; private set
     val api by lazy { app.focusproject.api.ApiServer(this) }
+    val models by lazy { app.focusproject.voice.ModelStore(this, appScope) }
+    val whisper by lazy { app.focusproject.voice.WhisperEngine(models) }
     /** Last problem starting AI access, shown in Settings. */
     @Volatile var apiError: String? = null
 

@@ -1,139 +1,106 @@
 package app.focusproject.notes
 
 import android.Manifest
-import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
-import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MicOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import app.focusproject.FocusApp
+import app.focusproject.voice.AndroidInput
+import app.focusproject.voice.DownloadState
+import app.focusproject.voice.SpeechInput
+import app.focusproject.voice.SpeechListener
+import app.focusproject.voice.VoiceConfig
+import app.focusproject.voice.WhisperInput
+import app.focusproject.voice.WhisperModels
 
-/**
- * Speech to text with Android's own recogniser. On phones that have it, recognition runs on the
- * device (offline, nothing leaves the phone). Dictation keeps listening across pauses until
- * stopped, inserting each finished phrase.
- */
-class Dictation(
-    private val context: Context,
-    private val onPartial: (String) -> Unit,
-    private val onFinal: (String) -> Unit,
-    private val onListening: (Boolean) -> Unit,
-    private val onError: (String) -> Unit,
-) {
-    private var recognizer: SpeechRecognizer? = null
-    private var active = false
-
-    val available: Boolean get() = SpeechRecognizer.isRecognitionAvailable(context) ||
-        (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context))
-
-    fun start() {
-        if (active) return
-        active = true
-        onListening(true)
-        listen()
-    }
-
-    fun stop() {
-        active = false
-        recognizer?.stopListening()
-        recognizer?.destroy()
-        recognizer = null
-        onPartial("")
-        onListening(false)
-    }
-
-    private fun create(): SpeechRecognizer =
-        if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context))
-            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-        else SpeechRecognizer.createSpeechRecognizer(context)
-
-    private fun listen() {
-        val r = recognizer ?: create().also { recognizer = it }
-        r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-            override fun onPartialResults(partial: Bundle?) {
-                partial?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let(onPartial)
-            }
-            override fun onResults(results: Bundle?) {
-                results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let(onFinal)
-                onPartial("")
-                if (active) listen()
-            }
-            override fun onError(error: Int) {
-                when (error) {
-                    // Silence or nothing understood: keep listening.
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> if (active) listen()
-                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> if (active) { recognizer?.destroy(); recognizer = null; listen() }
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> { onError("Microphone permission is needed"); stop() }
-                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> {
-                        onError("Speech recognition needs a connection on this phone. Download an offline speech pack in Android settings to dictate offline.")
-                        stop()
-                    }
-                    else -> { onError("Speech recognition stopped (code $error)"); stop() }
-                }
-            }
-        })
-        r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
-            if (Build.VERSION.SDK_INT >= 33) putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY)
-        })
-    }
+/** State of a dictation button: [partial] is shown while a phrase is heard or written. */
+class DictationState {
+    var listening by mutableStateOf(false)
+    var partial by mutableStateOf("")
+    /** "listening", "writing" or "". */
+    var status by mutableStateOf("")
+    var level by mutableFloatStateOf(0f)
 }
 
-/** State of a dictation button: [partial] is the phrase being heard right now. */
-class DictationState { var listening by mutableStateOf(false); var partial by mutableStateOf("") }
+/** Creates the speech input chosen in Voice settings. */
+fun speechInput(app: FocusApp, listener: SpeechListener): SpeechInput {
+    val cfg = VoiceConfig.load(app.prefs)
+    return if (cfg.engine == VoiceConfig.ENGINE_ANDROID) AndroidInput(app, listener)
+    else WhisperInput(app.whisper, { VoiceConfig.load(app.prefs) }, listener)
+}
+
+/** Null if dictation can start, else what is missing: "model" (no Whisper model) or a message. */
+fun dictationBlocker(app: FocusApp): String? {
+    val cfg = VoiceConfig.load(app.prefs)
+    if (cfg.engine == VoiceConfig.ENGINE_ANDROID) return null
+    app.whisper.unsupportedReason?.let { return it }
+    val m = WhisperModels.byId(cfg.model)
+    return if (m == null || !app.models.installed(m)) "model" else null
+}
 
 /**
  * A microphone button. Tap to start dictating, tap again to stop. Each finished phrase goes to [onText].
+ * Uses Whisper on the phone unless Voice settings say otherwise.
  */
 @Composable
 fun MicButton(state: DictationState, onError: (String) -> Unit, onText: (String) -> Unit) {
     val context = LocalContext.current
+    val app = context.applicationContext as FocusApp
     val textCallback by rememberUpdatedState(onText)
     val errorCallback by rememberUpdatedState(onError)
-    val dictation = remember {
-        Dictation(context, onPartial = { state.partial = it }, onFinal = { textCallback(it) },
-            onListening = { state.listening = it }, onError = { errorCallback(it) })
+    var needModel by remember { mutableStateOf(false) }
+    val input = remember {
+        speechInput(app, object : SpeechListener {
+            override fun onStatus(status: String) {
+                state.status = status
+                state.partial = when (status) { "writing" -> "Writing..."; "listening" -> "Listening..."; else -> "" }
+                state.listening = status.isNotEmpty()
+            }
+            override fun onLevel(level: Float) { state.level = level }
+            override fun onPartial(text: String) { state.partial = text }
+            override fun onFinal(text: String) { textCallback(text) }
+            override fun onError(message: String) { errorCallback(message) }
+        })
     }
-    DisposableEffect(Unit) { onDispose { dictation.stop() } }
+    DisposableEffect(Unit) { onDispose { input.stop() } }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) dictation.start() else errorCallback("Allow the microphone to dictate")
+        if (ok) input.start() else errorCallback("Allow the microphone to dictate")
     }
     val toggle = {
+        val blocker = dictationBlocker(app)
         when {
-            state.listening -> dictation.stop()
-            !dictation.available -> errorCallback("This phone has no speech recognition service")
-            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> dictation.start()
+            state.listening -> input.stop()
+            blocker == "model" -> needModel = true
+            blocker != null -> errorCallback(blocker)
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> input.start()
             else -> permission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
@@ -141,6 +108,54 @@ fun MicButton(state: DictationState, onError: (String) -> Unit, onText: (String)
         colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
         Icon(Icons.Outlined.MicOff, "Stop dictation", tint = MaterialTheme.colorScheme.onErrorContainer)
     } else IconButton(onClick = toggle) { Icon(Icons.Outlined.Mic, "Dictate") }
+
+    if (needModel) ModelSetupDialog(app, onDismiss = { needModel = false }, onReady = { needModel = false; toggle() })
+}
+
+/** Offers the recommended Whisper model, shows download progress, and selects it when done. */
+@Composable
+fun ModelSetupDialog(app: FocusApp, onDismiss: () -> Unit, onReady: () -> Unit) {
+    val download by app.models.state.collectAsState()
+    val changed by app.models.changed.collectAsState()
+    val cfg = remember(changed) { VoiceConfig.load(app.prefs) }
+    val installed = remember(changed) { app.models.installedModels() }
+    val recommended = WhisperModels.byId(WhisperModels.RECOMMENDED)!!
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Set up Whisper") },
+        text = {
+            Column {
+                Text("Speech is turned into text on this phone by Whisper. It needs a speech model once; after that it works offline.",
+                    style = MaterialTheme.typography.bodyMedium)
+                if (installed.isNotEmpty() && cfg.model !in installed.map { it.id }) {
+                    Text("Downloaded: ${installed.joinToString { it.label }}", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+                }
+                when (val d = download) {
+                    is DownloadState.Running -> {
+                        val frac = if (d.total > 0) d.done.toFloat() / d.total else 0f
+                        Text("Downloading ${WhisperModels.byId(d.id)?.label ?: d.id}: ${d.done / 1_000_000} of ${d.total / 1_000_000} MB",
+                            Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall)
+                        LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                    }
+                    is DownloadState.Failed -> Text("Download failed: ${d.message}", Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall)
+                    DownloadState.Idle -> Text("Recommended: ${recommended.label}, ${recommended.sizeMb} MB. More models and every setting are in Settings, Voice typing.",
+                        Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            val first = installed.firstOrNull()
+            if (first != null) TextButton(onClick = { VoiceConfig.save(app.prefs, cfg.copy(model = first.id, engine = VoiceConfig.ENGINE_WHISPER)); onReady() }) {
+                Text("Use ${first.label}")
+            } else if (download !is DownloadState.Running) TextButton(onClick = {
+                app.models.download(recommended) {
+                    VoiceConfig.save(app.prefs, VoiceConfig.load(app.prefs).copy(model = recommended.id, engine = VoiceConfig.ENGINE_WHISPER))
+                }
+            }) { Text("Download ${recommended.sizeMb} MB") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(if (download is DownloadState.Running) "Hide" else "Not now") } },
+    )
 }
 
 /** Inserts dictated [phrase] into [text] at [cursor], with sensible spacing. Returns the new text and cursor. */

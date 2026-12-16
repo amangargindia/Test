@@ -44,6 +44,7 @@ import app.focusproject.MainActivity
 import app.focusproject.data.SessionState
 import app.focusproject.ui.screens.CinematicScreen
 import app.focusproject.ui.screens.HomeScreen
+import app.focusproject.ui.screens.VoiceSettingsScreen
 import app.focusproject.ui.screens.LogDetailScreen
 import app.focusproject.ui.screens.LogsScreen
 import app.focusproject.ui.screens.NoteEditorScreen
@@ -74,6 +75,7 @@ object Routes {
         "note/$noteId?taskId=${taskId ?: ""}&title=${android.net.Uri.encode(title ?: "")}"
     fun notebook(taskId: String) = "notebook/$taskId"
     const val CARDS = "cards"
+    const val VOICE = "voice"
     fun deck(deckId: String) = "deck/$deckId"
     fun card(deckId: String, cardId: String) = "card/$deckId/$cardId"
     fun study(deckId: String) = "study/$deckId"
@@ -180,6 +182,7 @@ fun AppRoot(activity: MainActivity) {
             composable(Routes.TIMER) { TimerScreen(vm, nav, activity) }
             composable(Routes.PROJECTS) { ProjectsScreen(vm, nav) }
             composable(Routes.SETTINGS) { SettingsScreen(vm, nav) }
+            composable(Routes.VOICE) { VoiceSettingsScreen(vm, nav) }
             composable("start/{taskId}") { e -> StartSessionScreen(vm, nav, e.arguments?.getString("taskId")!!) }
             composable("review/{sessionId}") { e -> ReviewScreen(vm, nav, e.arguments?.getString("sessionId")!!) }
             composable("note/{noteId}?taskId={taskId}&title={title}",

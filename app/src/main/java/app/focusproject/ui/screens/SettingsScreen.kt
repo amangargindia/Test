@@ -1,6 +1,9 @@
 package app.focusproject.ui.screens
 
 import app.focusproject.api.ApiService
+import app.focusproject.voice.VoiceConfig
+import app.focusproject.voice.WhisperModels
+import app.focusproject.ui.Routes
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
@@ -224,8 +227,18 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                 }
             }
 
+            SectionTitle("Voice typing")
+            Card(Modifier.fillMaxWidth().clickable { nav.navigate(Routes.VOICE) }) {
+                Column(Modifier.padding(16.dp)) {
+                    val vc = VoiceConfig.load(prefs)
+                    Text(if (vc.engine == "whisper") "Whisper on this phone" + (WhisperModels.byId(vc.model)?.let { " · ${it.label}" } ?: " · no model yet")
+                        else "Phone's recogniser", style = MaterialTheme.typography.titleSmall)
+                    Text("Models, language, accuracy, pauses and a live test", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
             // ===== Voice =====
-            SectionTitle("Voice")
+            SectionTitle("Spoken coach")
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     ToggleRow("Speak", prefs.ttsEnabled) { prefs.ttsEnabled = it }

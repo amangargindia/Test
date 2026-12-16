@@ -14,8 +14,24 @@ android {
         applicationId = "app.focusproject"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
+        ndk {
+            // Phones (64-bit ARM) and the 64-bit emulator.
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+        externalNativeBuild {
+            cmake {
+                arguments += listOf("-DANDROID_STL=c++_static")
+            }
+        }
+    }
+    ndkVersion = "27.0.12077973"
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     // One fixed key for every build, so a new APK always installs over the old one
@@ -49,6 +65,8 @@ android {
             it.maxHeapSize = "3g"
             // Robolectric downloads Android jars; use Google's Maven Central mirror.
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+            // Optional real Whisper check: -PwhisperDir=<folder with a host libfocuswhisper.so, models and jfk.wav>
+            it.systemProperty("whisper.dir", (project.findProperty("whisperDir") ?: "").toString())
         }
     }
     // Room schema history, readable by the migration tests (debug only; release is unaffected).
