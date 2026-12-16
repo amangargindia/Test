@@ -123,6 +123,14 @@ fun AppRoot(activity: MainActivity) {
     LaunchedEffect(request) {
         if (request != null && vm.repo.dao.runningSession() != null && route != Routes.TIMER) nav.navigate(Routes.TIMER)
     }
+    // Widget taps open a screen.
+    val routeRequest = activity.routeRequest.value
+    LaunchedEffect(routeRequest) {
+        val r = routeRequest ?: return@LaunchedEffect
+        if (!app.prefs.onboardingDone) return@LaunchedEffect
+        if (r.route.startsWith("start/") && vm.repo.dao.runningSession() != null) nav.navigate(Routes.TIMER)
+        else nav.navigate(r.route) { launchSingleTop = true }
+    }
     // A finished session always gets its review screen, opened automatically once per session
     // (the database flow can briefly lag behind a just-saved review).
     LaunchedEffect(unreviewed?.id, route) {

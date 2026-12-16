@@ -91,6 +91,17 @@ class BackupManager(
         }
     }
 
+    /** Writes a full copy to a document the user picked, for example in Google Drive. */
+    suspend fun exportTo(uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val bytes = Repository.json.encodeToString(Snapshot.serializer(), repo.snapshot(BuildConfig.VERSION_NAME)).toByteArray()
+            context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: error("Could not open the file")
+            null
+        }.getOrElse { it.message ?: it.javaClass.simpleName }
+    }
+
+    fun suggestedName(): String = "focus-${stamp.format(Date())}-copy.json"
+
     private fun writeInternal(name: String, bytes: ByteArray) {
         val tmp = File(internalDir, "$name.tmp")
         tmp.outputStream().use { it.write(bytes); it.fd.sync() }

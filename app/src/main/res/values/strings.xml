@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_timer_name">Focus timer</string>
+    <string name="widget_timer_description">The running session with a live clock, and buttons to break, resume and end.</string>
+    <string name="widget_today_name">Today</string>
+    <string name="widget_today_description">Today\'s focus, streak, goals and the last seven days.</string>
+    <string name="widget_tasks_name">Tasks</string>
+    <string name="widget_tasks_description">Unlocked tasks of the current phase with their time. Tap one to start it.</string>
+</resources>

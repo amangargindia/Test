@@ -86,7 +86,7 @@ class AppFlowTest {
         click("Save")
         waitDb { dao.activeProject()!!.selectedPhaseId!!.let { dao.habits(it).isNotEmpty() } }
         click("Add task")
-        type("Task, for example Class 6", "Class 6")
+        type("Task, for example Chapter 2", "Class 6")
         click("Save")
         waitText("Class 6")
         val phaseId = runBlocking { dao.activeProject()!!.selectedPhaseId!! }
@@ -136,6 +136,9 @@ class AppFlowTest {
         click("Mathematics · Class 6")
         waitText("Timeline")
         rule.onNodeWithContentDescription("Back").performClick()
+        waitText("Mathematics · Class 6")
+        rule.onNodeWithContentDescription("Back").performClick()
+        waitText("Statistics")
 
         // ---------- notes, with autosave ----------
         click("Notes")
@@ -144,6 +147,26 @@ class AppFlowTest {
         rule.waitUntil(5_000) { runBlocking { dao.allNotes().isNotEmpty() } }
         rule.onNodeWithContentDescription("Back").performClick()
         waitText("Formulas")
+
+        // ---------- flashcards ----------
+        click("Cards")
+        rule.onNodeWithContentDescription("New deck").performClick()
+        type("Name, for example Trigonometry", "Formulas deck")
+        click("Save")
+        waitDb { dao.decks().isNotEmpty() }
+        rule.onNodeWithContentDescription("New card").performClick()
+        type("Question", "Area of a circle")
+        type("Answer", "pi r squared")
+        click("Save")
+        waitDb { dao.decks().single().let { dao.cards(it.id).size == 1 } }
+        click("Study")
+        click("Show answer")
+        click("Good")
+        waitDb { dao.cards(dao.decks().single().id).single().reps == 1 }
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.waitForIdle()
+        runCatching { rule.onNodeWithContentDescription("Back").performClick() }
+        rule.waitForIdle()
 
         // ---------- settings ----------
         click("Focus")

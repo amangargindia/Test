@@ -29,6 +29,9 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
     lateinit var speaker: Speaker; private set
     lateinit var timer: TimerController; private set
     lateinit var links: app.focusproject.notes.LinkPreviews; private set
+    val api by lazy { app.focusproject.api.ApiServer(this) }
+    /** Last problem starting AI access, shown in Settings. */
+    @Volatile var apiError: String? = null
 
     /** Break segments whose "break is over" alert was already shown in this process. */
     val breakOverAnnounced: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
@@ -48,7 +51,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         timer = TimerController(this)
         links = app.focusproject.notes.LinkPreviews(this, db.dao())
 
-        repo.onDataChanged = { backup.requestSoon() }
+        repo.onDataChanged = { backup.requestSoon(); app.focusproject.widget.WidgetUpdater.request(this) }
         repo.onSegmentsChanged = { calendar.requestSync() }
 
         createChannels()
@@ -65,6 +68,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
             prefs.lastVersionCode = BuildConfig.VERSION_CODE
             timer.restoreAfterProcessStart()
             calendar.requestSync()
+            if (prefs.apiEnabled) app.focusproject.api.ApiService.sync(this@FocusApp)
         }
     }
 
@@ -81,10 +85,17 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
                 description = "Pomodoro transitions and reminders"
             }
         )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_API, "AI access", NotificationManager.IMPORTANCE_MIN).apply {
+                description = "Shown while an AI may connect to the app"
+                setShowBadge(false)
+            }
+        )
     }
 
     companion object {
         const val CH_TIMER = "timer"
         const val CH_ALERTS = "alerts"
+        const val CH_API = "api"
     }
 }

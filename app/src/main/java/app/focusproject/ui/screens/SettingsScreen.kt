@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.api.ApiService
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
@@ -63,7 +64,7 @@ import app.focusproject.ui.formatTime
 import kotlinx.coroutines.launch
 
 @SuppressLint("BatteryLife")
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
     val app = vm.app
@@ -85,6 +86,10 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
     }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) pendingRestore = { app.backup.readUri(uri) }
+    }
+
+    val exportCopy = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        if (uri != null) scope.launch { vm.toast(app.backup.exportTo(uri)?.let { "Copy failed: $it" } ?: "Copy saved") }
     }
 
     // ---------- calendar ----------
@@ -137,6 +142,56 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                     Row {
                         TextButton(onClick = { backups = app.backup.listAll(); showRestore = true }) { Text("Restore a backup") }
                         TextButton(onClick = { pickFile.launch(arrayOf("application/json", "*/*")) }) { Text("Restore from file") }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    Text("Google backup", style = MaterialTheme.typography.titleSmall)
+                    Text("Your data and settings are also included in Android's backup to your Google account, and move with you to a new phone. " +
+                        "Turn it on in Android Settings, Google, Backup.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { exportCopy.launch(app.backup.suggestedName()) }) { Text("Save a copy to Drive or elsewhere") }
+                }
+            }
+
+            // ===== Appearance =====
+            SectionTitle("Appearance and notes")
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    ToggleRow("App colour follows the project colour", prefs.useProjectColor) { prefs.useProjectColor = it }
+                    ToggleRow("Show previews for links in notes", prefs.linkPreviews) { prefs.linkPreviews = it }
+                }
+            }
+
+            // ===== AI access =====
+            SectionTitle("AI access")
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Lets an AI read and control everything in the app through a local API (REST, OpenAPI and MCP). It needs the key below.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ToggleRow("Allow AI access", prefs.apiEnabled) { prefs.apiEnabled = it; ApiService.sync(ctx) }
+                    ToggleRow("Allow devices on the same Wi-Fi", prefs.apiLan) { prefs.apiLan = it; if (prefs.apiEnabled) { app.api.stop(); ApiService.sync(ctx) } }
+                    ToggleRow("Allow changes (off means read only)", prefs.apiAllowWrites) { prefs.apiAllowWrites = it }
+                    NumberField("Port", prefs.apiPort, { it?.takeIf { v -> v in 1024..65535 }?.let { v -> prefs.apiPort = v } }, Modifier.fillMaxWidth())
+                    app.apiError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                    if (prefs.apiEnabled) {
+                        val base = ApiService.address(ctx, prefs.apiPort, prefs.apiLan)
+                        val token = prefs.apiToken
+                        val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+                        fun copy(label: String, text: String) { clip.setText(androidx.compose.ui.text.AnnotatedString(text)); vm.toast("$label copied") }
+                        Gap()
+                        Text("Address  $base", style = MaterialTheme.typography.bodyMedium)
+                        Text("Key  ${token.take(6)}...${token.takeLast(4)}", style = MaterialTheme.typography.bodyMedium)
+                        Text("MCP  $base/mcp    OpenAPI  $base/v1/openapi.json", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        androidx.compose.foundation.layout.FlowRow {
+                            TextButton(onClick = { copy("Key", token) }) { Text("Copy key") }
+                            TextButton(onClick = { copy("Address", base) }) { Text("Copy address") }
+                            TextButton(onClick = {
+                                copy("MCP settings", "{\n  \"mcpServers\": {\n    \"focus\": {\n      \"type\": \"http\",\n      \"url\": \"$base/mcp\",\n" +
+                                    "      \"headers\": { \"Authorization\": \"Bearer $token\" }\n    }\n  }\n}")
+                            }) { Text("Copy MCP settings") }
+                            TextButton(onClick = { copy("Example", "curl -H \"Authorization: Bearer $token\" $base/v1/actions/get_overview -X POST -d '{}'") }) { Text("Copy example") }
+                            TextButton(onClick = { prefs.newApiToken(); vm.toast("New key made. Old key no longer works.") }) { Text("New key") }
+                        }
+                        Text("Anyone with the key can see and change your data. Keep Wi-Fi access off unless you need it.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

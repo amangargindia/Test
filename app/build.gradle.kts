@@ -86,6 +86,11 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-service:2.9.4")
     implementation("androidx.navigation:navigation-compose:2.9.5")
     implementation("androidx.documentfile:documentfile:1.1.0")
+    // Builds a full Material 3 colour scheme from the project's colour.
+    implementation("com.materialkolor:material-kolor:4.0.5")
+    // Home-screen widgets.
+    implementation("androidx.glance:glance-appwidget:1.1.1")
+    implementation("androidx.glance:glance-material3:1.1.1")
     implementation("androidx.work:work-runtime-ktx:2.10.5")
 
     implementation("androidx.room:room-runtime:2.8.3")

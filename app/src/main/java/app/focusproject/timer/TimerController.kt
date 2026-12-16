@@ -25,8 +25,8 @@ class TimerController(private val app: FocusApp) {
     private val repo get() = app.repo
     private val dao get() = app.repo.dao
 
-    suspend fun start(taskId: String, mode: String, goal: String, focusMinutes: Int?, breakMinutes: Int?) {
-        val s = repo.startSession(taskId, mode, goal, focusMinutes, breakMinutes)
+    suspend fun start(taskId: String, mode: String, goal: String, focusMinutes: Int?, breakMinutes: Int?, source: String = "user") {
+        val s = repo.startSession(taskId, mode, goal, focusMinutes, breakMinutes, source)
         TimerService.start(app)
         scheduleNextAlarm()
         if (app.prefs.speakStart) {
@@ -36,8 +36,8 @@ class TimerController(private val app: FocusApp) {
         }
     }
 
-    suspend fun startBreak(reason: BreakReason? = null, auto: Boolean = false) {
-        repo.startBreak(reason = reason, source = if (auto) "system" else "user")
+    suspend fun startBreak(reason: BreakReason? = null, auto: Boolean = false, source: String = "user") {
+        repo.startBreak(reason = reason, source = if (auto) "system" else source)
         TimerService.refresh(app)
         scheduleNextAlarm()
         if (app.prefs.speakTransitions) {
@@ -47,15 +47,15 @@ class TimerController(private val app: FocusApp) {
         }
     }
 
-    suspend fun resume(reason: BreakReason, text: String) {
-        repo.resumeFocus(reason, text)
+    suspend fun resume(reason: BreakReason, text: String, source: String = "user") {
+        repo.resumeFocus(reason, text, source)
         TimerService.refresh(app)
         scheduleNextAlarm()
         if (app.prefs.speakTransitions) app.speaker.say("Back to focus.")
     }
 
-    suspend fun end(breakReason: BreakReason? = null, breakText: String = "") {
-        val ended = repo.endSession(breakReason = breakReason, breakText = breakText)
+    suspend fun end(breakReason: BreakReason? = null, breakText: String = "", source: String = "user"): app.focusproject.data.Session? {
+        val ended = repo.endSession(breakReason = breakReason, breakText = breakText, source = source)
         cancelAlarm()
         TimerService.stop(app)
         app.appScope.launch { app.backup.backup(BackupManager.KIND_AUTO) }
@@ -63,6 +63,7 @@ class TimerController(private val app: FocusApp) {
             val mins = ended.focusMs / 60_000
             app.speaker.say("Session ended. $mins minutes of focus. How did it go?")
         }
+        return ended
     }
 
     /** Called by the alarm and by the service tick: performs any due Pomodoro transition. */

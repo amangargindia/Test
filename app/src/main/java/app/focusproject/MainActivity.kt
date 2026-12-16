@@ -15,6 +15,10 @@ class MainActivity : ComponentActivity() {
 
     val timerRequest = mutableStateOf<TimerRequest?>(null)
 
+    /** A screen to open, from a widget (for example the start screen of a task). */
+    data class RouteRequest(val route: String, val nonce: Long = System.nanoTime())
+    val routeRequest = mutableStateOf<RouteRequest?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -28,6 +32,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handle(intent: Intent?) {
+        intent?.getStringExtra(EXTRA_ROUTE)?.let { routeRequest.value = RouteRequest(it) }
         if (intent?.getBooleanExtra(EXTRA_OPEN_TIMER, false) == true) {
             timerRequest.value = TimerRequest(intent.getBooleanExtra(EXTRA_RESUME, false), intent.getBooleanExtra(EXTRA_END, false))
         }
@@ -37,5 +42,6 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_TIMER = "openTimer"
         const val EXTRA_RESUME = "resume"
         const val EXTRA_END = "end"
+        const val EXTRA_ROUTE = "route"
     }
 }
