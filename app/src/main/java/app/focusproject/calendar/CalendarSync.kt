@@ -1,0 +1,164 @@
+package app.focusproject.calendar
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.ContentValues
+import android.content.Context
+import android.content.pm.PackageManager
+import android.provider.CalendarContract
+import androidx.core.content.ContextCompat
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import app.focusproject.FocusApp
+import app.focusproject.data.BreakReason
+import app.focusproject.data.GoalOutcome
+import app.focusproject.data.Prefs
+import app.focusproject.data.Repository
+import app.focusproject.data.SegmentType
+import app.focusproject.data.SyncState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.TimeZone
+import java.util.concurrent.TimeUnit
+
+/**
+ * Mirrors every closed focus and break segment as a colour-coded event on a Google calendar
+ * chosen by the user. Writes go through Android's calendar provider, and Android's own
+ * Google account sync uploads them to Google Calendar. No sign-in or API key is needed.
+ */
+class CalendarSync(private val context: Context, private val repo: Repository, private val prefs: Prefs) {
+
+    data class CalendarInfo(val id: Long, val name: String, val account: String, val accountType: String, val color: Int)
+
+    fun hasPermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+
+    fun calendars(): List<CalendarInfo> {
+        if (!hasPermission()) return emptyList()
+        val out = mutableListOf<CalendarInfo>()
+        val proj = arrayOf(
+            CalendarContract.Calendars._ID, CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+            CalendarContract.Calendars.ACCOUNT_NAME, CalendarContract.Calendars.ACCOUNT_TYPE,
+            CalendarContract.Calendars.CALENDAR_COLOR,
+        )
+        val sel = "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ${CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR}"
+        context.contentResolver.query(CalendarContract.Calendars.CONTENT_URI, proj, sel, null, null)?.use { c ->
+            while (c.moveToNext()) out += CalendarInfo(c.getLong(0), c.getString(1) ?: "Calendar", c.getString(2) ?: "", c.getString(3) ?: "", c.getInt(4))
+        }
+        return out.sortedWith(compareByDescending<CalendarInfo> { it.accountType == GOOGLE }.thenBy { it.name })
+    }
+
+    /** Event colours the calendar's account supports (Google offers 11). */
+    private fun eventColors(cal: CalendarInfo): List<Pair<String, Int>> {
+        val out = mutableListOf<Pair<String, Int>>()
+        val sel = "${CalendarContract.Colors.ACCOUNT_NAME}=? AND ${CalendarContract.Colors.ACCOUNT_TYPE}=? AND ${CalendarContract.Colors.COLOR_TYPE}=${CalendarContract.Colors.TYPE_EVENT}"
+        runCatching {
+            context.contentResolver.query(
+                CalendarContract.Colors.CONTENT_URI, arrayOf(CalendarContract.Colors.COLOR_KEY, CalendarContract.Colors.COLOR),
+                sel, arrayOf(cal.account, cal.accountType), null,
+            )?.use { c -> while (c.moveToNext()) out += c.getString(0) to c.getInt(1) }
+        }
+        return out
+    }
+
+    private fun nearest(colors: List<Pair<String, Int>>, argb: Int): Pair<String, Int>? = colors.minByOrNull { (_, c) ->
+        val dr = ((c shr 16) and 0xFF) - ((argb shr 16) and 0xFF)
+        val dg = ((c shr 8) and 0xFF) - ((argb shr 8) and 0xFF)
+        val db = (c and 0xFF) - (argb and 0xFF)
+        dr * dr * 3 + dg * dg * 4 + db * db * 2
+    }
+
+    fun requestSync() {
+        val work = OneTimeWorkRequestBuilder<CalendarWorker>().setInitialDelay(3, TimeUnit.SECONDS).build()
+        WorkManager.getInstance(context).enqueueUniqueWork("calendar-sync", ExistingWorkPolicy.APPEND_OR_REPLACE, work)
+    }
+
+    /** Writes all pending segments. Returns the number synced. */
+    suspend fun syncNow(): Int = withContext(Dispatchers.IO) {
+        val calId = prefs.calendarId
+        if (calId < 0 || !hasPermission()) return@withContext 0
+        val cal = calendars().firstOrNull { it.id == calId } ?: return@withContext 0
+        val colors = eventColors(cal)
+        val dao = repo.dao
+        var n = 0
+        for (seg in dao.segmentsToSync()) {
+            val cr = context.contentResolver
+            if (seg.syncState == SyncState.DELETE_PENDING || seg.deletedAt != null) {
+                seg.calendarEventId?.let { id -> runCatching { cr.delete(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id), null, null) } }
+                dao.upsertSegment(seg.copy(syncState = SyncState.NONE, calendarEventId = null))
+                n++; continue
+            }
+            val session = dao.session(seg.sessionId) ?: continue
+            val habit = dao.habit(session.habitId)
+            val task = dao.task(session.taskId)
+            val review = dao.review(session.id)
+            val isFocus = seg.type == SegmentType.FOCUS
+            val reason = BreakReason.of(seg.reasonCategory)
+            val title = if (isFocus) "${habit?.name ?: "Focus"} · ${task?.title ?: ""}"
+            else "Break · ${reason?.label ?: "Break"}${if (seg.reasonText.isNotBlank()) " (${seg.reasonText})" else ""}"
+            val desc = buildString {
+                appendLine("Goal: ${session.goal}")
+                appendLine("Mode: ${if (session.mode == "POMODORO") "Pomodoro" else "Stopwatch"}")
+                if (review != null) {
+                    val outcome = when (review.goalOutcome) { GoalOutcome.YES -> "achieved"; GoalOutcome.PARTLY -> "partly achieved"; else -> "not achieved" }
+                    appendLine("Outcome: goal $outcome")
+                    appendLine("Focus ${review.focusRating}/5 · Energy ${review.energyRating}/5 · Satisfaction ${review.satisfactionRating}/5")
+                    if (review.reflection.isNotBlank()) appendLine("Reflection: ${review.reflection}")
+                }
+                append("Recorded by Focus")
+            }
+            val colorArgb = when {
+                !isFocus -> GRAPHITE
+                prefs.calendarSingleFocusColor -> SAGE
+                else -> (habit?.color ?: SAGE.toLong()).toInt()
+            }
+            val values = ContentValues().apply {
+                put(CalendarContract.Events.CALENDAR_ID, calId)
+                put(CalendarContract.Events.TITLE, title)
+                put(CalendarContract.Events.DESCRIPTION, desc)
+                put(CalendarContract.Events.DTSTART, seg.startedAt)
+                put(CalendarContract.Events.DTEND, seg.endedAt ?: seg.startedAt)
+                put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().id)
+                put(CalendarContract.Events.AVAILABILITY, if (isFocus) CalendarContract.Events.AVAILABILITY_BUSY else CalendarContract.Events.AVAILABILITY_FREE)
+                nearest(colors, colorArgb)?.let { put(CalendarContract.Events.EVENT_COLOR_KEY, it.first) }
+                    ?: put(CalendarContract.Events.EVENT_COLOR, colorArgb)
+            }
+            val ok = runCatching {
+                val existing = seg.calendarEventId
+                val updated = existing?.let { cr.update(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, it), values, null, null) } ?: 0
+                val id = if (updated > 0) existing!! else cr.insert(CalendarContract.Events.CONTENT_URI, values)?.let { ContentUris.parseId(it) }
+                if (id != null) dao.upsertSegment(seg.copy(calendarEventId = id, syncState = SyncState.SYNCED))
+                id != null
+            }.getOrDefault(false)
+            if (ok) n++
+        }
+        n
+    }
+
+    /** Re-queue every segment as new events, e.g. after choosing a different calendar. */
+    suspend fun resyncAll() {
+        val dao = repo.dao
+        dao.allSegments().filter { it.endedAt != null && it.deletedAt == null }.forEach {
+            dao.upsertSegment(it.copy(syncState = SyncState.PENDING, calendarEventId = null))
+        }
+        requestSync()
+    }
+
+    companion object {
+        const val GOOGLE = "com.google"
+        const val GRAPHITE = 0xFF616161.toInt()
+        const val SAGE = 0xFF33B679.toInt()
+    }
+}
+
+class CalendarWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as FocusApp
+        runCatching { app.calendar.syncNow() }
+        return Result.success()
+    }
+}

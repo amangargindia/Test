@@ -1,0 +1,85 @@
+package app.focusproject
+
+import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import app.focusproject.backup.BackupManager
+import app.focusproject.calendar.CalendarSync
+import app.focusproject.data.AppDatabase
+import app.focusproject.data.Prefs
+import app.focusproject.data.Repository
+import app.focusproject.timer.TimerController
+import app.focusproject.tts.Speaker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+class FocusApp : Application() {
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    lateinit var prefs: Prefs; private set
+    lateinit var db: AppDatabase; private set
+    lateinit var repo: Repository; private set
+    lateinit var backup: BackupManager; private set
+    lateinit var calendar: CalendarSync; private set
+    lateinit var speaker: Speaker; private set
+    lateinit var timer: TimerController; private set
+
+    /** Break segments whose "break is over" alert was already shown in this process. */
+    val breakOverAnnounced: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
+
+    /** Set when the startup check finds a problem; the UI then shows the recovery screen. */
+    @Volatile var startupProblem: String? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = Prefs(this)
+        BackupManager.preUpdateCopy(this, prefs)
+        db = AppDatabase.build(this)
+        repo = Repository(db)
+        backup = BackupManager(this, db, repo, prefs)
+        calendar = CalendarSync(this, repo, prefs)
+        speaker = Speaker(this, prefs)
+        timer = TimerController(this)
+
+        repo.onDataChanged = { backup.requestSoon() }
+        repo.onSegmentsChanged = { calendar.requestSync() }
+
+        createChannels()
+        backup.schedulePeriodic()
+
+        appScope.launch {
+            val versionChanged = prefs.lastVersionCode != BuildConfig.VERSION_CODE
+            val problem = runCatching { backup.integrityCheck() }.getOrElse { it.message ?: "Database could not be opened" }
+            if (problem != null) {
+                startupProblem = problem
+                return@launch
+            }
+            if (versionChanged && prefs.lastVersionCode != 0) backup.backup(BackupManager.KIND_PRE_UPDATE)
+            prefs.lastVersionCode = BuildConfig.VERSION_CODE
+            timer.restoreAfterProcessStart()
+            calendar.requestSync()
+        }
+    }
+
+    private fun createChannels() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CH_TIMER, "Running timer", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Shows the running focus session"
+                setShowBadge(false)
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_ALERTS, "Timer alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Pomodoro transitions and reminders"
+            }
+        )
+    }
+
+    companion object {
+        const val CH_TIMER = "timer"
+        const val CH_ALERTS = "alerts"
+    }
+}

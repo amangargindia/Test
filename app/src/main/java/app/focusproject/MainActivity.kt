@@ -1,13 +1,41 @@
 package app.focusproject
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.material3.Text
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.mutableStateOf
+import app.focusproject.ui.AppRoot
+import app.focusproject.ui.theme.FocusTheme
 
 class MainActivity : ComponentActivity() {
+    /** Request coming from the notification: open the timer, optionally with resume or end. */
+    data class TimerRequest(val resume: Boolean, val end: Boolean, val nonce: Long = System.nanoTime())
+
+    val timerRequest = mutableStateOf<TimerRequest?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { Text("hello") }
+        enableEdgeToEdge()
+        handle(intent)
+        setContent { FocusTheme { AppRoot(this) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_TIMER, false) == true) {
+            timerRequest.value = TimerRequest(intent.getBooleanExtra(EXTRA_RESUME, false), intent.getBooleanExtra(EXTRA_END, false))
+        }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_TIMER = "openTimer"
+        const val EXTRA_RESUME = "resume"
+        const val EXTRA_END = "end"
     }
 }
