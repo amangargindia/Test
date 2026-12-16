@@ -112,7 +112,9 @@ fun LogsScreen(vm: AppViewModel, nav: NavHostController) {
         .distinctBy { it.name }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Logs") }, actions = {
+        TopAppBar(title = { Text("Logs") },
+            navigationIcon = { IconButton(onClick = { nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
+            actions = {
             IconButton(onClick = { export.launch("focus-logs.csv") }) { Icon(Icons.Outlined.Download, "Export CSV") }
         })
     }) { pad ->

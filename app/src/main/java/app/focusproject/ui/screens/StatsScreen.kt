@@ -48,6 +48,24 @@ import app.focusproject.stats.Period
 import app.focusproject.stats.Stats
 import app.focusproject.stats.StatsResult
 import app.focusproject.ui.AppViewModel
+import app.focusproject.ui.Bar
+import app.focusproject.ui.ChartCard
+import app.focusproject.ui.Legend
+import app.focusproject.ui.LineChart
+import app.focusproject.ui.Routes
+import app.focusproject.ui.SegmentedBar
+import app.focusproject.ui.Series
+import app.focusproject.ui.TapBars
+import app.focusproject.stats.Insight
+import app.focusproject.stats.Insights
+import app.focusproject.stats.Window
+import app.focusproject.data.GoalOutcome
+import androidx.navigation.NavHostController
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.ReportProblem
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import app.focusproject.ui.BreakColor
 import app.focusproject.ui.Gap
 import app.focusproject.ui.HGap
@@ -64,7 +82,7 @@ import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StatsScreen(vm: AppViewModel) {
+fun StatsScreen(vm: AppViewModel, nav: NavHostController) {
     var period by remember { mutableStateOf(Period.WEEK) }
     var anchor by remember { mutableStateOf(LocalDate.now()) }
     val project by vm.activeProject.collectAsStateWithLifecycle()
@@ -74,6 +92,7 @@ fun StatsScreen(vm: AppViewModel) {
     val reviews by vm.reviews.collectAsStateWithLifecycle()
     val habitById by vm.habitById.collectAsStateWithLifecycle()
     val taskById by vm.taskById.collectAsStateWithLifecycle()
+    val cardReviews by vm.cardReviews.collectAsStateWithLifecycle()
     val now = rememberNow(30_000)
 
     val allRows by remember { vm.repo.dao.observeSegmentRows(0, Long.MAX_VALUE) }.collectAsState(emptyList())
@@ -88,9 +107,27 @@ fun StatsScreen(vm: AppViewModel) {
         if (period == Period.PHASE || period == Period.PROJECT) Stats.spanOf(scoped, now) else Stats.window(period, anchor)
     }
     val result = remember(scoped, sessions, reviews, window, now) { Stats.compute(scoped, sessions, reviews, window, now) }
+    // The previous period, cut at the same point, so a week in progress compares fairly.
+    val previous = remember(scoped, sessions, reviews, period, anchor, now) {
+        Insights.previousWindow(period, anchor)?.let { prev ->
+            val elapsed = minOf(now, window.to) - window.from
+            val to = minOf(prev.to, prev.from + elapsed).coerceAtLeast(prev.from + 1)
+            val end = java.time.Instant.ofEpochMilli(to - 1).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            Stats.compute(scoped, sessions, reviews, Window(prev.from, to, prev.startDate, end), now)
+        }
+    }
+    val deep = remember(result, previous, taskById, cardReviews) {
+        Insights.compute(result, window, sessions, reviews, taskById.values, cardReviews, previous, habitById.mapValues { it.value.name }, now)
+    }
     val streaks = remember(allRows, now) { Stats.streaks(allRows, now = now) }
+    val primary = MaterialTheme.colorScheme.primary
+    val habitColor = { id: String -> habitById[id]?.color?.asColor() ?: Color.Gray }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Statistics") }) }) { pad ->
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Statistics") }, actions = {
+            TextButton(onClick = { nav.navigate(Routes.LOGS) }) { Icon(Icons.Outlined.History, null); HGap(6); Text("Logs") }
+        })
+    }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Period.entries.forEach { p -> FilterChip(p == period, { period = p }, label = { Text(p.label) }) }
@@ -119,7 +156,12 @@ fun StatsScreen(vm: AppViewModel) {
                 Gap()
             }
 
-            SummaryCard(result, streaks)
+            SummaryCard(result, previous, streaks)
+
+            if (deep.insights.isNotEmpty()) {
+                SectionTitle("Insights")
+                deep.insights.forEach { InsightCard(it) }
+            }
 
             when (period) {
                 Period.DAY -> {
@@ -127,80 +169,163 @@ fun StatsScreen(vm: AppViewModel) {
                     DayTimeline(result, habitById.mapValues { it.value.color.asColor() })
                 }
                 Period.YEAR -> {
-                    SectionTitle("Focus per month")
                     val months = result.byDay.groupBy { it.first.monthValue }.toSortedMap().map { (m, v) ->
-                        java.time.Month.of(m).name.take(3).lowercase().replaceFirstChar { it.uppercase() } to v.sumOf { it.second }
+                        Bar(java.time.Month.of(m).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()), listOf(primary to v.sumOf { it.second }))
                     }
-                    BarChart(months, MaterialTheme.colorScheme.primary)
-                    SectionTitle("Every day")
-                    Heatmap(result.byDay, MaterialTheme.colorScheme.primary)
-                }
-                Period.MONTH -> {
-                    SectionTitle("Focus per day")
-                    BarChart(result.byDay.map { it.first.dayOfMonth.toString() to it.second }, MaterialTheme.colorScheme.primary, labelEvery = 5)
-                    SectionTitle("Calendar")
-                    Heatmap(result.byDay, MaterialTheme.colorScheme.primary)
+                    ChartCard("Focus per month") { TapBars(months, ::formatHours) }
+                    ChartCard("Every day", "Darker means more focus.") { Heatmap(result.byDay, primary) }
                 }
                 else -> {
-                    SectionTitle("Focus per day")
-                    val fmt = if (result.byDay.size <= 7) DateTimeFormatter.ofPattern("EEE") else DateTimeFormatter.ofPattern("d/M")
-                    BarChart(result.byDay.map { it.first.format(fmt) to it.second }, MaterialTheme.colorScheme.primary,
-                        labelEvery = maxOf(1, result.byDay.size / 7))
+                    val fmt = when {
+                        result.byDay.size <= 7 -> DateTimeFormatter.ofPattern("EEE")
+                        result.byDay.size <= 31 -> DateTimeFormatter.ofPattern("d")
+                        else -> DateTimeFormatter.ofPattern("d/M")
+                    }
+                    val order = result.byHabit.map { it.first }
+                    val bars = deep.dayHabit.map { (day, parts) ->
+                        Bar(day.format(fmt), order.mapNotNull { id -> parts[id]?.let { habitColor(id) to it } },
+                            tooltip = "${formatDay(day)}: ${formatDuration(parts.values.sum())}" +
+                                parts.entries.sortedByDescending { it.value }.joinToString("") { "\n${habitById[it.key]?.name ?: "Habit"} ${formatDuration(it.value)}" })
+                    }
+                    ChartCard("Focus per day", "Coloured by habit.") {
+                        TapBars(bars, ::formatHours, labelEvery = maxOf(1, bars.size / 8))
+                        if (order.size >= 2) { Gap(8); Legend(order.map { (habitById[it]?.name ?: "Habit") to habitColor(it) }) }
+                    }
+                    if (period == Period.MONTH) ChartCard("Calendar", "Darker means more focus.") { Heatmap(result.byDay, primary) }
                 }
+            }
+
+            if (period != Period.DAY && deep.cumulative.size > 2 && result.focusMs > 0) ChartCard("Running total", "Total focus so far in this period.") {
+                LineChart(deep.cumulative.map { it.first.format(DateTimeFormatter.ofPattern("d/M")) },
+                    listOf(Series("Total", primary, deep.cumulative.map { it.second / 3_600_000f })), { "%.1fh".format(it) }, minY = 0f,
+                    labelEvery = maxOf(1, deep.cumulative.size / 5))
+            }
+
+            if (result.focusMs > 0) {
+                ChartCard("When you focus", "Focus by hour of day.") {
+                    TapBars((0 until 24).map { h -> Bar(if (h % 6 == 0) "$h:00" else "", listOf(primary to deep.byHour[h]), tooltip = "$h:00 to ${h + 1}:00: ${formatDuration(deep.byHour[h])}") },
+                        ::formatDuration, height = 110)
+                }
+                if (period != Period.DAY) ChartCard("Average by weekday") {
+                    TapBars(deep.byWeekday.map { (d, ms) -> Bar(d.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()), listOf(primary to ms)) },
+                        ::formatDuration, height = 110)
+                }
+                if (result.sessionCount > 0) ChartCard("Session length", "How long your sessions run.") {
+                    TapBars(deep.lengths.map { (l, n) -> Bar(l, listOf(primary to n.toLong()), tooltip = "$l: $n session${if (n == 1) "" else "s"}") },
+                        { "$it" }, height = 110)
+                }
+            }
+
+            if (deep.goalCounts.values.sum() > 0) ChartCard("Session goals") {
+                SegmentedBar(listOf(
+                    Triple("Met", deep.goalCounts[GoalOutcome.YES] ?: 0, primary),
+                    Triple("Partly", deep.goalCounts[GoalOutcome.PARTLY] ?: 0, primary.copy(alpha = 0.6f)),
+                    Triple("Not met", deep.goalCounts[GoalOutcome.NO] ?: 0, primary.copy(alpha = 0.3f)),
+                    Triple("Not reviewed", deep.goalCounts["NONE"] ?: 0, MaterialTheme.colorScheme.outlineVariant),
+                ))
+            }
+
+            if (deep.ratingTrend.size >= 2) ChartCard("Ratings over time", "Average per day, 1 to 5.") {
+                LineChart(deep.ratingTrend.map { it.first.format(DateTimeFormatter.ofPattern("d/M")) }, listOf(
+                    Series("Focus", primary, deep.ratingTrend.map { it.second }),
+                    Series("Satisfaction", MaterialTheme.colorScheme.tertiary, deep.ratingTrend.map { it.third }),
+                ), { "%.1f".format(it) }, minY = 1f, maxY = 5f, labelEvery = maxOf(1, deep.ratingTrend.size / 5))
             }
 
             if (result.byHabit.isNotEmpty()) {
                 SectionTitle("By habit")
-                HBars(result.byHabit.map { (id, ms) -> Triple(habitById[id]?.name ?: "Deleted habit", ms, habitById[id]?.color?.asColor() ?: Color.Gray) }, result.focusMs)
+                HBars(result.byHabit.map { (id, ms) -> Triple(habitById[id]?.name ?: "Deleted habit", ms, habitColor(id)) }, result.focusMs)
             }
             if (period == Period.PROJECT && result.byPhase.size > 1) {
                 SectionTitle("By phase")
                 val names = phases.associate { it.id to it.name }
-                HBars(result.byPhase.map { (id, ms) -> Triple(names[id] ?: "Phase", ms, MaterialTheme.colorScheme.tertiary) }, result.focusMs)
+                HBars(result.byPhase.map { (id, ms) -> Triple(names[id] ?: "Phase", ms, primary) }, result.focusMs)
             }
             if (result.byTask.isNotEmpty()) {
                 SectionTitle("Top tasks")
                 HBars(result.byTask.take(8).map { (id, ms) ->
                     val t = taskById[id]
-                    Triple(t?.title ?: "Deleted task", ms, habitById[t?.habitId]?.color?.asColor() ?: Color.Gray)
+                    Triple((t?.title ?: "Deleted task") + if (t?.status == app.focusproject.data.TaskStatus.DONE) " (done)" else "", ms, habitColor(t?.habitId ?: ""))
                 }, result.focusMs)
             }
             if (result.breakReasons.isNotEmpty()) {
                 SectionTitle("Break reasons")
                 HBars(result.breakReasons.map { (k, n, ms) -> Triple("${BreakReason.of(k)?.label ?: k} ($n)", ms, BreakColor) }, result.breakMs)
             }
-            if (result.avgFocus != null) {
-                SectionTitle("Session ratings")
+
+            if (result.avgFocus != null || deep.tasksCompleted > 0 || deep.cardReviews > 0) {
+                SectionTitle("Progress")
                 Card(Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        LabeledValue("Focus", "%.1f".format(result.avgFocus))
-                        LabeledValue("Energy", "%.1f".format(result.avgEnergy))
-                        LabeledValue("Satisfaction", "%.1f".format(result.avgSatisfaction))
+                    Column(Modifier.padding(16.dp)) {
+                        if (result.avgFocus != null) Row(Modifier.fillMaxWidth()) {
+                            LabeledValue("Focus rating", "%.1f".format(result.avgFocus), Modifier.weight(1f))
+                            LabeledValue("Energy", "%.1f".format(result.avgEnergy), Modifier.weight(1f))
+                            LabeledValue("Satisfaction", "%.1f".format(result.avgSatisfaction), Modifier.weight(1f))
+                        }
+                        if (deep.tasksCompleted > 0 || deep.cardReviews > 0) {
+                            Gap(16)
+                            Row(Modifier.fillMaxWidth()) {
+                                LabeledValue("Tasks done", "${deep.tasksCompleted}", Modifier.weight(1f))
+                                LabeledValue("Time per task", deep.avgTimePerCompletedTaskMs?.let { formatDuration(it) } ?: "None", Modifier.weight(1f))
+                                LabeledValue("Card recall", deep.cardRetention?.let { "${(it * 100).toInt()}% of ${deep.cardReviews}" } ?: "None", Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
             }
-            Gap(32)
+            TextButton(onClick = { nav.navigate(Routes.LOGS) }, modifier = Modifier.padding(vertical = 8.dp)) { Text("See every session in Logs") }
+            Gap(24)
         }
     }
 }
 
 @Composable
-private fun SummaryCard(r: StatsResult, streaks: Pair<Int, Int>) {
+private fun InsightCard(i: Insight) {
+    val (icon, tint) = when (i.kind) {
+        Insight.Kind.GOOD -> Icons.AutoMirrored.Outlined.TrendingUp to MaterialTheme.colorScheme.primary
+        Insight.Kind.WATCH -> Icons.Outlined.ReportProblem to MaterialTheme.colorScheme.error
+        Insight.Kind.NEUTRAL -> Icons.Outlined.Lightbulb to MaterialTheme.colorScheme.tertiary
+    }
+    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(Modifier.padding(16.dp)) {
+            Icon(icon, null, tint = tint)
+            HGap(12)
+            Column {
+                Text(i.title, style = MaterialTheme.typography.titleSmall)
+                Text(i.body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryCard(r: StatsResult, previous: StatsResult?, streaks: Pair<Int, Int>) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                LabeledValue("Focus", formatDuration(r.focusMs), Modifier.weight(1f))
+            Text("Focus", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(formatDuration(r.focusMs), style = MaterialTheme.typography.displaySmall)
+                previous?.takeIf { it.focusMs > 0 }?.let { p ->
+                    val change = ((r.focusMs - p.focusMs) * 100 / p.focusMs).toInt()
+                    HGap(12)
+                    Text((if (change >= 0) "+" else "") + "$change% vs same point last period", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+                }
+            }
+            Gap(12)
+            Row(Modifier.fillMaxWidth()) {
                 LabeledValue("Breaks", formatDuration(r.breakMs), Modifier.weight(1f))
                 LabeledValue("Sessions", "${r.sessionCount}", Modifier.weight(1f))
+                LabeledValue("Focus ratio", "${(r.focusRatio * 100).toInt()}%", Modifier.weight(1f))
             }
             Gap(16)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                LabeledValue("Focus ratio", "${(r.focusRatio * 100).toInt()}%", Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth()) {
                 LabeledValue("Avg session", formatDuration(r.avgSessionMs), Modifier.weight(1f))
+                LabeledValue("Longest", formatDuration(r.longestSessionMs), Modifier.weight(1f))
                 LabeledValue("Goals met", r.goalRate?.let { "${(it * 100).toInt()}%" } ?: "None", Modifier.weight(1f))
             }
             Gap(16)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth()) {
                 LabeledValue("Active days", "${r.activeDays}", Modifier.weight(1f))
                 LabeledValue("Streak", "${streaks.first} d", Modifier.weight(1f))
                 LabeledValue("Best streak", "${streaks.second} d", Modifier.weight(1f))

@@ -92,4 +92,43 @@ class Prefs(context: Context) {
     var forgottenTimerHours: Int
         get() = sp.getInt("forgottenTimerHours", 4)
         set(v) { sp.edit { putInt("forgottenTimerHours", v) }; bump() }
+
+    var linkPreviews: Boolean
+        get() = sp.getBoolean("linkPreviews", true)
+        set(v) { sp.edit { putBoolean("linkPreviews", v) }; bump() }
+
+    /** Colour the whole app with the active project's colour instead of the wallpaper's. */
+    var useProjectColor: Boolean
+        get() = sp.getBoolean("useProjectColor", true)
+        set(v) { sp.edit { putBoolean("useProjectColor", v) }; bump() }
+
+    // ---------- AI access (local API) ----------
+    var apiEnabled: Boolean
+        get() = sp.getBoolean("apiEnabled", false)
+        set(v) { sp.edit { putBoolean("apiEnabled", v) }; bump() }
+
+    /** Also accept connections from other devices on the same Wi-Fi (otherwise this phone only). */
+    var apiLan: Boolean
+        get() = sp.getBoolean("apiLan", false)
+        set(v) { sp.edit { putBoolean("apiLan", v) }; bump() }
+
+    /** Let the AI change data, not only read it. */
+    var apiAllowWrites: Boolean
+        get() = sp.getBoolean("apiAllowWrites", true)
+        set(v) { sp.edit { putBoolean("apiAllowWrites", v) }; bump() }
+
+    var apiPort: Int
+        get() = sp.getInt("apiPort", 8765)
+        set(v) { sp.edit { putInt("apiPort", v) }; bump() }
+
+    /** Secret every API request must carry. Created on first use; can be renewed in Settings. */
+    val apiToken: String
+        get() = sp.getString("apiToken", null) ?: newApiToken()
+
+    fun newApiToken(): String {
+        val bytes = ByteArray(24).also { java.security.SecureRandom().nextBytes(it) }
+        val t = bytes.joinToString("") { "%02x".format(it) }
+        sp.edit { putString("apiToken", t) }; bump()
+        return t
+    }
 }

@@ -10,7 +10,7 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Coffee
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Icon
@@ -47,6 +47,12 @@ import app.focusproject.ui.screens.HomeScreen
 import app.focusproject.ui.screens.LogDetailScreen
 import app.focusproject.ui.screens.LogsScreen
 import app.focusproject.ui.screens.NoteEditorScreen
+import app.focusproject.ui.screens.NotebookScreen
+import app.focusproject.ui.screens.CardsScreen
+import app.focusproject.ui.screens.DeckScreen
+import app.focusproject.ui.screens.CardEditorScreen
+import app.focusproject.ui.screens.StudyScreen
+import androidx.navigation.navArgument
 import app.focusproject.ui.screens.NotesScreen
 import app.focusproject.ui.screens.OnboardingScreen
 import app.focusproject.ui.screens.PlanScreen
@@ -64,7 +70,13 @@ object Routes {
     const val TIMER = "timer"; const val PROJECTS = "projects"; const val SETTINGS = "settings"; const val ONBOARDING = "onboarding"
     fun start(taskId: String) = "start/$taskId"
     fun review(sessionId: String) = "review/$sessionId"
-    fun note(noteId: String) = "note/$noteId"
+    fun note(noteId: String, taskId: String? = null, title: String? = null) =
+        "note/$noteId?taskId=${taskId ?: ""}&title=${android.net.Uri.encode(title ?: "")}"
+    fun notebook(taskId: String) = "notebook/$taskId"
+    const val CARDS = "cards"
+    fun deck(deckId: String) = "deck/$deckId"
+    fun card(deckId: String, cardId: String) = "card/$deckId/$cardId"
+    fun study(deckId: String) = "study/$deckId"
     fun log(sessionId: String) = "log/$sessionId"
     fun cinematic(projectId: String) = "cinematic/$projectId"
 }
@@ -75,8 +87,8 @@ private val tabs = listOf(
     Tab(Routes.HOME, "Focus", Icons.Outlined.Home),
     Tab(Routes.PLAN, "Plan", Icons.Outlined.Checklist),
     Tab(Routes.STATS, "Stats", Icons.Outlined.BarChart),
-    Tab(Routes.LOGS, "Logs", Icons.Outlined.History),
     Tab(Routes.NOTES, "Notes", Icons.Outlined.StickyNote2),
+    Tab(Routes.CARDS, "Cards", Icons.Outlined.Layers),
 )
 
 /** Current time, ticking once a second while on screen. */
@@ -154,7 +166,7 @@ fun AppRoot(activity: MainActivity) {
             composable(Routes.ONBOARDING) { OnboardingScreen(vm) { nav.navigate(Routes.HOME) { popUpTo(0) } } }
             composable(Routes.HOME) { HomeScreen(vm, nav) }
             composable(Routes.PLAN) { PlanScreen(vm, nav) }
-            composable(Routes.STATS) { StatsScreen(vm) }
+            composable(Routes.STATS) { StatsScreen(vm, nav) }
             composable(Routes.LOGS) { LogsScreen(vm, nav) }
             composable(Routes.NOTES) { NotesScreen(vm, nav) }
             composable(Routes.TIMER) { TimerScreen(vm, nav, activity) }
@@ -162,7 +174,16 @@ fun AppRoot(activity: MainActivity) {
             composable(Routes.SETTINGS) { SettingsScreen(vm, nav) }
             composable("start/{taskId}") { e -> StartSessionScreen(vm, nav, e.arguments?.getString("taskId")!!) }
             composable("review/{sessionId}") { e -> ReviewScreen(vm, nav, e.arguments?.getString("sessionId")!!) }
-            composable("note/{noteId}") { e -> NoteEditorScreen(vm, nav, e.arguments?.getString("noteId")!!) }
+            composable("note/{noteId}?taskId={taskId}&title={title}",
+                arguments = listOf(navArgument("taskId") { defaultValue = "" }, navArgument("title") { defaultValue = "" })) { e ->
+                NoteEditorScreen(vm, nav, e.arguments?.getString("noteId")!!,
+                    e.arguments?.getString("taskId")?.ifBlank { null }, e.arguments?.getString("title")?.ifBlank { null })
+            }
+            composable(Routes.CARDS) { CardsScreen(vm, nav) }
+            composable("deck/{deckId}") { e -> DeckScreen(vm, nav, e.arguments?.getString("deckId")!!) }
+            composable("card/{deckId}/{cardId}") { e -> CardEditorScreen(vm, nav, e.arguments?.getString("deckId")!!, e.arguments?.getString("cardId")!!) }
+            composable("study/{deckId}") { e -> StudyScreen(vm, nav, e.arguments?.getString("deckId")!!) }
+            composable("notebook/{taskId}") { e -> NotebookScreen(vm, nav, e.arguments?.getString("taskId")!!) }
             composable("log/{sessionId}") { e -> LogDetailScreen(vm, nav, e.arguments?.getString("sessionId")!!) }
             composable("cinematic/{projectId}") { e -> CinematicScreen(vm, nav, e.arguments?.getString("projectId")!!) }
         }

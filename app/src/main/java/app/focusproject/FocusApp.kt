@@ -28,6 +28,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
     lateinit var calendar: CalendarSync; private set
     lateinit var speaker: Speaker; private set
     lateinit var timer: TimerController; private set
+    lateinit var links: app.focusproject.notes.LinkPreviews; private set
 
     /** Break segments whose "break is over" alert was already shown in this process. */
     val breakOverAnnounced: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
@@ -45,6 +46,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         calendar = CalendarSync(this, repo, prefs)
         speaker = Speaker(this, prefs)
         timer = TimerController(this)
+        links = app.focusproject.notes.LinkPreviews(this, db.dao())
 
         repo.onDataChanged = { backup.requestSoon() }
         repo.onSegmentsChanged = { calendar.requestSync() }

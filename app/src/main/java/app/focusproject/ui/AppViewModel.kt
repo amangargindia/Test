@@ -9,7 +9,11 @@ import app.focusproject.data.Phase
 import app.focusproject.data.Project
 import app.focusproject.data.Review
 import app.focusproject.data.Session
+import app.focusproject.data.TaskDependency
 import app.focusproject.data.TaskItem
+import app.focusproject.data.TaskTime
+import app.focusproject.data.TaskStatus
+import app.focusproject.data.Unlocks
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -57,6 +61,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val unreviewed: StateFlow<Session?> = StateFlowOf(dao.observeUnreviewedSession(), null)
     val sessions: StateFlow<List<Session>> = StateFlowOf(dao.observeSessions(), emptyList())
     val reviews: StateFlow<Map<String, Review>> = StateFlowOf(dao.observeReviews().map { l -> l.associateBy { it.sessionId } }, emptyMap())
+
+    /** Focus time per task (closed segments). */
+    val taskTimes: StateFlow<Map<String, TaskTime>> = StateFlowOf(dao.observeTaskTimes().map { l -> l.associateBy { it.taskId } }, emptyMap())
+    val cardReviews: StateFlow<List<app.focusproject.data.CardReview>> = StateFlowOf(dao.observeCardReviews(), emptyList())
+    val dependencies: StateFlow<List<TaskDependency>> = StateFlowOf(dao.observeDependencies(), emptyList())
+    val noteCounts: StateFlow<Map<String, Int>> = StateFlowOf(dao.observeNoteCounts().map { l -> l.associate { it.taskId to it.n } }, emptyMap())
+
+    /** Locked tasks of the whole database (a dependency can point to another habit or phase). */
+    val locks: StateFlow<Map<String, Unlocks.Lock>> = StateFlowOf(
+        combine(taskById, dependencies, taskTimes) { tasks, deps, times -> Unlocks.locks(tasks.values.filter { it.deletedAt == null }, deps, times) },
+        emptyMap(),
+    )
+
+    /** Complete a task and announce what it unlocked. */
+    fun toggleTask(t: TaskItem) = run {
+        val done = t.status == TaskStatus.DONE
+        val unlocked = repo.setTaskStatus(t.id, if (done) TaskStatus.TODO else TaskStatus.DONE)
+        if (unlocked.isNotEmpty()) toast("Unlocked: " + unlocked.joinToString { it.title })
+    }
+
+    /** Search text of the Notes tab, kept here so a #tag tapped in a note can set it. */
+    val noteSearch = kotlinx.coroutines.flow.MutableStateFlow("")
 
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
