@@ -4,6 +4,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -174,7 +175,11 @@ class AppFlowTest {
         rule.onNodeWithContentDescription("Back").performClick()
 
         // ---------- complete the project: the ending plays ----------
+        rule.waitForIdle()
+        rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Projects").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithContentDescription("Projects").performClick()
+        rule.waitForIdle()
+        rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Options").fetchSemanticsNodes().size == 1 }
         rule.onNodeWithContentDescription("Options").performClick()
         click("Complete project")
         rule.onAllNodesWithText("Complete")[0].let { } // dialog
