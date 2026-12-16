@@ -33,3 +33,5 @@
 16967	16974	1797463287159018458	ggml/src/libggml.a	3323c56a54e11da2
 0	18653	1797463288783784336	CMakeFiles/focuswhisper.dir/whisper.cpp/src/whisper.cpp.o	6401355b77a1a2bf
 18653	18700	1797463288875784339	/home/user/Test/app/build/intermediates/cxx/RelWithDebInfo/6gm3q492/obj/x86_64/libfocuswhisper.so	5f9b1c742d834f82
+5	986	1797465064247438253	CMakeFiles/focuswhisper.dir/focus_whisper.cpp.o	8a4c65be220f092a
+986	2500	1797465065759438343	/home/user/Test/app/build/intermediates/cxx/RelWithDebInfo/6gm3q492/obj/x86_64/libfocuswhisper.so	5f9b1c742d834f82

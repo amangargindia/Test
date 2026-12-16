@@ -44,4 +44,28 @@ class MigrationTest {
         }
         db.close()
     }
+
+    @Test fun version2To3LinksCardsToTasks() {
+        helper.createDatabase(name, 2).apply {
+            execSQL("INSERT INTO projects (id,name,description,color,status,selectedPhaseId,sortOrder,createdAt,updatedAt) VALUES ('p','Board exams','',1,'ACTIVE','ph',0,1,1)")
+            execSQL("INSERT INTO phases (id,projectId,name,goal,status,sortOrder,createdAt,updatedAt) VALUES ('ph','p','Phase 1','','ACTIVE',0,1,1)")
+            execSQL("INSERT INTO habits (id,phaseId,projectId,name,color,icon,sortOrder,archived,createdAt,updatedAt) VALUES ('h','ph','p','Maths',1,'book',0,0,1,1)")
+            execSQL("INSERT INTO tasks (id,habitId,phaseId,projectId,title,notes,status,sortOrder,createdAt,updatedAt) VALUES ('t','h','ph','p','Chapter 1','','TODO',0,1,1)")
+            execSQL("INSERT INTO decks (id,projectId,name,description,habitId,taskId,createdAt,updatedAt) VALUES ('d','p','Chapter 1','','h','t',5,5)")
+            execSQL("INSERT INTO cards (id,deckId,front,back,due,intervalDays,ease,reps,lapses,lastReviewedAt,suspended,createdAt,updatedAt) VALUES ('c','d','Q','A',0,3,2.5,2,0,1000,0,5,7)")
+            execSQL("INSERT INTO card_reviews (id,cardId,at,grade,intervalBefore,intervalAfter) VALUES ('r','c',1000,3,1,3)")
+            close()
+        }
+        helper.runMigrationsAndValidate(name, 3, true).close()
+
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name).allowMainThreadQueries().build()
+        runBlocking {
+            val c = db.dao().card("c")!!
+            assertEquals("t", c.taskId)
+            assertEquals(7000L, c.syncSeq)
+            assertEquals("Q", c.front)
+        }
+        db.close()
+    }
 }
+

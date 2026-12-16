@@ -5,6 +5,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import java.time.ZoneId
+import app.focusproject.study.Fsrs
+import kotlin.math.max
 
 /**
  * The command layer ("Action API"). The UI never writes to the database directly:
@@ -432,18 +434,41 @@ class Repository(private val db: AppDatabase) {
         return s.copy(focusMs = f, breakMs = b)
     }
 
+    // =================== Sync order ===================
+
+    /** Which device this database belongs to, stamped on reviews made here. */
+    var deviceId: String = "phone"
+    /** Spaced repetition settings, supplied by the app. */
+    var fsrsParams: () -> Fsrs.Params = { Fsrs.Params() }
+
+    private val seq = java.util.concurrent.atomic.AtomicLong(-1)
+
+    /**
+     * A strictly increasing number for every change to cards, decks, notes and reviews. Another device
+     * asks for "everything after N" and never misses a change, whatever its own clock says.
+     */
+    private suspend fun nextSeq(): Long {
+        if (seq.get() < 0) seq.compareAndSet(-1, dao.maxSyncSeq() ?: 0)
+        return seq.updateAndGet { max(it + 1, now() * 1000) }
+    }
+
+    private suspend fun put(n: Note) = dao.upsertNote(n.copy(syncSeq = nextSeq()))
+    private suspend fun put(d: Deck) = dao.upsertDeck(d.copy(syncSeq = nextSeq()))
+    private suspend fun put(c: Card) = dao.upsertCard(c.copy(syncSeq = nextSeq()))
+    private suspend fun put(r: CardReview) = dao.insertCardReview(r.copy(syncSeq = nextSeq()))
+
     // =================== Notes ===================
 
     suspend fun saveNote(note: Note, source: String = SRC_USER) =
         command("saveNote", source, mapOf("id" to note.id, "title" to note.title)) {
             val existing = dao.note(note.id)
-            dao.upsertNote(note.copy(createdAt = existing?.createdAt ?: note.createdAt, updatedAt = now()))
+            put(note.copy(createdAt = existing?.createdAt ?: note.createdAt, updatedAt = now()))
         }
 
     suspend fun deleteNote(id: String, source: String = SRC_USER) =
         command("deleteNote", source, mapOf("id" to id)) {
             val n = dao.note(id) ?: error("Note not found")
-            dao.upsertNote(n.copy(deletedAt = now(), updatedAt = now()))
+            put(n.copy(deletedAt = now(), updatedAt = now()))
         }
 
     // =================== Flashcards ===================
@@ -452,52 +477,172 @@ class Repository(private val db: AppDatabase) {
         command("createDeck", source, mapOf("projectId" to projectId, "name" to name)) {
             dao.project(projectId) ?: error("Project not found")
             val d = Deck(projectId = projectId, name = name.trim(), description = description.trim(), habitId = habitId, taskId = taskId)
-            dao.upsertDeck(d); d
+            put(d); d
         }
 
     suspend fun updateDeck(id: String, name: String, description: String, source: String = SRC_USER) =
         command("updateDeck", source, mapOf("id" to id, "name" to name)) {
             val d = dao.deck(id) ?: error("Deck not found")
-            dao.upsertDeck(d.copy(name = name.trim(), description = description.trim(), updatedAt = now()))
+            put(d.copy(name = name.trim(), description = description.trim(), updatedAt = now()))
         }
 
     suspend fun deleteDeck(id: String, source: String = SRC_USER) =
         command("deleteDeck", source, mapOf("id" to id)) {
             val d = dao.deck(id) ?: error("Deck not found")
             val t = now()
-            dao.cards(id).forEach { dao.upsertCard(it.copy(deletedAt = t, updatedAt = t)) }
-            dao.upsertDeck(d.copy(deletedAt = t, updatedAt = t))
+            dao.cards(id).forEach { put(it.copy(deletedAt = t, updatedAt = t)) }
+            put(d.copy(deletedAt = t, updatedAt = t))
         }
 
-    suspend fun createCard(deckId: String, front: String, back: String, source: String = SRC_USER): Card =
-        command("createCard", source, mapOf("deckId" to deckId)) {
-            dao.deck(deckId) ?: error("Deck not found")
-            require(front.isNotBlank()) { "The front of the card is empty" }
-            val c = Card(deckId = deckId, front = front.trim(), back = back.trim())
-            dao.upsertCard(c); c
+    /** The deck that holds a task's cards, created on first use. */
+    private suspend fun taskDeck(taskId: String): Deck {
+        dao.deckOfTask(taskId)?.let { return it }
+        val t = dao.task(taskId) ?: error("Task not found")
+        val d = Deck(projectId = t.projectId, name = t.title, habitId = t.habitId, taskId = t.id)
+        put(d); return d
+    }
+
+    /**
+     * Adds a card. Give [taskId] to file it under that task (its deck is created if needed), or a [deckId].
+     * With [reverse], a second card asks the back and expects the front. Returns the cards created.
+     */
+    suspend fun createCard(
+        deckId: String?, front: String, back: String, taskId: String? = null, noteId: String? = null,
+        reverse: Boolean = false, source: String = SRC_USER,
+    ): List<Card> = command("createCard", source, mapOf("deckId" to deckId, "taskId" to taskId, "reverse" to reverse)) {
+        require(front.isNotBlank()) { "The front of the card is empty" }
+        val deck = when {
+            taskId != null -> taskDeck(taskId)
+            deckId != null -> dao.deck(deckId) ?: error("Deck not found")
+            else -> error("Give a task or a deck")
+        }
+        val c = Card(deckId = deck.id, front = front.trim(), back = back.trim(), taskId = taskId ?: deck.taskId, noteId = noteId)
+        put(c)
+        if (reverse && back.isNotBlank()) {
+            val r = Card(deckId = deck.id, front = back.trim(), back = front.trim(), taskId = c.taskId, noteId = noteId, reverseOf = c.id)
+            put(r); listOf(c, r)
+        } else listOf(c)
+    }
+
+    /** Adds the reverse of a card if it has none. */
+    suspend fun addReverse(cardId: String, source: String = SRC_USER): Card =
+        command("addReverse", source, mapOf("id" to cardId)) {
+            val c = dao.card(cardId) ?: error("Card not found")
+            require(c.reverseOf == null) { "This card is already a reverse card" }
+            dao.reverseCard(c.id) ?: Card(deckId = c.deckId, front = c.back, back = c.front, taskId = c.taskId, noteId = c.noteId, reverseOf = c.id).also { put(it) }
         }
 
+    /** Edits a card; its reverse card (if any) gets the same text, swapped. */
     suspend fun updateCard(id: String, front: String, back: String, suspended: Boolean? = null, source: String = SRC_USER) =
         command("updateCard", source, mapOf("id" to id)) {
             val c = dao.card(id) ?: error("Card not found")
-            dao.upsertCard(c.copy(front = front.trim(), back = back.trim(), suspended = suspended ?: c.suspended, updatedAt = now()))
+            put(c.copy(front = front.trim(), back = back.trim(), suspended = suspended ?: c.suspended, updatedAt = now()))
+            val mirror = if (c.reverseOf != null) dao.card(c.reverseOf) else dao.reverseCard(c.id)
+            mirror?.takeIf { it.deletedAt == null }?.let { put(it.copy(front = back.trim(), back = front.trim(), updatedAt = now())) }
         }
 
+    /** Moves a card (and its reverse) to another task. */
+    suspend fun moveCard(id: String, taskId: String, source: String = SRC_USER) =
+        command("moveCard", source, mapOf("id" to id, "taskId" to taskId)) {
+            val deck = taskDeck(taskId)
+            val c = dao.card(id) ?: error("Card not found")
+            listOfNotNull(c, dao.reverseCard(c.id)).forEach { put(it.copy(deckId = deck.id, taskId = taskId, updatedAt = now())) }
+        }
+
+    /** Deletes a card; deleting a front card also deletes its reverse. */
     suspend fun deleteCard(id: String, source: String = SRC_USER) =
         command("deleteCard", source, mapOf("id" to id)) {
             val c = dao.card(id) ?: error("Card not found")
-            dao.upsertCard(c.copy(deletedAt = now(), updatedAt = now()))
+            put(c.copy(deletedAt = now(), updatedAt = now()))
+            dao.reverseCard(c.id)?.let { put(it.copy(deletedAt = now(), updatedAt = now())) }
         }
 
-    suspend fun reviewCard(id: String, grade: Int, source: String = SRC_USER): Card =
+    private fun Card.fsrs() = Fsrs.State(state, stability, difficulty, step, due, lastReviewedAt, reps, lapses, intervalDays)
+    private fun Card.with(s: Fsrs.State, t: Long) = copy(state = s.state, stability = s.stability, difficulty = s.difficulty, step = s.step,
+        due = s.due, lastReviewedAt = s.lastReview, reps = s.reps, lapses = s.lapses, intervalDays = s.intervalDays, updatedAt = t)
+
+    /** What each answer would do to a card now, for the answer buttons. */
+    fun preview(c: Card, at: Long = now()): Map<Int, Long> =
+        (Fsrs.AGAIN..Fsrs.EASY).associateWith { Fsrs.review(c.fsrs(), it, at, fsrsParams(), "${c.id}:${c.reps}").due - at }
+
+    /** Records an answer (1 again, 2 hard, 3 good, 4 easy) and reschedules the card with FSRS. */
+    suspend fun reviewCard(id: String, grade: Int, durationMs: Long? = null, source: String = SRC_USER): Card =
         command("reviewCard", source, mapOf("id" to id, "grade" to grade)) {
             require(grade in 1..4) { "Grade must be 1 (again) to 4 (easy)" }
             val c = dao.card(id) ?: error("Card not found")
-            val next = app.focusproject.study.Srs.answer(c, grade, now())
-            dao.upsertCard(next)
-            dao.insertCardReview(CardReview(cardId = id, grade = grade, intervalBefore = c.intervalDays, intervalAfter = next.intervalDays))
+            val t = now()
+            val s = Fsrs.review(c.fsrs(), grade, t, fsrsParams(), "${c.id}:${c.reps}")
+            val next = c.with(s, t)
+            put(next)
+            put(CardReview(cardId = id, at = t, grade = grade, intervalBefore = c.intervalDays, intervalAfter = s.intervalDays,
+                state = s.state, stability = s.stability, difficulty = s.difficulty,
+                elapsedDays = c.lastReviewedAt?.let { (t - it) / 86_400_000.0 }, durationMs = durationMs, deviceId = deviceId))
             next
         }
+
+    /** Rebuilds a card's schedule from all its answers, in time order, on whatever device they were made. */
+    private suspend fun replayCard(c: Card): Card {
+        val reviews = dao.reviewsOfCard(c.id)
+        val s = Fsrs.replay(c.id, reviews.map { it.at to it.grade }, fsrsParams(), c.createdAt)
+        return if (reviews.isEmpty()) c.copy(state = Fsrs.NEW, stability = 0.0, difficulty = 0.0, step = 0, reps = 0, lapses = 0, intervalDays = 0.0, due = c.createdAt)
+        else c.with(s, max(c.updatedAt, reviews.last().at))
+    }
+
+    /** Cards reviewed with the version 2 scheduler move to FSRS by replaying their history. Returns how many. */
+    suspend fun convertCardsToFsrs(): Int {
+        val todo = dao.cardsToConvert()
+        if (todo.isEmpty()) return 0
+        db.withTransaction { todo.forEach { put(replayCard(it)) } }
+        onDataChanged?.invoke()
+        return todo.size
+    }
+
+    // =================== Sync with other devices ===================
+
+    /** Everything about cards, decks, notes and reviews changed after [since], plus tasks for context. */
+    suspend fun syncPull(since: Long, limit: Int = 2000): SyncBatch = db.withTransaction {
+        val cards = dao.cardsAfter(since, limit); val decks = dao.decksAfter(since, limit)
+        val notes = dao.notesAfter(since, limit); val reviews = dao.reviewsAfter(since, limit)
+        val pages = listOf(cards.map { it.syncSeq }, decks.map { it.syncSeq }, notes.map { it.syncSeq }, reviews.map { it.syncSeq })
+        // When a page is full, stop at the lowest full-page end so nothing in between is skipped.
+        val fullEnds = pages.filter { it.size >= limit }.map { it.last() }
+        val full = fullEnds.isNotEmpty()
+        val cursor = if (full) fullEnds.min() else (pages.flatten().maxOrNull() ?: since).coerceAtLeast(since)
+        val project = dao.activeProject()
+        SyncBatch(
+            cursor = cursor, more = full, serverTime = now(), deviceId = deviceId,
+            cards = cards.filter { it.syncSeq <= cursor }, decks = decks.filter { it.syncSeq <= cursor },
+            notes = notes.filter { it.syncSeq <= cursor }, reviews = reviews.filter { it.syncSeq <= cursor },
+            tasks = project?.let { p -> dao.allTasks().filter { it.projectId == p.id && it.deletedAt == null } }.orEmpty(),
+            habits = project?.let { p -> dao.allHabits().filter { it.projectId == p.id && it.deletedAt == null } }.orEmpty(),
+        )
+    }
+
+    /**
+     * Takes changes from another device. Reviews are added once each (by id) and the affected cards are
+     * rescheduled by replaying every review in time order, so answers from both devices count. Edited cards,
+     * decks and notes follow "latest edit wins" by updatedAt. Safe to send the same batch twice.
+     */
+    suspend fun syncPush(batch: SyncBatch, source: String = SRC_SYNC): SyncResult = command("syncPush", source, mapOf("device" to batch.deviceId)) {
+        var accepted = 0
+        batch.decks.forEach { d -> val cur = dao.deck(d.id); if (cur == null || d.updatedAt > cur.updatedAt) { put(d); accepted++ } }
+        batch.notes.forEach { n -> val cur = dao.note(n.id); if (cur == null || n.updatedAt > cur.updatedAt) { put(n); accepted++ } }
+        val touched = mutableSetOf<String>()
+        batch.cards.forEach { c ->
+            val cur = dao.card(c.id)
+            if (cur == null || c.updatedAt > cur.updatedAt) {
+                // Content and deletion come from the newer copy; the schedule is always recomputed from reviews below.
+                put((cur ?: c).copy(front = c.front, back = c.back, suspended = c.suspended, deletedAt = c.deletedAt, deckId = c.deckId,
+                    taskId = c.taskId, noteId = c.noteId, reverseOf = c.reverseOf, updatedAt = c.updatedAt))
+                touched += c.id; accepted++
+            }
+        }
+        batch.reviews.forEach { r ->
+            if (dao.cardReview(r.id) == null && dao.card(r.cardId) != null) { put(r.copy(deviceId = r.deviceId ?: batch.deviceId)); touched += r.cardId; accepted++ }
+        }
+        touched.forEach { id -> dao.card(id)?.let { put(replayCard(it)) } }
+        SyncResult(accepted = accepted, cursor = seq.get().coerceAtLeast(0), rescheduled = touched.size)
+    }
 
     suspend fun purgeTrash() {
         val before = now() - 30L * 24 * 3600 * 1000
@@ -536,6 +681,7 @@ class Repository(private val db: AppDatabase) {
         const val SRC_USER = "user"
         const val SRC_AI = "ai"
         const val SRC_SYSTEM = "system"
+        const val SRC_SYNC = "sync"
         val json = Json { ignoreUnknownKeys = true; prettyPrint = false; encodeDefaults = true }
     }
 }
@@ -560,5 +706,25 @@ data class Snapshot(
     val cards: List<Card> = emptyList(),
     val cardReviews: List<CardReview> = emptyList(),
 ) {
-    companion object { const val SCHEMA_VERSION = 2 }
+    companion object { const val SCHEMA_VERSION = 3 }
 }
+
+/** Changes exchanged with another device, such as the Kindle companion. See docs/SYNC.md. */
+@kotlinx.serialization.Serializable
+data class SyncBatch(
+    /** Pass back as `since` next time. */
+    val cursor: Long = 0,
+    /** True when more changes are waiting: pull again with the new cursor. */
+    val more: Boolean = false,
+    val serverTime: Long = 0,
+    val deviceId: String = "",
+    val cards: List<Card> = emptyList(),
+    val decks: List<Deck> = emptyList(),
+    val notes: List<Note> = emptyList(),
+    val reviews: List<CardReview> = emptyList(),
+    val tasks: List<TaskItem> = emptyList(),
+    val habits: List<Habit> = emptyList(),
+)
+
+@kotlinx.serialization.Serializable
+data class SyncResult(val accepted: Int, val cursor: Long, val rescheduled: Int)

@@ -174,6 +174,8 @@ data class Note(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val deletedAt: Long? = null,
+    /** Order of the last change on this phone, for syncing other devices. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val syncSeq: Long = 0,
 )
 
 /** Audit trail of every command, with its source (user, ai, system). */

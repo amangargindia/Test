@@ -222,6 +222,38 @@ interface FocusDao {
 
     @Upsert suspend fun upsertCard(c: Card)
 
+    @Query("SELECT * FROM cards WHERE taskId = :taskId AND deletedAt IS NULL ORDER BY createdAt")
+    fun observeCardsOfTask(taskId: String): kotlinx.coroutines.flow.Flow<List<Card>>
+    @Query("SELECT * FROM cards WHERE taskId = :taskId AND deletedAt IS NULL ORDER BY createdAt")
+    suspend fun cardsOfTask(taskId: String): List<Card>
+    @Query("SELECT * FROM cards WHERE reverseOf = :cardId AND deletedAt IS NULL LIMIT 1")
+    suspend fun reverseCard(cardId: String): Card?
+    @Query("SELECT * FROM decks WHERE taskId = :taskId AND deletedAt IS NULL LIMIT 1")
+    suspend fun deckOfTask(taskId: String): Deck?
+    @Query("SELECT taskId, COUNT(*) AS n FROM cards WHERE taskId IS NOT NULL AND deletedAt IS NULL GROUP BY taskId")
+    fun observeCardCounts(): kotlinx.coroutines.flow.Flow<List<NoteCount>>
+    @Query("SELECT * FROM card_reviews WHERE cardId = :cardId ORDER BY at, id")
+    suspend fun reviewsOfCard(cardId: String): List<CardReview>
+    @Query("SELECT * FROM card_reviews WHERE id = :id")
+    suspend fun cardReview(id: String): CardReview?
+    @Query("SELECT * FROM cards WHERE state = 'NEW' AND reps > 0")
+    suspend fun cardsToConvert(): List<Card>
+    /** Cards answered for the first time since [from] (counts against the new-cards limit). */
+    @Query("SELECT COUNT(DISTINCT r.cardId) FROM card_reviews r WHERE r.at >= :from AND NOT EXISTS (SELECT 1 FROM card_reviews p WHERE p.cardId = r.cardId AND p.at < :from)")
+    suspend fun newCardsStudiedSince(from: Long): Int
+    @Query("SELECT * FROM cards WHERE deletedAt IS NULL AND deckId IN (SELECT id FROM decks WHERE projectId = :projectId AND deletedAt IS NULL)")
+    suspend fun cardsOfProject(projectId: String): List<Card>
+    @Query("SELECT * FROM cards WHERE deletedAt IS NULL AND deckId IN (SELECT id FROM decks WHERE projectId = :projectId AND deletedAt IS NULL)")
+    fun observeCardsOfProject(projectId: String): kotlinx.coroutines.flow.Flow<List<Card>>
+
+    // ---------- sync ----------
+    @Query("SELECT MAX(m) FROM (SELECT MAX(syncSeq) AS m FROM cards UNION ALL SELECT MAX(syncSeq) FROM decks UNION ALL SELECT MAX(syncSeq) FROM notes UNION ALL SELECT MAX(syncSeq) FROM card_reviews)")
+    suspend fun maxSyncSeq(): Long?
+    @Query("SELECT * FROM cards WHERE syncSeq > :since ORDER BY syncSeq LIMIT :limit") suspend fun cardsAfter(since: Long, limit: Int): List<Card>
+    @Query("SELECT * FROM decks WHERE syncSeq > :since ORDER BY syncSeq LIMIT :limit") suspend fun decksAfter(since: Long, limit: Int): List<Deck>
+    @Query("SELECT * FROM notes WHERE syncSeq > :since ORDER BY syncSeq LIMIT :limit") suspend fun notesAfter(since: Long, limit: Int): List<Note>
+    @Query("SELECT * FROM card_reviews WHERE syncSeq > :since ORDER BY syncSeq LIMIT :limit") suspend fun reviewsAfter(since: Long, limit: Int): List<CardReview>
+
     @Insert suspend fun insertCardReview(r: CardReview)
 
     @Query("""SELECT deckId, COUNT(*) AS total, SUM(CASE WHEN due <= :now AND suspended = 0 THEN 1 ELSE 0 END) AS due

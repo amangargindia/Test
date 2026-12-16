@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.Title
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -136,7 +137,7 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
                 items(books, key = { it.key }) { (taskId, notes) ->
                     val task = taskById[taskId]
                     val habit = task?.habitId?.let { habitById[it] }
-                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { nav.navigate(Routes.notebook(taskId)) }) {
+                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { nav.navigate(Routes.task(taskId)) }) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(habit?.let { habitIcon(it.icon) } ?: Icons.AutoMirrored.Outlined.MenuBook, null, tint = habit?.color?.asColor() ?: MaterialTheme.colorScheme.primary)
                             HGap(12)
@@ -163,7 +164,7 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
 }
 
 @Composable
-private fun NoteCard(n: Note, query: String, taskTitle: String?, color: Long?, onClick: () -> Unit) {
+internal fun NoteCard(n: Note, query: String, taskTitle: String?, color: Long?, onClick: () -> Unit) {
     val plain = remember(n.body) { Markdown.plainText(n.body) }
     // Show the part of the note around the search match.
     val snippet = if (query.isNotBlank()) plain.indexOf(query, ignoreCase = true).takeIf { it >= 0 }?.let { i ->
@@ -249,6 +250,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
     var pinned by remember { mutableStateOf(false) }
     var taskId by remember { mutableStateOf(newTaskId) }
     var reading by remember { mutableStateOf(false) }
+    var pickTask by remember { mutableStateOf(false) }
     val dictation = remember { DictationState() }
 
     LaunchedEffect(noteId) {
@@ -293,16 +295,26 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
     Scaffold(topBar = {
         TopAppBar(
             title = {
-                taskId?.let { taskById[it] }?.let { t ->
-                    AssistChip(onClick = { nav.navigate(Routes.notebook(t.id)) }, label = { Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null, Modifier.size(18.dp)) })
-                }
+                val t = taskId?.let { taskById[it] }
+                if (t != null) AssistChip(onClick = { nav.navigate(Routes.task(t.id)) }, label = { Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null, Modifier.size(18.dp)) })
+                else AssistChip(onClick = { pickTask = true }, label = { Text("Attach to a task") },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null, Modifier.size(18.dp)) })
             },
             navigationIcon = { IconButton(onClick = { nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
             actions = {
                 IconButton(onClick = { reading = !reading }) {
                     Icon(if (reading) Icons.Outlined.Edit else Icons.Outlined.Visibility, if (reading) "Edit" else "Read")
                 }
+                IconButton(onClick = {
+                    val sel = body.text.substring(body.selection.min, body.selection.max).trim()
+                    val front = sel.ifBlank { title }.take(300)
+                    vm.run {
+                        // The card links back to this note, so save it first.
+                        build(original, title, body.text, pinned, taskId, project?.id)?.let { vm.repo.saveNote(it); original = it }
+                        nav.navigate(Routes.card(null, "new", taskId, original?.id ?: id, front))
+                    }
+                }) { Icon(Icons.Outlined.Style, "Make a flashcard") }
                 IconButton(onClick = { pinned = !pinned }) { Icon(if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin, "Pin") }
                 IconButton(onClick = {
                     val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/markdown")
@@ -345,6 +357,11 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
             Text("$words words" + if (original != null) "  ·  saved" else "", style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
+    }
+    if (pickTask) TaskPickerDialog(vm, "Attach this note to", onDismiss = { pickTask = false }) { t ->
+        pickTask = false
+        taskId = t.id
+        vm.run { build(original, title.ifBlank { "Untitled" }, body.text, pinned, t.id, project?.id)?.let { vm.repo.saveNote(it); original = it } }
     }
 }
 

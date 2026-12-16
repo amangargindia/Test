@@ -110,6 +110,8 @@ dependencies {
     implementation("androidx.glance:glance-appwidget:1.1.1")
     implementation("androidx.glance:glance-material3:1.1.1")
     implementation("androidx.work:work-runtime-ktx:2.10.5")
+    // Google sign-in consent for the Drive backup (drive.file scope only).
+    implementation("com.google.android.gms:play-services-auth:21.6.0")
 
     implementation("androidx.room:room-runtime:2.8.3")
     implementation("androidx.room:room-ktx:2.8.3")

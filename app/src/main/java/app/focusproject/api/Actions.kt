@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteDatabase
 import app.focusproject.BuildConfig
 import app.focusproject.FocusApp
 import app.focusproject.backup.BackupManager
+import app.focusproject.data.SyncBatch
 import app.focusproject.data.AppDatabase
 import app.focusproject.data.BreakReason
 import app.focusproject.data.DependencyCriteria
@@ -84,6 +85,7 @@ class Actions(private val app: FocusApp) {
         fun long(n: String) = longOrNull(n) ?: throw IllegalArgumentException("Missing parameter '$n'")
         fun boolOrNull(n: String) = raw(n)?.jsonPrimitive?.let { it.booleanOrNull ?: it.contentOrNull?.toBooleanStrictOrNull() }
         fun array(n: String) = raw(n)?.jsonArray ?: JsonArray(emptyList())
+        fun obj(n: String) = raw(n) as? JsonObject ?: throw IllegalArgumentException("Parameter '$n' must be an object")
     }
 
     private inline fun <reified T> enc(v: T): JsonElement = json.encodeToJsonElement(v)
@@ -396,17 +398,49 @@ class Actions(private val app: FocusApp) {
             val projectId = dao.activeProject()?.id ?: throw IllegalArgumentException("No active project")
             enc(repo.createDeck(projectId, a.str("name"), a.strOrNull("description") ?: "", a.strOrNull("habit_id"), a.strOrNull("task_id"), SRC_AI))
         },
-        Action("create_cards", "Add flashcards to a deck in one call. Front and back are Markdown.",
-            listOf(s("deck_id", "Deck id", true), Param("cards", "array", "Cards to add", true, items = buildJsonObject {
+        Action("create_cards", "Add flashcards in one call, under a task (preferred) or a deck. Front and back are Markdown. Set reverse to also add the back-to-front card.",
+            listOf(s("task_id", "The task the cards are about"), s("deck_id", "A deck, if not filed under a task"), Param("cards", "array", "Cards to add", true, items = buildJsonObject {
                 put("type", "object")
-                put("properties", buildJsonObject { put("front", buildJsonObject { put("type", "string") }); put("back", buildJsonObject { put("type", "string") }) })
+                put("properties", buildJsonObject {
+                    put("front", buildJsonObject { put("type", "string") }); put("back", buildJsonObject { put("type", "string") })
+                    put("reverse", buildJsonObject { put("type", "boolean"); put("description", "Also add the reverse card") })
+                })
                 put("required", JsonArray(listOf(JsonPrimitive("front"), JsonPrimitive("back"))))
             })), true) { a ->
-            val made = a.array("cards").map { e -> val o = e.jsonObject; repo.createCard(a.str("deck_id"), o["front"]!!.jsonPrimitive.content, o["back"]?.jsonPrimitive?.contentOrNull ?: "", SRC_AI) }
-            buildJsonObject { put("created", made.size) }
+            val taskId = a.strOrNull("task_id"); val deckId = a.strOrNull("deck_id")
+            if (taskId == null && deckId == null) throw IllegalArgumentException("Give task_id or deck_id")
+            val made = a.array("cards").flatMap { e ->
+                val o = e.jsonObject
+                repo.createCard(deckId, o["front"]!!.jsonPrimitive.content, o["back"]?.jsonPrimitive?.contentOrNull ?: "", taskId = taskId,
+                    reverse = o["reverse"]?.jsonPrimitive?.booleanOrNull == true, source = SRC_AI)
+            }
+            buildJsonObject { put("created", made.size); put("card_ids", JsonArray(made.map { JsonPrimitive(it.id) })) }
         },
-        Action("review_card", "Record an answer for a card: 1 again, 2 hard, 3 good, 4 easy.", listOf(s("card_id", "Card id", true), i("grade", "1 to 4", true)), true) { a -> enc(repo.reviewCard(a.str("card_id"), a.int("grade"), SRC_AI)) },
-        Action("delete_card", "Delete a card.", listOf(s("card_id", "Card id", true)), true) { a -> repo.deleteCard(a.str("card_id"), SRC_AI); ok() },
+        Action("list_task_cards", "The flashcards of one task with their FSRS state (stability in days, difficulty 1 to 10, due).", listOf(s("task_id", "Task id", true)), false) { a ->
+            enc(dao.cardsOfTask(a.str("task_id")))
+        },
+        Action("update_card", "Change a card's text or suspend it. Its reverse card follows.", listOf(s("card_id", "Card id", true), s("front", "Front", true), s("back", "Back", true), b("suspended", "Suspend")), true) { a ->
+            repo.updateCard(a.str("card_id"), a.str("front"), a.str("back"), a.boolOrNull("suspended"), SRC_AI); ok()
+        },
+        Action("add_reverse_card", "Add the back-to-front card for a card.", listOf(s("card_id", "Card id", true)), true) { a -> enc(repo.addReverse(a.str("card_id"), SRC_AI)) },
+        Action("move_card", "File a card (and its reverse) under another task.", listOf(s("card_id", "Card id", true), s("task_id", "Task id", true)), true) { a ->
+            repo.moveCard(a.str("card_id"), a.str("task_id"), SRC_AI); ok()
+        },
+        Action("review_card", "Record an answer for a card: 1 again, 2 hard, 3 good, 4 easy. FSRS reschedules it.", listOf(s("card_id", "Card id", true), i("grade", "1 to 4", true)), true) { a ->
+            enc(repo.reviewCard(a.str("card_id"), a.int("grade"), source = SRC_AI))
+        },
+        Action("delete_card", "Delete a card (a front card takes its reverse with it).", listOf(s("card_id", "Card id", true)), true) { a -> repo.deleteCard(a.str("card_id"), SRC_AI); ok() },
+
+        // ------------------------------- sync (Kindle and other devices) -------------------------------
+        Action("sync_pull", "Changes to cards, decks, notes and reviews after a cursor, plus the active project's tasks and habits. Start with since=0; repeat with the returned cursor while more is true.",
+            listOf(i("since", "Cursor from the last pull, 0 the first time", true), i("limit", "Rows per table, default 2000")), false) { a ->
+            enc(repo.syncPull(a.long("since").coerceAtLeast(0), (a.intOrNull("limit") ?: 2000).coerceIn(1, 5000)))
+        },
+        Action("sync_push", "Send changes made on another device: reviews (added once each by id, then the cards are rescheduled by replaying every review) and edited cards, decks and notes (latest edit wins). Safe to repeat.",
+            listOf(Param("batch", "object", "A SyncBatch: deviceId plus any of cards, decks, notes, reviews, in the same shape sync_pull returns", true)), true) { a ->
+            val batch = json.decodeFromJsonElement(SyncBatch.serializer(), a.obj("batch"))
+            enc(repo.syncPush(batch))
+        },
 
         // ------------------------------- safety -------------------------------
         Action("backup_now", "Write a backup now, to app storage and the chosen backup folder.", emptyList(), true) {

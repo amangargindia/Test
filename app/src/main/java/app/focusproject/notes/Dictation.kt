@@ -51,10 +51,10 @@ class DictationState {
 }
 
 /** Creates the speech input chosen in Voice settings. */
-fun speechInput(app: FocusApp, listener: SpeechListener): SpeechInput {
+fun speechInput(app: FocusApp, listener: SpeechListener, mute: () -> Boolean = { false }): SpeechInput {
     val cfg = VoiceConfig.load(app.prefs)
     return if (cfg.engine == VoiceConfig.ENGINE_ANDROID) AndroidInput(app, listener)
-    else WhisperInput(app.whisper, { VoiceConfig.load(app.prefs) }, listener)
+    else WhisperInput(app.whisper, { VoiceConfig.load(app.prefs) }, listener, mute)
 }
 
 /** Null if dictation can start, else what is missing: "model" (no Whisper model) or a message. */

@@ -1,5 +1,6 @@
 package app.focusproject.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -54,18 +55,22 @@ data class Deck(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val deletedAt: Long? = null,
+    /** Order of the last change on this phone, for syncing other devices (see SyncSeq). */
+    @ColumnInfo(defaultValue = "0") val syncSeq: Long = 0,
 )
 
 /** A flashcard with its spaced-repetition state. Front and back are Markdown. */
 @Serializable
-@Entity(tableName = "cards", indices = [Index("deckId"), Index("due")])
+@Entity(tableName = "cards", indices = [Index("deckId"), Index("due"), Index("taskId"), Index("syncSeq")])
 data class Card(
     @PrimaryKey val id: String = newId(),
     val deckId: String,
     val front: String,
     val back: String,
     val due: Long = System.currentTimeMillis(),
+    /** Days until due when last scheduled (0 while learning). */
     val intervalDays: Double = 0.0,
+    /** Left from the version 2 scheduler; not used by FSRS. */
     val ease: Double = 2.5,
     val reps: Int = 0,
     val lapses: Int = 0,
@@ -74,11 +79,24 @@ data class Card(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val deletedAt: Long? = null,
+    /** The task this card is about. */
+    val taskId: String? = null,
+    /** The note the card was made from, if any. */
+    val noteId: String? = null,
+    /** For a reverse card: the card it mirrors. Editing that card updates this one. */
+    val reverseOf: String? = null,
+    /** FSRS state: NEW, LEARNING, REVIEW or RELEARNING. */
+    @ColumnInfo(defaultValue = "NEW") val state: String = "NEW",
+    @ColumnInfo(defaultValue = "0") val stability: Double = 0.0,
+    @ColumnInfo(defaultValue = "0") val difficulty: Double = 0.0,
+    /** Position in the learning steps. */
+    @ColumnInfo(defaultValue = "0") val step: Int = 0,
+    @ColumnInfo(defaultValue = "0") val syncSeq: Long = 0,
 )
 
 /** One answer during a review: kept forever, so learning can be analysed later. */
 @Serializable
-@Entity(tableName = "card_reviews", indices = [Index("cardId"), Index("at")])
+@Entity(tableName = "card_reviews", indices = [Index("cardId"), Index("at"), Index("syncSeq")])
 data class CardReview(
     @PrimaryKey val id: String = newId(),
     val cardId: String,
@@ -87,6 +105,17 @@ data class CardReview(
     val grade: Int,
     val intervalBefore: Double,
     val intervalAfter: Double,
+    /** FSRS state after this answer, kept for analysis; the schedule can always be replayed from grades. */
+    val state: String? = null,
+    val stability: Double? = null,
+    val difficulty: Double? = null,
+    /** Days since the previous answer. */
+    val elapsedDays: Double? = null,
+    /** Time spent before answering. */
+    val durationMs: Long? = null,
+    /** Which device recorded it (this phone, a Kindle...). */
+    val deviceId: String? = null,
+    @ColumnInfo(defaultValue = "0") val syncSeq: Long = 0,
 )
 
 /** Cache of fetched link previews. Not part of backups: it can always be fetched again. */

@@ -32,6 +32,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
     val api by lazy { app.focusproject.api.ApiServer(this) }
     val models by lazy { app.focusproject.voice.ModelStore(this, appScope) }
     val whisper by lazy { app.focusproject.voice.WhisperEngine(models) }
+    val drive by lazy { app.focusproject.backup.DriveSync(this) }
     /** Last problem starting AI access, shown in Settings. */
     @Volatile var apiError: String? = null
 
@@ -46,7 +47,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         prefs = Prefs(this)
         BackupManager.preUpdateCopy(this, prefs)
         db = AppDatabase.build(this)
-        repo = Repository(db)
+        repo = Repository(db).also { r -> r.deviceId = prefs.deviceId; r.fsrsParams = { prefs.fsrsParams() } }
         backup = BackupManager(this, db, repo, prefs)
         calendar = CalendarSync(this, repo, prefs)
         speaker = Speaker(this, prefs)
@@ -58,6 +59,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
 
         createChannels()
         backup.schedulePeriodic()
+        drive.schedule()
 
         appScope.launch {
             val versionChanged = prefs.lastVersionCode != BuildConfig.VERSION_CODE
@@ -69,6 +71,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
             if (versionChanged && prefs.lastVersionCode != 0) backup.backup(BackupManager.KIND_PRE_UPDATE)
             prefs.lastVersionCode = BuildConfig.VERSION_CODE
             timer.restoreAfterProcessStart()
+            runCatching { repo.convertCardsToFsrs() }
             calendar.requestSync()
             if (prefs.apiEnabled) app.focusproject.api.ApiService.sync(this@FocusApp)
         }

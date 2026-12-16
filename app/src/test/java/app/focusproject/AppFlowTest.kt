@@ -51,7 +51,7 @@ class AppFlowTest {
     }
 
     private fun click(text: String) {
-        waitText(text)
+        System.err.println("STEP click $text"); waitText(text)
         rule.onAllNodesWithText(text, substring = false).onFirst().performScrollToSafe().performClick()
         rule.waitForIdle()
     }
@@ -150,19 +150,16 @@ class AppFlowTest {
 
         // ---------- flashcards ----------
         click("Cards")
-        rule.onNodeWithContentDescription("New deck").performClick()
-        type("Name, for example Trigonometry", "Formulas deck")
-        click("Save")
-        waitDb { dao.decks().isNotEmpty() }
         rule.onNodeWithContentDescription("New card").performClick()
+        click("Class 6")
         type("Question", "Area of a circle")
         type("Answer", "pi r squared")
         click("Save")
-        waitDb { dao.decks().single().let { dao.cards(it.id).size == 1 } }
+        waitDb { dao.allCards().size == 1 && dao.allCards().single().taskId != null }
         click("Study")
         click("Show answer")
         click("Good")
-        waitDb { dao.cards(dao.decks().single().id).single().reps == 1 }
+        waitDb { dao.allCards().single().reps == 1 }
         rule.onNodeWithContentDescription("Back").performClick()
         rule.waitForIdle()
         runCatching { rule.onNodeWithContentDescription("Back").performClick() }

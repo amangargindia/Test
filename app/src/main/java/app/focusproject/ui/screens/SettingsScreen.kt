@@ -147,10 +147,8 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                         TextButton(onClick = { pickFile.launch(arrayOf("application/json", "*/*")) }) { Text("Restore from file") }
                     }
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    Text("Google backup", style = MaterialTheme.typography.titleSmall)
-                    Text("Your data and settings are also included in Android's backup to your Google account, and move with you to a new phone. " +
-                        "Turn it on in Android Settings, Google, Backup.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { exportCopy.launch(app.backup.suggestedName()) }) { Text("Save a copy to Drive or elsewhere") }
+                    DriveSection(vm)
+                    TextButton(onClick = { exportCopy.launch(app.backup.suggestedName()) }) { Text("Save a single copy to a file") }
                 }
             }
 

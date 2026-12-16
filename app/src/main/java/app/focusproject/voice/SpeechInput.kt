@@ -44,6 +44,8 @@ class WhisperInput(
     private val engine: WhisperEngine,
     private val config: () -> VoiceConfig,
     private val listener: SpeechListener,
+    /** While true the microphone is ignored, so the app's own voice is not written down. */
+    private val mute: () -> Boolean = { false },
 ) : SpeechInput {
     private var scope: CoroutineScope? = null
     @Volatile private var running = false
@@ -89,11 +91,15 @@ class WhisperInput(
             val ep = Endpointer(rate, cfg.pauseMs, cfg.maxPhraseSeconds * 1000, cfg.sensitivityDb)
             val buf = FloatArray(frame)
             var tick = 0
+            var mutedUntil = 0L
             try {
                 rec.startRecording()
                 while (isActive && running) {
                     val n = rec.read(buf, 0, frame, AudioRecord.READ_BLOCKING)
                     if (n <= 0) continue
+                    val t = System.currentTimeMillis()
+                    if (mute()) mutedUntil = t + 350 // and a little after, for the echo
+                    if (t < mutedUntil) { ep.reset(); continue }
                     ep.feed(buf.copyOf(n))?.let { phrases.trySend(it) }
                     if (++tick % 3 == 0) { val l = ep.level; withContext(Dispatchers.Main) { listener.onLevel(l) } }
                 }

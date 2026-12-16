@@ -209,7 +209,7 @@ class RepositoryTest {
     @Test fun cardsReviewAndVersion1BackupsStillRestore() = runBlocking {
         val (projectId, _, _) = seed()
         val deck = repo.createDeck(projectId, "Formulas")
-        val card = repo.createCard(deck.id, "Area of a circle", "pi r^2")
+        val card = repo.createCard(deck.id, "Area of a circle", "pi r^2").first()
         repo.reviewCard(card.id, 3)
         val snap = repo.snapshot("test")
         assertEquals(1, snap.cardReviews.size)
@@ -221,4 +221,28 @@ class RepositoryTest {
         assertEquals(0, db.dao().allCards().size)
         assertEquals(snap.tasks.size, db.dao().allTasks().size)
     }
+
+    @Test fun taskCardsUseFsrsAndSyncIsIdempotent() = runBlocking {
+        val (_, _, taskId) = seed()
+        val made = repo.createCard(null, "What is osmosis?", "Water crossing a membrane", taskId = taskId, reverse = true)
+        assertEquals(2, made.size)
+        assertEquals(taskId, made[1].taskId)
+        assertEquals(made[0].id, made[1].reverseOf)
+        val after = repo.reviewCard(made[0].id, 3)
+        assertTrue(after.due > System.currentTimeMillis())
+        assertTrue(after.stability > 0)
+
+        val pulled = repo.syncPull(0)
+        assertEquals(2, pulled.cards.size)
+        assertEquals(1, pulled.reviews.size)
+        // Pushing the same reviews again (another device re-sending) changes nothing.
+        repo.syncPush(pulled.copy(deviceId = "kindle-1"))
+        assertEquals(1, db.dao().reviewsOfCard(made[0].id).size)
+        assertEquals(after.due, db.dao().card(made[0].id)!!.due)
+        assertTrue(repo.syncPull(pulled.cursor).cards.none { it.id == made[1].id })
+
+        repo.deleteCard(made[0].id)
+        assertTrue(db.dao().card(made[1].id)!!.deletedAt != null)
+    }
 }
+

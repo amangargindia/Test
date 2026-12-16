@@ -81,6 +81,9 @@ class Speaker(private val context: Context, private val prefs: Prefs) {
 
     fun stop() { tts?.stop() }
 
+    /** True while something is being spoken or waiting to be spoken. */
+    fun isSpeaking(): Boolean = synchronized(this) { queue.isNotEmpty() } || tts?.isSpeaking == true
+
     /** Re-create the engine after settings change (engine, voice, rate). */
     @Synchronized
     fun reload() {

@@ -66,6 +66,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val taskTimes: StateFlow<Map<String, TaskTime>> = StateFlowOf(dao.observeTaskTimes().map { l -> l.associateBy { it.taskId } }, emptyMap())
     val cardReviews: StateFlow<List<app.focusproject.data.CardReview>> = StateFlowOf(dao.observeCardReviews(), emptyList())
     val dependencies: StateFlow<List<TaskDependency>> = StateFlowOf(dao.observeDependencies(), emptyList())
+    val cardCounts: StateFlow<Map<String, Int>> = StateFlowOf(dao.observeCardCounts().map { l -> l.associate { it.taskId to it.n } }, emptyMap())
     val noteCounts: StateFlow<Map<String, Int>> = StateFlowOf(dao.observeNoteCounts().map { l -> l.associate { it.taskId to it.n } }, emptyMap())
 
     /** Locked tasks of the whole database (a dependency can point to another habit or phase). */

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Lock
@@ -102,6 +103,7 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
     val locks by vm.locks.collectAsStateWithLifecycle()
     val taskById by vm.taskById.collectAsStateWithLifecycle()
     val noteCounts by vm.noteCounts.collectAsStateWithLifecycle()
+    val cardCounts by vm.cardCounts.collectAsStateWithLifecycle()
     var seriesFor by remember { mutableStateOf<Habit?>(null) }
 
     var editHabit by remember { mutableStateOf<Habit?>(null) }
@@ -167,7 +169,7 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
             habits.forEachIndexed { idx, h ->
                 item(key = h.id) {
                     HabitCard(
-                        h, tasks.filter { it.habitId == h.id }, times, locks, taskById, noteCounts,
+                        h, tasks.filter { it.habitId == h.id }, times, locks, taskById, noteCounts, cardCounts,
                         runningTaskId = running?.taskId, canStart = running == null,
                         onEdit = { editHabit = h },
                         onMove = { up -> vm.run { vm.repo.moveHabit(h.id, up) } },
@@ -178,7 +180,8 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
                         onToggle = { t -> vm.toggleTask(t) },
                         onTask = { editTask = it },
                         onStart = { nav.navigate(Routes.start(it.id)) },
-                        onNotes = { nav.navigate(Routes.notebook(it.id)) },
+                        onNotes = { nav.navigate(Routes.task(it.id, "notes")) },
+                        onCards = { nav.navigate(Routes.task(it.id, "cards")) },
                     )
                 }
             }
@@ -239,9 +242,9 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
 @Composable
 private fun HabitCard(
     h: Habit, tasks: List<TaskItem>, times: Map<String, TaskTime>, locks: Map<String, Unlocks.Lock>, taskById: Map<String, TaskItem>,
-    noteCounts: Map<String, Int>, runningTaskId: String?, canStart: Boolean, isFirst: Boolean, isLast: Boolean,
+    noteCounts: Map<String, Int>, cardCounts: Map<String, Int>, runningTaskId: String?, canStart: Boolean, isFirst: Boolean, isLast: Boolean,
     onEdit: () -> Unit, onMove: (Boolean) -> Unit, onDelete: () -> Unit, onAddTask: () -> Unit, onAddSeries: () -> Unit,
-    onToggle: (TaskItem) -> Unit, onTask: (TaskItem) -> Unit, onStart: (TaskItem) -> Unit, onNotes: (TaskItem) -> Unit,
+    onToggle: (TaskItem) -> Unit, onTask: (TaskItem) -> Unit, onStart: (TaskItem) -> Unit, onNotes: (TaskItem) -> Unit, onCards: (TaskItem) -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     var showLocked by rememberSaveable(h.id) { mutableStateOf(false) }
@@ -278,8 +281,8 @@ private fun HabitCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
             open.forEach { t ->
-                TaskRow(t, times[t.id], noteCounts[t.id] ?: 0, color, running = t.id == runningTaskId, canStart = canStart,
-                    onToggle = { onToggle(t) }, onClick = { onTask(t) }, onStart = { onStart(t) }, onNotes = { onNotes(t) })
+                TaskRow(t, times[t.id], noteCounts[t.id] ?: 0, cardCounts[t.id] ?: 0, color, running = t.id == runningTaskId, canStart = canStart,
+                    onToggle = { onToggle(t) }, onClick = { onTask(t) }, onStart = { onStart(t) }, onNotes = { onNotes(t) }, onCards = { onCards(t) })
             }
             if (open.isEmpty() && tasks.isNotEmpty() && locked.isEmpty()) Text("Every task here is done.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp, 8.dp))
@@ -299,14 +302,15 @@ private fun HabitCard(
                             Text("Unlocks when $waiting", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         NotesButton(noteCounts[t.id] ?: 0) { onNotes(t) }
+                        CardsButton(cardCounts[t.id] ?: 0) { onCards(t) }
                     }
                 }
             }
             if (done.isNotEmpty()) {
                 SectionToggle(Icons.Outlined.TaskAlt, "Completed (${done.size})", showDone) { showDone = !showDone }
                 if (showDone) done.forEach { t ->
-                    TaskRow(t, times[t.id], noteCounts[t.id] ?: 0, color, running = false, canStart = false,
-                        onToggle = { onToggle(t) }, onClick = { onTask(t) }, onStart = {}, onNotes = { onNotes(t) })
+                    TaskRow(t, times[t.id], noteCounts[t.id] ?: 0, cardCounts[t.id] ?: 0, color, running = false, canStart = false,
+                        onToggle = { onToggle(t) }, onClick = { onTask(t) }, onStart = {}, onNotes = { onNotes(t) }, onCards = { onCards(t) })
                 }
             }
             Row(Modifier.padding(start = 8.dp)) {
@@ -337,9 +341,18 @@ private fun NotesButton(count: Int, onClick: () -> Unit) {
 }
 
 @Composable
+private fun CardsButton(count: Int, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
+        BadgedBox(badge = { if (count > 0) Badge { Text("$count") } }) {
+            Icon(Icons.Outlined.Style, "Flashcards", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
 private fun TaskRow(
-    t: TaskItem, time: TaskTime?, notes: Int, color: Color, running: Boolean, canStart: Boolean,
-    onToggle: () -> Unit, onClick: () -> Unit, onStart: () -> Unit, onNotes: () -> Unit,
+    t: TaskItem, time: TaskTime?, notes: Int, cards: Int, color: Color, running: Boolean, canStart: Boolean,
+    onToggle: () -> Unit, onClick: () -> Unit, onStart: () -> Unit, onNotes: () -> Unit, onCards: () -> Unit,
 ) {
     val done = t.status == TaskStatus.DONE
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -350,6 +363,7 @@ private fun TaskRow(
                     textDecoration = if (done) TextDecoration.LineThrough else null,
                     color = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
                 NotesButton(notes, onNotes)
+                CardsButton(cards, onCards)
             }
             val parts = buildList {
                 val ms = time?.focusMs ?: 0

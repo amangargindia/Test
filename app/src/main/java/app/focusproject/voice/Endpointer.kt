@@ -54,6 +54,9 @@ class Endpointer(
         return if (silenceMs >= pauseMs || length >= maxMs) finish() else null
     }
 
+    /** Forgets the phrase in progress (for example while the app itself is speaking). */
+    fun reset() { phrase.clear(); phraseSamples = 0; speechMs = 0; silenceMs = 0; inPhrase = false; preRoll.clear(); preRollSamples = 0 }
+
     /** Ends the current phrase now (for example when the user stops). */
     fun flush(): FloatArray? = if (inPhrase) finish() else null
 

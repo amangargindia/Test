@@ -2,27 +2,37 @@ C/C++ Structured LogX
 V
 T/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/additional_project_files.txtC
 A
-?com.android.build.gradle.internal.cxx.io.EncodedFileFingerPrint	œÆ£‰¨4ı ŠÆ£‰¨4U
+?com.android.build.gradle.internal.cxx.io.EncodedFileFingerPrint	ÓşŠ¨4ı ŠÆ£‰¨4U
 S
-Q/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/android_gradle_build.json	œÆ£‰¨4­ ‹Æ£‰¨4Z
+Q/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/android_gradle_build.json	ÓşŠ¨4­ ‹Æ£‰¨4Z
 X
-V/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/android_gradle_build_mini.json	œÆ£‰¨4 šÆ£‰¨4G
+V/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/android_gradle_build_mini.json	ÔşŠ¨4 šÆ£‰¨4G
 E
-C/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/build.ninja	œÆ£‰¨4ĞŒ ÷Å£‰¨4K
+C/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/build.ninja	ÔşŠ¨4ĞŒ ÷Å£‰¨4K
 I
-G/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/build.ninja.txt	œÆ£‰¨4P
+G/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/build.ninja.txt	ÔşŠ¨4P
 N
-L/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/build_file_index.txt	œÆ£‰¨4• œÆ£‰¨4Q
+L/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/build_file_index.txt	ÔşŠ¨4• œÆ£‰¨4Q
 O
-M/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/compile_commands.json	œÆ£‰¨4ó¤ ÷Å£‰¨4U
+M/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/compile_commands.json	ÔşŠ¨4ó¤ ÷Å£‰¨4U
 S
-Q/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/compile_commands.json.bin	œÆ£‰¨4	œ9 ÷Å£‰¨4[
+Q/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/compile_commands.json.bin	ÔşŠ¨4	œ9 ÷Å£‰¨4[
 Y
-W/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/metadata_generation_command.txt	œÆ£‰¨4
+W/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/metadata_generation_command.txt	ÔşŠ¨4
 ˜ ›Æ£‰¨4N
 L
-J/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/prefab_config.json	œÆ£‰¨4( œÆ£‰¨4S
+J/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/prefab_config.json	ÔşŠ¨4( œÆ£‰¨4S
 Q
-O/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/symbol_folder_index.txt	œÆ£‰¨4N œÆ£‰¨43
+O/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/x86_64/symbol_folder_index.txt	ÔşŠ¨4N œÆ£‰¨43
 1
-//home/user/Test/app/src/main/cpp/CMakeLists.txt	œÆ£‰¨4­ ‘¸Ÿ‰¨4
+//home/user/Test/app/src/main/cpp/CMakeLists.txt	ÔşŠ¨4­ ‘¸Ÿ‰¨4D
+B
+@/home/user/Test/app/src/main/cpp/whisper.cpp/ggml/CMakeLists.txt	ÔşŠ¨4´® å¸œ‰¨4H
+F
+D/home/user/Test/app/src/main/cpp/whisper.cpp/ggml/cmake/common.cmake	ÔşŠ¨4º, å¸œ‰¨4P
+N
+L/home/user/Test/app/src/main/cpp/whisper.cpp/ggml/cmake/ggml-config.cmake.in	ÔşŠ¨4Ò> å¸œ‰¨4H
+F
+D/home/user/Test/app/src/main/cpp/whisper.cpp/ggml/src/CMakeLists.txt	ÔşŠ¨4ú× é¸œ‰¨4Q
+O
+M/home/user/Test/app/src/main/cpp/whisper.cpp/ggml/src/ggml-cpu/CMakeLists.txt	ÔşŠ¨4Œƒ ê¸œ‰¨4

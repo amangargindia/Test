@@ -44,11 +44,12 @@ import app.focusproject.MainActivity
 import app.focusproject.data.SessionState
 import app.focusproject.ui.screens.CinematicScreen
 import app.focusproject.ui.screens.HomeScreen
+import app.focusproject.ui.screens.TaskScreen
+import app.focusproject.ui.screens.CardAssistantScreen
 import app.focusproject.ui.screens.VoiceSettingsScreen
 import app.focusproject.ui.screens.LogDetailScreen
 import app.focusproject.ui.screens.LogsScreen
 import app.focusproject.ui.screens.NoteEditorScreen
-import app.focusproject.ui.screens.NotebookScreen
 import app.focusproject.ui.screens.CardsScreen
 import app.focusproject.ui.screens.DeckScreen
 import app.focusproject.ui.screens.CardEditorScreen
@@ -77,7 +78,10 @@ object Routes {
     const val CARDS = "cards"
     const val VOICE = "voice"
     fun deck(deckId: String) = "deck/$deckId"
-    fun card(deckId: String, cardId: String) = "card/$deckId/$cardId"
+    fun card(deckId: String?, cardId: String, taskId: String? = null, noteId: String? = null, front: String? = null) =
+        "card/${deckId ?: "-"}/$cardId?taskId=${taskId.orEmpty()}&noteId=${noteId.orEmpty()}&front=${android.net.Uri.encode(front.orEmpty())}"
+    fun task(taskId: String, tab: String = "notes") = "task/$taskId?tab=$tab"
+    fun cardAssistant(taskId: String) = "assistant/$taskId"
     fun study(deckId: String) = "study/$deckId"
     fun log(sessionId: String) = "log/$sessionId"
     fun cinematic(projectId: String) = "cinematic/$projectId"
@@ -192,9 +196,18 @@ fun AppRoot(activity: MainActivity) {
             }
             composable(Routes.CARDS) { CardsScreen(vm, nav) }
             composable("deck/{deckId}") { e -> DeckScreen(vm, nav, e.arguments?.getString("deckId")!!) }
-            composable("card/{deckId}/{cardId}") { e -> CardEditorScreen(vm, nav, e.arguments?.getString("deckId")!!, e.arguments?.getString("cardId")!!) }
+            composable("card/{deckId}/{cardId}?taskId={taskId}&noteId={noteId}&front={front}",
+                arguments = listOf(navArgument("taskId") { defaultValue = "" }, navArgument("noteId") { defaultValue = "" }, navArgument("front") { defaultValue = "" })) { e ->
+                val a = e.arguments!!
+                CardEditorScreen(vm, nav, a.getString("deckId")!!.takeIf { it != "-" }, a.getString("cardId")!!,
+                    a.getString("taskId")?.ifBlank { null }, a.getString("noteId")?.ifBlank { null }, a.getString("front")?.ifBlank { null })
+            }
+            composable("task/{taskId}?tab={tab}", arguments = listOf(navArgument("tab") { defaultValue = "notes" })) { e ->
+                TaskScreen(vm, nav, e.arguments?.getString("taskId")!!, e.arguments?.getString("tab") ?: "notes")
+            }
+            composable("assistant/{taskId}") { e -> CardAssistantScreen(vm, nav, e.arguments?.getString("taskId")!!) }
             composable("study/{deckId}") { e -> StudyScreen(vm, nav, e.arguments?.getString("deckId")!!) }
-            composable("notebook/{taskId}") { e -> NotebookScreen(vm, nav, e.arguments?.getString("taskId")!!) }
+            composable("notebook/{taskId}") { e -> TaskScreen(vm, nav, e.arguments?.getString("taskId")!!, "notes") }
             composable("log/{sessionId}") { e -> LogDetailScreen(vm, nav, e.arguments?.getString("sessionId")!!) }
             composable("cinematic/{projectId}") { e -> CinematicScreen(vm, nav, e.arguments?.getString("projectId")!!) }
         }

@@ -17,6 +17,73 @@ class Prefs(context: Context) {
         get() = sp.getString("backupFolderUri", null)
         set(v) { sp.edit { putString("backupFolderUri", v) }; bump() }
 
+    // ----- Google Drive backup -----
+    var driveEnabled: Boolean
+        get() = sp.getBoolean("driveEnabled", false)
+        set(v) { sp.edit { putBoolean("driveEnabled", v) }; bump() }
+    var driveFolderId: String?
+        get() = sp.getString("driveFolderId", null)
+        set(v) { sp.edit { putString("driveFolderId", v) }; bump() }
+    var driveLastOk: Long
+        get() = sp.getLong("driveLastOk", 0)
+        set(v) { sp.edit { putLong("driveLastOk", v) }; bump() }
+    var driveLastError: String?
+        get() = sp.getString("driveLastError", null)
+        set(v) { sp.edit { putString("driveLastError", v) }; bump() }
+    /** Name of the app file last uploaded, so the same version is not sent twice. */
+    var driveApkName: String?
+        get() = sp.getString("driveApkName", null)
+        set(v) { sp.edit { putString("driveApkName", v) }; bump() }
+    var driveEveryHours: Int
+        get() = sp.getInt("driveEveryHours", 6)
+        set(v) { sp.edit { putInt("driveEveryHours", v) }; bump() }
+    var driveWifiOnly: Boolean
+        get() = sp.getBoolean("driveWifiOnly", false)
+        set(v) { sp.edit { putBoolean("driveWifiOnly", v) }; bump() }
+
+    /** Every setting as JSON, with types, for a full backup. Keys tied to this phone are left out. */
+    fun exportAll(): kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.buildJsonObject {
+        sp.all.toSortedMap().forEach { (k, v) ->
+            if (k in deviceOnly || v == null) return@forEach
+            put(k, kotlinx.serialization.json.buildJsonObject {
+                when (v) {
+                    is Boolean -> { put("t", kotlinx.serialization.json.JsonPrimitive("b")); put("v", kotlinx.serialization.json.JsonPrimitive(v)) }
+                    is Int -> { put("t", kotlinx.serialization.json.JsonPrimitive("i")); put("v", kotlinx.serialization.json.JsonPrimitive(v)) }
+                    is Long -> { put("t", kotlinx.serialization.json.JsonPrimitive("l")); put("v", kotlinx.serialization.json.JsonPrimitive(v)) }
+                    is Float -> { put("t", kotlinx.serialization.json.JsonPrimitive("f")); put("v", kotlinx.serialization.json.JsonPrimitive(v)) }
+                    is Set<*> -> { put("t", kotlinx.serialization.json.JsonPrimitive("set")); put("v", kotlinx.serialization.json.JsonArray(v.map { kotlinx.serialization.json.JsonPrimitive(it.toString()) })) }
+                    else -> { put("t", kotlinx.serialization.json.JsonPrimitive("s")); put("v", kotlinx.serialization.json.JsonPrimitive(v.toString())) }
+                }
+            })
+        }
+    }
+
+    /** Applies settings saved by [exportAll]. */
+    fun importAll(o: kotlinx.serialization.json.JsonObject) {
+        sp.edit {
+            o.forEach { (k, e) ->
+                if (k in deviceOnly) return@forEach
+                val obj = e as? kotlinx.serialization.json.JsonObject ?: return@forEach
+                val t = (obj["t"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return@forEach
+                val v = obj["v"] ?: return@forEach
+                runCatching {
+                    val p = v as? kotlinx.serialization.json.JsonPrimitive
+                    when (t) {
+                        "b" -> putBoolean(k, p!!.content.toBoolean())
+                        "i" -> putInt(k, p!!.content.toInt())
+                        "l" -> putLong(k, p!!.content.toLong())
+                        "f" -> putFloat(k, p!!.content.toFloat())
+                        "set" -> putStringSet(k, (v as kotlinx.serialization.json.JsonArray).map { (it as kotlinx.serialization.json.JsonPrimitive).content }.toSet())
+                        else -> putString(k, p!!.content)
+                    }
+                }
+            }
+        }
+        bump()
+    }
+
+    private val deviceOnly = setOf("backupFolderUri", "calendarId", "lastVersionCode", "deviceId", "driveFolderId", "driveLastOk", "driveLastError", "driveApkName", "lastBackupAt", "lastBackupError")
+
     var lastBackupAt: Long
         get() = sp.getLong("lastBackupAt", 0)
         set(v) { sp.edit { putLong("lastBackupAt", v) }; bump() }
@@ -101,6 +168,36 @@ class Prefs(context: Context) {
     var useProjectColor: Boolean
         get() = sp.getBoolean("useProjectColor", true)
         set(v) { sp.edit { putBoolean("useProjectColor", v) }; bump() }
+
+    // ---------- Flashcards (FSRS) ----------
+    /** Wanted chance of remembering a card when it is due. Higher means more reviews. */
+    var fsrsRetention: Float
+        get() = sp.getFloat("fsrsRetention", 0.9f)
+        set(v) { sp.edit { putFloat("fsrsRetention", v) }; bump() }
+    var newCardsPerDay: Int
+        get() = sp.getInt("newCardsPerDay", 20)
+        set(v) { sp.edit { putInt("newCardsPerDay", v) }; bump() }
+    /** Minutes, separated by spaces, for example "1 10". */
+    var learningSteps: String
+        get() = sp.getString("learningSteps", "1 10") ?: "1 10"
+        set(v) { sp.edit { putString("learningSteps", v) }; bump() }
+    var relearningSteps: String
+        get() = sp.getString("relearningSteps", "10") ?: "10"
+        set(v) { sp.edit { putString("relearningSteps", v) }; bump() }
+    var maxIntervalDays: Int
+        get() = sp.getInt("maxIntervalDays", 36500)
+        set(v) { sp.edit { putInt("maxIntervalDays", v) }; bump() }
+
+    fun fsrsParams() = app.focusproject.study.Fsrs.Params(
+        retention = fsrsRetention.toDouble().coerceIn(0.7, 0.97),
+        maxIntervalDays = maxIntervalDays.coerceIn(1, 36500),
+        learningStepsMin = steps(learningSteps), relearningStepsMin = steps(relearningSteps),
+    )
+    private fun steps(s: String) = s.split(' ', ',').mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..1440 }
+
+    /** This phone's id in synced data, made once. */
+    val deviceId: String
+        get() = sp.getString("deviceId", null) ?: ("phone-" + java.util.UUID.randomUUID().toString().take(8)).also { id -> sp.edit { putString("deviceId", id) } }
 
     /** Voice typing settings, as JSON (see voice.VoiceConfig). */
     var voiceJson: String?
