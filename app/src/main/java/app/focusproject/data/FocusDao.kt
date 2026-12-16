@@ -155,6 +155,88 @@ interface FocusDao {
 
     @Upsert suspend fun upsertNote(n: Note)
 
+    @Query("SELECT * FROM notes WHERE taskId = :taskId AND deletedAt IS NULL ORDER BY pinned DESC, updatedAt DESC")
+    fun observeNotesOfTask(taskId: String): Flow<List<Note>>
+
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL ORDER BY pinned DESC, updatedAt DESC")
+    fun observeAllNotes(): Flow<List<Note>>
+
+    @Query("""SELECT * FROM notes WHERE deletedAt IS NULL AND (title LIKE '%' || :q || '%' OR body LIKE '%' || :q || '%')
+              ORDER BY pinned DESC, updatedAt DESC""")
+    suspend fun searchNotes(q: String): List<Note>
+
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND title = :title COLLATE NOCASE LIMIT 1")
+    suspend fun noteByTitle(title: String): Note?
+
+    @Query("SELECT taskId, COUNT(*) AS n FROM notes WHERE deletedAt IS NULL AND taskId IS NOT NULL GROUP BY taskId")
+    fun observeNoteCounts(): Flow<List<NoteCount>>
+
+    // ---------- time per task ----------
+    @Query("SELECT taskId, SUM(focusMs) AS focusMs, COUNT(*) AS sessions FROM sessions WHERE deletedAt IS NULL GROUP BY taskId")
+    fun observeTaskTimes(): Flow<List<TaskTime>>
+
+    @Query("SELECT taskId, SUM(focusMs) AS focusMs, COUNT(*) AS sessions FROM sessions WHERE deletedAt IS NULL GROUP BY taskId")
+    suspend fun taskTimes(): List<TaskTime>
+
+    // ---------- task dependencies ----------
+    @Query("SELECT * FROM task_dependencies WHERE deletedAt IS NULL")
+    fun observeDependencies(): Flow<List<TaskDependency>>
+
+    @Query("SELECT * FROM task_dependencies WHERE deletedAt IS NULL")
+    suspend fun dependencies(): List<TaskDependency>
+
+    @Query("SELECT * FROM task_dependencies WHERE taskId = :taskId AND deletedAt IS NULL")
+    suspend fun dependenciesOf(taskId: String): List<TaskDependency>
+
+    @Query("UPDATE task_dependencies SET deletedAt = :now WHERE taskId = :taskId AND deletedAt IS NULL")
+    suspend fun clearDependenciesOf(taskId: String, now: Long)
+
+    @Upsert suspend fun upsertDependency(d: TaskDependency)
+
+    // ---------- flashcards ----------
+    @Query("SELECT * FROM decks WHERE projectId = :projectId AND deletedAt IS NULL ORDER BY name COLLATE NOCASE")
+    fun observeDecks(projectId: String): Flow<List<Deck>>
+
+    @Query("SELECT * FROM decks WHERE deletedAt IS NULL ORDER BY name COLLATE NOCASE")
+    suspend fun decks(): List<Deck>
+
+    @Query("SELECT * FROM decks WHERE id = :id")
+    suspend fun deck(id: String): Deck?
+
+    @Query("SELECT * FROM decks WHERE id = :id")
+    fun observeDeck(id: String): Flow<Deck?>
+
+    @Upsert suspend fun upsertDeck(d: Deck)
+
+    @Query("SELECT * FROM cards WHERE deckId = :deckId AND deletedAt IS NULL ORDER BY createdAt")
+    fun observeCards(deckId: String): Flow<List<Card>>
+
+    @Query("SELECT * FROM cards WHERE deckId = :deckId AND deletedAt IS NULL ORDER BY createdAt")
+    suspend fun cards(deckId: String): List<Card>
+
+    @Query("SELECT * FROM cards WHERE deckId = :deckId AND deletedAt IS NULL AND suspended = 0 AND due <= :now ORDER BY due")
+    suspend fun dueCards(deckId: String, now: Long): List<Card>
+
+    @Query("SELECT * FROM cards WHERE id = :id")
+    suspend fun card(id: String): Card?
+
+    @Upsert suspend fun upsertCard(c: Card)
+
+    @Insert suspend fun insertCardReview(r: CardReview)
+
+    @Query("""SELECT deckId, COUNT(*) AS total, SUM(CASE WHEN due <= :now AND suspended = 0 THEN 1 ELSE 0 END) AS due
+              FROM cards WHERE deletedAt IS NULL GROUP BY deckId""")
+    fun observeDeckCounts(now: Long): Flow<List<DeckCount>>
+
+    @Query("SELECT * FROM card_reviews ORDER BY at")
+    fun observeCardReviews(): Flow<List<CardReview>>
+
+    // ---------- link previews ----------
+    @Query("SELECT * FROM link_previews WHERE url = :url")
+    suspend fun linkPreview(url: String): LinkPreview?
+
+    @Upsert suspend fun upsertLinkPreview(p: LinkPreview)
+
     // ---------- event log ----------
     @Insert suspend fun log(e: EventLog)
 
@@ -168,6 +250,11 @@ interface FocusDao {
     @Query("SELECT * FROM reviews") suspend fun allReviews(): List<Review>
     @Query("SELECT * FROM notes") suspend fun allNotes(): List<Note>
     @Query("SELECT * FROM event_log ORDER BY id") suspend fun allEvents(): List<EventLog>
+    @Query("SELECT * FROM event_log WHERE id > :afterId ORDER BY id LIMIT :limit") suspend fun eventsAfter(afterId: Long, limit: Int): List<EventLog>
+    @Query("SELECT * FROM task_dependencies") suspend fun allDependencies(): List<TaskDependency>
+    @Query("SELECT * FROM decks") suspend fun allDecks(): List<Deck>
+    @Query("SELECT * FROM cards") suspend fun allCards(): List<Card>
+    @Query("SELECT * FROM card_reviews") suspend fun allCardReviews(): List<CardReview>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertProjects(x: List<Project>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertPhases(x: List<Phase>)
@@ -178,6 +265,10 @@ interface FocusDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertReviews(x: List<Review>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertNotes(x: List<Note>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertEvents(x: List<EventLog>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertDependencies(x: List<TaskDependency>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertDecks(x: List<Deck>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertCards(x: List<Card>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertCardReviews(x: List<CardReview>)
 
     @Query("DELETE FROM projects") suspend fun clearProjects()
     @Query("DELETE FROM phases") suspend fun clearPhases()
@@ -188,6 +279,10 @@ interface FocusDao {
     @Query("DELETE FROM reviews") suspend fun clearReviews()
     @Query("DELETE FROM notes") suspend fun clearNotes()
     @Query("DELETE FROM event_log") suspend fun clearEvents()
+    @Query("DELETE FROM task_dependencies") suspend fun clearDependencies()
+    @Query("DELETE FROM decks") suspend fun clearDecks()
+    @Query("DELETE FROM cards") suspend fun clearCards()
+    @Query("DELETE FROM card_reviews") suspend fun clearCardReviews()
 
     // ---------- trash purge (30 days) ----------
     @Query("DELETE FROM notes WHERE deletedAt IS NOT NULL AND deletedAt < :before") suspend fun purgeNotes(before: Long)

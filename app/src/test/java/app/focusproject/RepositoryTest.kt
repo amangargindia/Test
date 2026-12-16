@@ -193,4 +193,32 @@ class RepositoryTest {
         assertEquals(snap.reviews, repo2.dao.allReviews())
         db2.close()
     }
+
+    @Test fun seriesChainsTasksAndCompletionUnlocksTheNext() = runBlocking {
+        val (_, habitId, _) = seed()
+        val tasks = repo.createTaskSeries(habitId, "Chapter {n}", 1, 4, chain = true)
+        assertEquals(listOf("Chapter 1", "Chapter 2", "Chapter 3", "Chapter 4"), tasks.map { it.title })
+        val projectId = tasks[0].projectId
+        assertEquals(tasks.drop(1).map { it.id }.toSet(), repo.currentLocks(projectId).keys)
+        val unlocked = repo.setTaskStatus(tasks[0].id, TaskStatus.DONE)
+        assertEquals(listOf("Chapter 2"), unlocked.map { it.title })
+        val cycle = runCatching { repo.setTaskDependencies(tasks[0].id, listOf(Repository.DepSpec(tasks[3].id))) }
+        assertTrue(cycle.isFailure)
+    }
+
+    @Test fun cardsReviewAndVersion1BackupsStillRestore() = runBlocking {
+        val (projectId, _, _) = seed()
+        val deck = repo.createDeck(projectId, "Formulas")
+        val card = repo.createCard(deck.id, "Area of a circle", "pi r^2")
+        repo.reviewCard(card.id, 3)
+        val snap = repo.snapshot("test")
+        assertEquals(1, snap.cardReviews.size)
+        // A version 1 backup has none of the new lists.
+        val v1 = Repository.json.encodeToString(Snapshot.serializer(), snap)
+            .replace(Regex(",\"dependencies\":\\[.*$"), "}")
+        val restored = Repository.json.decodeFromString(Snapshot.serializer(), v1)
+        repo.replaceAll(restored)
+        assertEquals(0, db.dao().allCards().size)
+        assertEquals(snap.tasks.size, db.dao().allTasks().size)
+    }
 }

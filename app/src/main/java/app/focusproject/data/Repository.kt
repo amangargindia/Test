@@ -176,14 +176,15 @@ class Repository(private val db: AppDatabase) {
 
     // =================== Tasks ===================
 
-    suspend fun createTask(habitId: String, title: String, notes: String, estimateMinutes: Int?, source: String = SRC_USER): TaskItem =
-        command("createTask", source, mapOf("habitId" to habitId, "title" to title)) {
+    suspend fun createTask(habitId: String, title: String, notes: String, estimateMinutes: Int?, dependsOn: List<DepSpec> = emptyList(), source: String = SRC_USER): TaskItem =
+        command("createTask", source, mapOf("habitId" to habitId, "title" to title, "deps" to dependsOn.size)) {
             val h = dao.habit(habitId) ?: error("A task must belong to a habit")
             val t = TaskItem(
                 habitId = habitId, phaseId = h.phaseId, projectId = h.projectId, title = title.trim(),
                 notes = notes.trim(), estimateMinutes = estimateMinutes, sortOrder = dao.tasksOfHabit(habitId).size,
             )
             dao.upsertTask(t)
+            if (dependsOn.isNotEmpty()) setDependenciesInternal(t.id, dependsOn)
             t
         }
 
@@ -197,11 +198,70 @@ class Repository(private val db: AppDatabase) {
             )
         }
 
-    suspend fun setTaskStatus(id: String, status: String, source: String = SRC_USER) =
+    /** Changes a task's status and returns the tasks this unlocked, so the UI can announce them. */
+    suspend fun setTaskStatus(id: String, status: String, source: String = SRC_USER): List<TaskItem> =
         command("setTaskStatus", source, mapOf("id" to id, "status" to status)) {
             val t = dao.task(id) ?: error("Task not found")
+            val before = currentLocks(t.projectId)
             dao.upsertTask(t.copy(status = status, completedAt = if (status == TaskStatus.DONE) now() else null, updatedAt = now()))
+            val after = currentLocks(t.projectId)
+            (before.keys - after.keys).mapNotNull { dao.task(it) }
         }
+
+    /** Locked tasks of a project, computed from the database. */
+    suspend fun currentLocks(projectId: String): Map<String, Unlocks.Lock> {
+        val tasks = dao.allTasksOfProject(projectId).filter { it.deletedAt == null }
+        return Unlocks.locks(tasks, dao.dependencies(), dao.taskTimes().associateBy { it.taskId })
+    }
+
+    data class DepSpec(val dependsOnTaskId: String, val criteria: String = DependencyCriteria.COMPLETED, val minutes: Int? = null)
+
+    /** Replaces all dependencies of a task. Refuses a dependency that would create a cycle. */
+    suspend fun setTaskDependencies(taskId: String, deps: List<DepSpec>, source: String = SRC_USER) =
+        command("setTaskDependencies", source, mapOf("taskId" to taskId, "deps" to deps.joinToString { "${it.dependsOnTaskId}:${it.criteria}:${it.minutes}" })) {
+            setDependenciesInternal(taskId, deps)
+        }
+
+    private suspend fun setDependenciesInternal(taskId: String, deps: List<DepSpec>) {
+        dao.task(taskId) ?: error("Task not found")
+        val t = now()
+        dao.clearDependenciesOf(taskId, t)
+        val existing = dao.dependencies()
+        deps.distinctBy { it.dependsOnTaskId }.forEach { d ->
+            dao.task(d.dependsOnTaskId) ?: error("The task it depends on was not found")
+            require(d.criteria in DependencyCriteria.all) { "Unknown criteria ${d.criteria}" }
+            require(d.criteria != DependencyCriteria.TIME_SPENT || (d.minutes ?: 0) > 0) { "Give the minutes of focus needed" }
+            require(!Unlocks.wouldCycle(taskId, d.dependsOnTaskId, existing)) { "That would make tasks wait on each other in a loop" }
+            dao.upsertDependency(TaskDependency(taskId = taskId, dependsOnTaskId = d.dependsOnTaskId, criteria = d.criteria,
+                minutes = if (d.criteria == DependencyCriteria.TIME_SPENT) d.minutes else null, createdAt = t))
+        }
+    }
+
+    /**
+     * Adds a numbered series such as "Chapter 1" to "Chapter 12" in one go. With [chain], each task
+     * unlocks when the previous one meets [criteria], so only the next one shows in the list.
+     * Use {n} in [pattern] for the number; without it the number is appended.
+     */
+    suspend fun createTaskSeries(
+        habitId: String, pattern: String, from: Int, to: Int, chain: Boolean,
+        criteria: String = DependencyCriteria.COMPLETED, minutes: Int? = null, estimateMinutes: Int? = null,
+        afterTaskId: String? = null, source: String = SRC_USER,
+    ): List<TaskItem> = command("createTaskSeries", source, mapOf("habitId" to habitId, "pattern" to pattern, "from" to from, "to" to to, "chain" to chain)) {
+        require(to >= from) { "The last number must be at least the first" }
+        require(to - from < 500) { "At most 500 tasks at once" }
+        val h = dao.habit(habitId) ?: error("A task must belong to a habit")
+        var order = dao.tasksOfHabit(habitId).size
+        var previous: String? = afterTaskId
+        (from..to).map { n ->
+            val title = if (pattern.contains("{n}")) pattern.replace("{n}", n.toString()) else "${pattern.trim()} $n"
+            val task = TaskItem(habitId = habitId, phaseId = h.phaseId, projectId = h.projectId, title = title.trim(),
+                estimateMinutes = estimateMinutes, sortOrder = order++)
+            dao.upsertTask(task)
+            if (chain && previous != null) setDependenciesInternal(task.id, listOf(DepSpec(previous!!, criteria, minutes)))
+            previous = task.id
+            task
+        }
+    }
 
     suspend fun deleteTask(id: String, source: String = SRC_USER) =
         command("deleteTask", source, mapOf("id" to id)) {
@@ -386,6 +446,59 @@ class Repository(private val db: AppDatabase) {
             dao.upsertNote(n.copy(deletedAt = now(), updatedAt = now()))
         }
 
+    // =================== Flashcards ===================
+
+    suspend fun createDeck(projectId: String, name: String, description: String = "", habitId: String? = null, taskId: String? = null, source: String = SRC_USER): Deck =
+        command("createDeck", source, mapOf("projectId" to projectId, "name" to name)) {
+            dao.project(projectId) ?: error("Project not found")
+            val d = Deck(projectId = projectId, name = name.trim(), description = description.trim(), habitId = habitId, taskId = taskId)
+            dao.upsertDeck(d); d
+        }
+
+    suspend fun updateDeck(id: String, name: String, description: String, source: String = SRC_USER) =
+        command("updateDeck", source, mapOf("id" to id, "name" to name)) {
+            val d = dao.deck(id) ?: error("Deck not found")
+            dao.upsertDeck(d.copy(name = name.trim(), description = description.trim(), updatedAt = now()))
+        }
+
+    suspend fun deleteDeck(id: String, source: String = SRC_USER) =
+        command("deleteDeck", source, mapOf("id" to id)) {
+            val d = dao.deck(id) ?: error("Deck not found")
+            val t = now()
+            dao.cards(id).forEach { dao.upsertCard(it.copy(deletedAt = t, updatedAt = t)) }
+            dao.upsertDeck(d.copy(deletedAt = t, updatedAt = t))
+        }
+
+    suspend fun createCard(deckId: String, front: String, back: String, source: String = SRC_USER): Card =
+        command("createCard", source, mapOf("deckId" to deckId)) {
+            dao.deck(deckId) ?: error("Deck not found")
+            require(front.isNotBlank()) { "The front of the card is empty" }
+            val c = Card(deckId = deckId, front = front.trim(), back = back.trim())
+            dao.upsertCard(c); c
+        }
+
+    suspend fun updateCard(id: String, front: String, back: String, suspended: Boolean? = null, source: String = SRC_USER) =
+        command("updateCard", source, mapOf("id" to id)) {
+            val c = dao.card(id) ?: error("Card not found")
+            dao.upsertCard(c.copy(front = front.trim(), back = back.trim(), suspended = suspended ?: c.suspended, updatedAt = now()))
+        }
+
+    suspend fun deleteCard(id: String, source: String = SRC_USER) =
+        command("deleteCard", source, mapOf("id" to id)) {
+            val c = dao.card(id) ?: error("Card not found")
+            dao.upsertCard(c.copy(deletedAt = now(), updatedAt = now()))
+        }
+
+    suspend fun reviewCard(id: String, grade: Int, source: String = SRC_USER): Card =
+        command("reviewCard", source, mapOf("id" to id, "grade" to grade)) {
+            require(grade in 1..4) { "Grade must be 1 (again) to 4 (easy)" }
+            val c = dao.card(id) ?: error("Card not found")
+            val next = app.focusproject.study.Srs.answer(c, grade, now())
+            dao.upsertCard(next)
+            dao.insertCardReview(CardReview(cardId = id, grade = grade, intervalBefore = c.intervalDays, intervalAfter = next.intervalDays))
+            next
+        }
+
     suspend fun purgeTrash() {
         val before = now() - 30L * 24 * 3600 * 1000
         dao.purgeNotes(before)
@@ -396,11 +509,14 @@ class Repository(private val db: AppDatabase) {
 
     suspend fun replaceAll(snapshot: Snapshot) {
         db.withTransaction {
+            dao.clearCardReviews(); dao.clearCards(); dao.clearDecks(); dao.clearDependencies()
             dao.clearEvents(); dao.clearReviews(); dao.clearSegments(); dao.clearSessions(); dao.clearNotes()
             dao.clearTasks(); dao.clearHabits(); dao.clearPhases(); dao.clearProjects()
             dao.insertProjects(snapshot.projects); dao.insertPhases(snapshot.phases); dao.insertHabits(snapshot.habits)
             dao.insertTasks(snapshot.tasks); dao.insertSessions(snapshot.sessions); dao.insertSegments(snapshot.segments)
             dao.insertReviews(snapshot.reviews); dao.insertNotes(snapshot.notes); dao.insertEvents(snapshot.events)
+            dao.insertDependencies(snapshot.dependencies); dao.insertDecks(snapshot.decks)
+            dao.insertCards(snapshot.cards); dao.insertCardReviews(snapshot.cardReviews)
             dao.log(EventLog(source = SRC_SYSTEM, command = "restore", payload = "{\"exportedAt\":\"${snapshot.exportedAt}\"}"))
         }
         onDataChanged?.invoke()
@@ -412,6 +528,7 @@ class Repository(private val db: AppDatabase) {
             projects = dao.allProjects(), phases = dao.allPhases(), habits = dao.allHabits(), tasks = dao.allTasks(),
             sessions = dao.allSessions(), segments = dao.allSegments(), reviews = dao.allReviews(), notes = dao.allNotes(),
             events = dao.allEvents(),
+            dependencies = dao.allDependencies(), decks = dao.allDecks(), cards = dao.allCards(), cardReviews = dao.allCardReviews(),
         )
     }
 
@@ -437,6 +554,11 @@ data class Snapshot(
     val reviews: List<Review>,
     val notes: List<Note>,
     val events: List<EventLog> = emptyList(),
+    // Version 2. Defaults keep version 1 backups restorable.
+    val dependencies: List<TaskDependency> = emptyList(),
+    val decks: List<Deck> = emptyList(),
+    val cards: List<Card> = emptyList(),
+    val cardReviews: List<CardReview> = emptyList(),
 ) {
-    companion object { const val SCHEMA_VERSION = 1 }
+    companion object { const val SCHEMA_VERSION = 2 }
 }

@@ -51,6 +51,8 @@ android {
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
         }
     }
+    // Room schema history, readable by the migration tests (debug only; release is unaffected).
+    sourceSets.getByName("debug").assets.srcDir("$projectDir/schemas")
     buildFeatures {
         compose = true
         buildConfig = true
@@ -100,5 +102,6 @@ dependencies {
     testImplementation("androidx.work:work-testing:2.10.5")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.room:room-testing:2.8.3")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
