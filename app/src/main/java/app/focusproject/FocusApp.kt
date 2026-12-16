@@ -15,7 +15,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-class FocusApp : Application() {
+class FocusApp : Application(), androidx.work.Configuration.Provider {
+    override val workManagerConfiguration: androidx.work.Configuration
+        get() = androidx.work.Configuration.Builder().build()
+
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     lateinit var prefs: Prefs; private set

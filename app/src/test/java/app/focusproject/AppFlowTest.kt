@@ -1,0 +1,169 @@
+package app.focusproject
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.onRoot
+import androidx.test.core.app.ApplicationProvider
+import app.focusproject.data.SegmentType
+import app.focusproject.data.SessionState
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Drives the real app end to end on the JVM: onboarding, plan, a full timer session with a break,
+ * the review, every tab and every statistics period, notes, settings, and the project ending.
+ * Catches crashes in every screen and checks the data written along the way.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34])
+class AppFlowTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    private val app get() = ApplicationProvider.getApplicationContext<FocusApp>()
+
+    private fun waitText(text: String, timeout: Long = 10_000) {
+        try {
+            rule.waitUntil(timeout) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        } catch (t: Throwable) {
+            val tree = runCatching { rule.onRoot(useUnmergedTree = false).printToString(maxDepth = 60) }.getOrElse { "tree unavailable: $it" }
+            throw AssertionError("Text not found: '$text'. Screen:\n$tree", t)
+        }
+    }
+
+    private fun click(text: String) {
+        waitText(text)
+        rule.onAllNodesWithText(text, substring = false).onFirst().performScrollToSafe().performClick()
+        rule.waitForIdle()
+    }
+
+    private fun androidx.compose.ui.test.SemanticsNodeInteraction.performScrollToSafe() =
+        also { runCatching { performScrollTo() } }
+
+    private fun type(label: String, value: String) {
+        waitText(label)
+        rule.onNode(hasSetTextAction() and hasText(label, substring = true)).performTextReplacement(value)
+        rule.waitForIdle()
+    }
+
+    private fun waitDb(timeout: Long = 10_000, cond: suspend () -> Boolean) =
+        rule.waitUntil(timeout) { runBlocking { cond() } }
+
+    @Test fun wholeAppFlow() {
+        val dao = app.repo.dao
+
+        // ---------- onboarding ----------
+        click("Skip for now (not recommended)")
+        type("Project name", "Board exams")
+        click("Create project")
+        waitDb { dao.activeProject() != null }
+        click("Finish")
+        waitText("Board exams")
+
+        // ---------- plan: habit and task ----------
+        click("Plan")
+        rule.onNodeWithContentDescription("Add habit").performClick()
+        type("Name, for example Mathematics", "Mathematics")
+        click("Save")
+        waitDb { dao.activeProject()!!.selectedPhaseId!!.let { dao.habits(it).isNotEmpty() } }
+        click("Add task")
+        type("Task, for example Class 6", "Class 6")
+        click("Save")
+        waitText("Class 6")
+        val phaseId = runBlocking { dao.activeProject()!!.selectedPhaseId!! }
+        val habit = runBlocking { dao.habits(phaseId).single() }
+        val task = runBlocking { dao.tasksOfHabit(habit.id).single() }
+        assertEquals(phaseId, task.phaseId)
+
+        // ---------- start a session from the Focus tab ----------
+        click("Focus")
+        click("Class 6")
+        waitText("New session")
+        click("Stopwatch")
+        type("Goal for this session", "Solve exercise 4")
+        click("Start")
+        waitDb { dao.runningSession() != null }
+        waitText("Take a break")
+        click("Take a break")
+        waitDb { dao.runningSession()?.state == SessionState.BREAK }
+        click("Resume focus")
+        click("Phone")
+        click("Resume")
+        waitDb { dao.runningSession()?.state == SessionState.FOCUS }
+        click("End session")
+        rule.onAllNodesWithText("End session").fetchSemanticsNodes() // dialog open
+        rule.onAllNodesWithText("End session")[1].performClick()
+        waitDb { dao.runningSession() == null }
+
+        // ---------- review appears automatically ----------
+        waitText("How did it go?")
+        click("Partly")
+        listOf(4, 3, 5).forEachIndexed { i, n -> rule.onAllNodesWithText("$n")[i].performScrollToSafe().performClick(); rule.waitForIdle() }
+        click("Save")
+        val session = runBlocking { dao.allSessions().single() }
+        waitDb { dao.review(session.id) != null }
+        val segs = runBlocking { dao.segments(session.id) }
+        assertEquals(listOf(SegmentType.FOCUS, SegmentType.BREAK, SegmentType.FOCUS), segs.map { it.type })
+        assertEquals("PHONE", segs[1].reasonCategory)
+        assertEquals("Solve exercise 4", session.goal)
+
+        // ---------- stats: every period ----------
+        click("Stats")
+        waitText("Statistics")
+        listOf("Day", "Week", "Month", "Year", "Phase", "Project").forEach { click(it) }
+
+        // ---------- logs and detail ----------
+        click("Logs")
+        click("Mathematics · Class 6")
+        waitText("Timeline")
+        rule.onNodeWithContentDescription("Back").performClick()
+
+        // ---------- notes, with autosave ----------
+        click("Notes")
+        rule.onNodeWithContentDescription("New note").performClick()
+        type("Title", "Formulas")
+        rule.waitUntil(5_000) { runBlocking { dao.allNotes().isNotEmpty() } }
+        rule.onNodeWithContentDescription("Back").performClick()
+        waitText("Formulas")
+
+        // ---------- settings ----------
+        click("Focus")
+        rule.onNodeWithContentDescription("Settings").performClick()
+        waitText("Data and backups")
+        click("Back up now")
+        waitDb(15_000) { app.backup.listInternal().any { it.kind == "manual" } }
+        rule.onNodeWithContentDescription("Back").performClick()
+
+        // ---------- complete the project: the ending plays ----------
+        rule.onNodeWithContentDescription("Projects").performClick()
+        rule.onNodeWithContentDescription("Options").performClick()
+        click("Complete project")
+        rule.onAllNodesWithText("Complete")[0].let { } // dialog
+        rule.onNode(hasText("Complete") and androidx.compose.ui.test.hasClickAction()).performClick()
+        waitDb { dao.allProjects().single().status == "COMPLETED" }
+        waitText("Board exams")
+        // Tap through all scenes to the final frame.
+        repeat(8) { runCatching { rule.onRoot().performClick() }; rule.mainClock.advanceTimeBy(3_000) }
+        waitText("The End", 20_000)
+        assertNotNull(runBlocking { dao.allProjects().single().completedAt })
+    }
+}

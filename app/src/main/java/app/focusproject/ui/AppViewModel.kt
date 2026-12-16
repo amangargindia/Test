@@ -60,6 +60,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
+    /** Sessions whose review screen was already opened automatically in this process. */
+    val autoOpenedReviews: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
+
     /** Run a command; any failure is shown as a message instead of crashing. */
     fun run(block: suspend () -> Unit) {
         viewModelScope.launch {

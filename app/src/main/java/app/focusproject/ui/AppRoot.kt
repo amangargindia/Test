@@ -111,10 +111,14 @@ fun AppRoot(activity: MainActivity) {
     LaunchedEffect(request) {
         if (request != null && vm.repo.dao.runningSession() != null && route != Routes.TIMER) nav.navigate(Routes.TIMER)
     }
-    // A finished session always gets its review screen.
+    // A finished session always gets its review screen, opened automatically once per session
+    // (the database flow can briefly lag behind a just-saved review).
     LaunchedEffect(unreviewed?.id, route) {
         val s = unreviewed ?: return@LaunchedEffect
-        if (route != null && !route.startsWith("review") && route != Routes.ONBOARDING) {
+        // The timer screen opens the review itself when its session ends.
+        if (route != null && !route.startsWith("review") && route != Routes.ONBOARDING && route != Routes.TIMER &&
+            vm.autoOpenedReviews.add(s.id)
+        ) {
             nav.navigate(Routes.review(s.id)) { popUpTo(Routes.HOME) }
         }
     }

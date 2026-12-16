@@ -109,7 +109,7 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
         floatingActionButton = {
             if (phase != null) ExtendedFloatingActionButton(
                 onClick = { newHabit = true },
-                icon = { Icon(Icons.Outlined.Add, null) },
+                icon = { Icon(Icons.Outlined.Add, "Add habit") },
                 text = { Text("Habit") },
             )
         },

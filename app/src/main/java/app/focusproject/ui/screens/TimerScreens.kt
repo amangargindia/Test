@@ -86,6 +86,7 @@ import app.focusproject.ui.backOrHome
 import app.focusproject.ui.formatDuration
 import app.focusproject.ui.habitIcon
 import app.focusproject.ui.rememberNow
+import kotlinx.coroutines.flow.first
 
 // ======================= Start session =======================
 
@@ -185,7 +186,14 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
     }
 
     if (s == null) {
-        LaunchedEffect(Unit) { nav.backOrHome() }
+        // The session ended (here or from the notification): go to its review, or home.
+        LaunchedEffect(Unit) {
+            val u = vm.repo.dao.observeUnreviewedSession().first()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                if (u != null && vm.autoOpenedReviews.add(u.id)) nav.navigate(Routes.review(u.id)) { popUpTo(Routes.HOME) }
+                else nav.backOrHome()
+            }
+        }
         return
     }
     val segments by remember(s.id) { vm.repo.dao.observeSegments(s.id) }.collectAsState(emptyList())

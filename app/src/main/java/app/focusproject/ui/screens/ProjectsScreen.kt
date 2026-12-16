@@ -70,7 +70,7 @@ fun ProjectsScreen(vm: AppViewModel, nav: NavHostController) {
             })
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = { create = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("Project") })
+            ExtendedFloatingActionButton(onClick = { create = true }, icon = { Icon(Icons.Outlined.Add, "Add project") }, text = { Text("Project") })
         },
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
