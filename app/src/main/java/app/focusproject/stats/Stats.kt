@@ -136,9 +136,14 @@ object Stats {
     }
 
     /** Current and longest streak of days with any focus. */
-    fun streaks(rows: List<SegmentRow>, today: LocalDate = LocalDate.now()): Pair<Int, Int> {
-        val days = rows.filter { it.type == SegmentType.FOCUS }
-            .map { java.time.Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() }.toSortedSet()
+    fun streaks(rows: List<SegmentRow>, today: LocalDate = LocalDate.now(), now: Long = System.currentTimeMillis()): Pair<Int, Int> {
+        val days = java.util.TreeSet<LocalDate>()
+        rows.filter { it.type == SegmentType.FOCUS }.forEach { r ->
+            // Every calendar day the segment touches counts, so a session past midnight keeps the streak.
+            var d = java.time.Instant.ofEpochMilli(r.startedAt).atZone(zone).toLocalDate()
+            val last = java.time.Instant.ofEpochMilli(maxOf(r.startedAt, r.endedAt ?: now)).atZone(zone).toLocalDate()
+            while (!d.isAfter(last)) { days += d; d = d.plusDays(1) }
+        }
         if (days.isEmpty()) return 0 to 0
         var longest = 1; var run = 1
         val list = days.toList()

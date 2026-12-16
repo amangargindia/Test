@@ -84,11 +84,11 @@ fun StatsScreen(vm: AppViewModel) {
             else -> allRows
         }
     }
-    val window = remember(period, anchor, scoped) {
+    val window = remember(period, anchor, scoped, now) {
         if (period == Period.PHASE || period == Period.PROJECT) Stats.spanOf(scoped, now) else Stats.window(period, anchor)
     }
     val result = remember(scoped, sessions, reviews, window, now) { Stats.compute(scoped, sessions, reviews, window, now) }
-    val streaks = remember(allRows) { Stats.streaks(allRows) }
+    val streaks = remember(allRows, now) { Stats.streaks(allRows, now = now) }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Statistics") }) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {

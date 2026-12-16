@@ -72,4 +72,10 @@ class StatsTest {
         }
         assertEquals(2 to 3, Stats.streaks(rows, today))
     }
+
+    @Test fun streakCountsBothDaysOfASessionPastMidnight() {
+        val d15 = LocalDate.of(2026, 12, 15)
+        val rows = listOf(row("late", SegmentType.FOCUS, at(d15, 23), at(d15.plusDays(1), 1)))
+        assertEquals(2 to 2, Stats.streaks(rows, LocalDate.of(2026, 12, 16)))
+    }
 }

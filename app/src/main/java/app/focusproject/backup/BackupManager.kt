@@ -101,7 +101,7 @@ class BackupManager(
         val uriString = prefs.backupFolderUri ?: return "No backup folder selected"
         val dir = DocumentFile.fromTreeUri(context, Uri.parse(uriString))
         if (dir == null || !dir.canWrite()) return "Backup folder is not accessible. Pick it again in Settings."
-        val file = dir.createFile("application/json", name.removeSuffix(".json")) ?: return "Could not create a file in the backup folder"
+        val file = dir.createFile("application/json", name) ?: return "Could not create a file in the backup folder"
         context.contentResolver.openOutputStream(file.uri, "w")?.use { it.write(bytes) }
             ?: return "Could not write to the backup folder"
         return null
