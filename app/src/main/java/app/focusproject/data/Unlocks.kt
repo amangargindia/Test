@@ -45,4 +45,20 @@ object Unlocks {
         }
         return false
     }
+
+    /**
+     * The step of each task in the plan: 0 for tasks that wait on nothing, otherwise one more than
+     * the latest task it waits on. Dependencies on tasks outside [tasks] are ignored.
+     */
+    fun steps(tasks: Collection<TaskItem>, deps: List<TaskDependency>): Map<String, Int> {
+        val ids = tasks.map { it.id }.toSet()
+        val waits = deps.filter { it.deletedAt == null && it.taskId in ids && it.dependsOnTaskId in ids }.groupBy({ it.taskId }, { it.dependsOnTaskId })
+        val memo = HashMap<String, Int>()
+        fun step(id: String, seen: Set<String>): Int = memo[id] ?: run {
+            val before = waits[id].orEmpty().filter { it !in seen }
+            (if (before.isEmpty()) 0 else 1 + before.maxOf { step(it, seen + id) }).also { memo[id] = it }
+        }
+        return ids.associateWith { step(it, emptySet()) }
+    }
 }
+

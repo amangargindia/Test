@@ -1,5 +1,15 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.foundation.layout.Spacer
+
+import androidx.compose.material3.OutlinedCard
+
+import androidx.compose.material3.Button
+
+import androidx.compose.material.icons.outlined.Check
+
+import androidx.compose.material.icons.outlined.AutoAwesome
+
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -57,7 +67,9 @@ import app.focusproject.notes.ModelSetupDialog
 import app.focusproject.notes.dictationBlocker
 import app.focusproject.notes.speechInput
 import app.focusproject.study.CardAssistant
+import app.focusproject.study.AiSettings
 import app.focusproject.study.CardMaker
+import app.focusproject.study.CardWriter
 import app.focusproject.study.CardVoice
 import app.focusproject.study.Draft
 import app.focusproject.study.VoiceCommand
@@ -93,6 +105,10 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
     /** Cards made here, newest first; each entry is the front card (its reverse is deleted with it). */
     val made = remember { mutableStateListOf<FlashCard>() }
     val reverses = remember { mutableStateListOf<String>() }
+    val ai = remember { AiSettings(app) }
+    /** Cards written from free speech, waiting for the user to check them. Nothing is saved until they do. */
+    val pending = remember { mutableStateListOf<Draft>() }
+    var writing by remember { mutableStateOf(false) }
 
     fun say(text: String?) {
         if (text.isNullOrBlank()) return
@@ -118,13 +134,57 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
             }
             CardAssistant.Effect.StopListening -> stopInput()
             is CardAssistant.Effect.MakeCards -> {
-                val drafts = CardMaker.make(e.text)
-                if (drafts.isEmpty()) say("I could not find facts to turn into cards. Try: osmosis is the movement of water.")
-                else scope.launch {
-                    drafts.forEach { d -> runCatching { vm.repo.createCard(null, d.front, d.back, taskId = taskId) }.getOrNull()?.let { made.add(0, it.first()) } }
-                    say("Made ${drafts.size} card${if (drafts.size == 1) "" else "s"}")
+                if (ai.ready) {
+                    writing = true
+                    scope.launch {
+                        runCatching { CardWriter(ai).write(e.text, task?.title) }
+                            .onSuccess { cards ->
+                                pending.addAll(cards)
+                                say("I wrote ${cards.size} card${if (cards.size == 1) "" else "s"}. Check them, then say save all.")
+                            }
+                            .onFailure { err ->
+                                val local = CardMaker.make(e.text)
+                                pending.addAll(local)
+                                say("The AI writer did not work. ${err.message}." +
+                                    if (local.isEmpty()) "" else " I made ${local.size} simple card${if (local.size == 1) "" else "s"} instead, check them.")
+                            }
+                        writing = false
+                    }
+                } else {
+                    val drafts = CardMaker.make(e.text)
+                    if (drafts.isEmpty()) say("I could not find facts to turn into cards. Try: osmosis is the movement of water. " +
+                        "For messy notes, set up the AI card writer.")
+                    else { pending.addAll(drafts); say("${drafts.size} card${if (drafts.size == 1) "" else "s"} ready. Check them, then say save all.") }
                 }
             }
+        }
+    }
+
+    fun savePending() {
+        val all = pending.toList(); pending.clear()
+        scope.launch {
+            all.forEach { d ->
+                runCatching { vm.repo.createCard(null, d.front, d.back, taskId = taskId, reverse = d.reverse) }.getOrNull()?.let {
+                    made.add(0, it.first()); if (it.size > 1) reverses.add(it.first().id)
+                }
+            }
+            say("Saved ${all.size} card${if (all.size == 1) "" else "s"}")
+        }
+    }
+
+    fun tidy() {
+        val d = draft
+        writing = true
+        scope.launch {
+            runCatching { CardWriter(ai).write("Question: ${d.front}\nAnswer: ${d.back}", task?.title) }
+                .onSuccess { cards ->
+                    val first = cards.first()
+                    draft = first.copy(reverse = d.reverse || first.reverse); assistant.edit(draft)
+                    pending.addAll(cards.drop(1))
+                    say(if (cards.size > 1) "Tidied. ${cards.size - 1} more card${if (cards.size == 2) "" else "s"} to check below." else "Tidied")
+                }
+                .onFailure { say("The AI writer did not work. ${it.message}") }
+            writing = false
         }
     }
 
@@ -136,6 +196,9 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
                 heard = text
                 val says = mutableListOf<String>()
                 CardVoice.parse(text).forEach { cmd ->
+                    if (pending.isNotEmpty() && assistant.draft.empty && (cmd == VoiceCommand.Save || cmd == VoiceCommand.Stop)) {
+                        savePending(); if (cmd == VoiceCommand.Stop) stopInput(); return@forEach
+                    }
                     val r = assistant.apply(cmd)
                     r.say?.let { says += it }
                     run(r.effects)
@@ -212,6 +275,47 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
                             TextButton(onClick = { val r = assistant.apply(VoiceCommand.Save); run(r.effects); draft = assistant.draft; say(r.say) },
                                 enabled = draft.complete) { Text("Save card") }
                         }
+                        if (ai.ready) TextButton(onClick = { tidy() }, enabled = !draft.empty && !writing) {
+                            Icon(Icons.Outlined.AutoAwesome, null); HGap(6); Text("Tidy with AI")
+                        }
+                        if (writing) { Gap(4); LinearProgressIndicator(Modifier.fillMaxWidth()); Text("The AI is writing", style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
+            if (pending.isNotEmpty()) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            SectionTitle("Check these (${pending.size})")
+                            Text("Not saved yet. Edit, drop or keep each one.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton(onClick = { pending.clear(); say("Dropped them") }) { Text("Drop all") }
+                        Button(onClick = { savePending() }) { Text("Save all") }
+                    }
+                }
+                items(pending.size) { i ->
+                    val d = pending[i]
+                    OutlinedCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 4.dp, bottom = 4.dp)) {
+                            Text(d.front, style = MaterialTheme.typography.bodyLarge)
+                            Gap(4)
+                            Text(d.back, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                FilterChip(d.reverse, { pending[i] = d.copy(reverse = !d.reverse) }, label = { Text("Reverse too") },
+                                    leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null) })
+                                Spacer(Modifier.weight(1f))
+                                IconButton(onClick = {
+                                    // Move it up into the card in progress to change the words.
+                                    if (!draft.empty) pending.add(draft)
+                                    pending.removeAt(i); draft = d; assistant.edit(d)
+                                }) { Icon(Icons.Outlined.Edit, "Edit this card") }
+                                IconButton(onClick = { pending.removeAt(i) }) { Icon(Icons.Outlined.Delete, "Drop this card") }
+                                IconButton(onClick = {
+                                    pending.removeAt(i)
+                                    vm.run { vm.repo.createCard(null, d.front, d.back, taskId = taskId, reverse = d.reverse).let { made.add(0, it.first()); if (it.size > 1) reverses.add(it.first().id) } }
+                                }) { Icon(Icons.Outlined.Check, "Save this card") }
+                            }
+                        }
                     }
                 }
             }
@@ -240,14 +344,19 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
                             "\"Next card\" or \"save\"" to "saves and starts the next one",
                             "\"Undo\" / \"scratch that\"" to "clears the last side, or removes the last card",
                             "\"Read it back\"" to "reads the card in progress",
-                            "Speak facts, then \"make cards from that\"" to "turns sentences like \"X is Y\" into cards",
+                            "Speak freely, then \"make cards from that\"" to (if (ai.ready) "the AI writes cards in your style for you to check" else "turns sentences like \"X is Y\" into cards; set up the AI writer for messy notes"),
+                            "\"Save all\"" to "keeps the cards waiting to be checked",
                             "\"Stop\" or \"I'm done\"" to "saves and stops listening",
                         ).forEach { (p, what) ->
                             Text(p, style = MaterialTheme.typography.bodyMedium)
                             Text(what, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Gap(4)
-                        OutlinedButton(onClick = { nav.navigate(Routes.VOICE) }) { Text("Voice settings") }
+                        Row {
+                            OutlinedButton(onClick = { nav.navigate(Routes.VOICE) }) { Text("Voice settings") }
+                            HGap()
+                            OutlinedButton(onClick = { nav.navigate(Routes.AI_CARDS) }) { Text("AI card writer") }
+                        }
                     }
                 }
             }

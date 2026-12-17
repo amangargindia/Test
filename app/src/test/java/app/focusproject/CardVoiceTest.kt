@@ -6,6 +6,8 @@ import app.focusproject.study.VoiceCommand
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import app.focusproject.study.CardWriter
+import app.focusproject.study.Draft
 
 class CardVoiceTest {
     @Test fun parsesWhisperStylePhrases() {
@@ -93,6 +95,32 @@ class CardVoiceTest {
         assertEquals(1, again.lapses)
         val replayed = app.focusproject.study.Fsrs.replay("c", log, p)
         assertEquals(s.due, replayed.due)
+    }
+
+    @Test fun aiCardRepliesAreReadRobustly() {
+        val plain = CardWriter.parseCards("""{"cards":[{"front":"What do mitochondria do?","back":"They make ATP.\n\nExample: muscle cells have many.","reverse":false},
+            {"front":"What is osmosis?","back":"Water moving across a membrane.","reverse":true},{"front":"","back":"no question"}]}""")
+        assertEquals(2, plain.size)
+        assertEquals("What do mitochondria do?", plain[0].front)
+        assertTrue(plain[1].reverse)
+        // Code fences, chatter around the JSON, other key names and a separate examples list.
+        val messy = CardWriter.parseCards("Here you go:\n```json\n[{\"question\":\"Define entropy\",\"answer\":\"Disorder\",\"examples\":[\"Ice melting\"]}]\n```")
+        assertEquals(listOf(Draft("Define entropy", "Disorder\n\nExample: Ice melting")), messy)
+        assertEquals(emptyList<Draft>(), CardWriter.parseCards("Sorry, I can't help"))
+        assertTrue(CardWriter.systemPrompt("Front: the term.").contains("Front: the term."))
+        assertTrue(CardWriter.describe(401, """{"error":{"message":"Incorrect API key"}}""").contains("Incorrect API key"))
+    }
+
+    @Test fun makeCardsSendsTheRamblingAndClearsTheDraft() {
+        val a = CardAssistant()
+        CardVoice.parse("so mitochondria make ATP, the powerhouse").forEach { a.apply(it) }
+        assertTrue(a.draft.front.isNotBlank())
+        val r = a.apply(VoiceCommand.MakeCards)
+        val make = r.effects.single() as CardAssistant.Effect.MakeCards
+        assertTrue(make.text.contains("mitochondria"))
+        assertEquals("Text is not sent twice", 1, Regex("mitochondria").findAll(make.text).count())
+        assertTrue(a.draft.empty)
+        assertEquals(listOf(VoiceCommand.Save), CardVoice.parse("Save all."))
     }
 }
 

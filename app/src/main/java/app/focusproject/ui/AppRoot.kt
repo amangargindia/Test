@@ -1,5 +1,10 @@
 package app.focusproject.ui
 
+import app.focusproject.data.Repository.EarnedReward
+import app.focusproject.ui.screens.RewardEarnedDialog
+import app.focusproject.ui.screens.RoadmapScreen
+import app.focusproject.ui.screens.AiCardsScreen
+import app.focusproject.ui.screens.TimelineScreen
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -77,6 +82,9 @@ object Routes {
     fun notebook(taskId: String) = "notebook/$taskId"
     const val CARDS = "cards"
     const val VOICE = "voice"
+    const val ROADMAP = "roadmap"
+    const val TIMELINE = "timeline"
+    const val AI_CARDS = "ai_cards"
     fun deck(deckId: String) = "deck/$deckId"
     fun card(deckId: String?, cardId: String, taskId: String? = null, noteId: String? = null, front: String? = null) =
         "card/${deckId ?: "-"}/$cardId?taskId=${taskId.orEmpty()}&noteId=${noteId.orEmpty()}&front=${android.net.Uri.encode(front.orEmpty())}"
@@ -124,6 +132,9 @@ fun AppRoot(activity: MainActivity) {
     val request = activity.timerRequest.value
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    var earned by remember { mutableStateOf<List<EarnedReward>>(emptyList()) }
+    LaunchedEffect(Unit) { vm.repo.earnedRewards.collect { earned = earned + it } }
+    earned.firstOrNull()?.let { e -> RewardEarnedDialog(vm, e) { earned = earned.drop(1) } }
 
     // Notification taps open the timer.
     LaunchedEffect(request) {
@@ -187,6 +198,9 @@ fun AppRoot(activity: MainActivity) {
             composable(Routes.PROJECTS) { ProjectsScreen(vm, nav) }
             composable(Routes.SETTINGS) { SettingsScreen(vm, nav) }
             composable(Routes.VOICE) { VoiceSettingsScreen(vm, nav) }
+            composable(Routes.ROADMAP) { RoadmapScreen(vm, nav) }
+            composable(Routes.TIMELINE) { TimelineScreen(vm, nav) }
+            composable(Routes.AI_CARDS) { AiCardsScreen(vm, nav) }
             composable("start/{taskId}") { e -> StartSessionScreen(vm, nav, e.arguments?.getString("taskId")!!) }
             composable("review/{sessionId}") { e -> ReviewScreen(vm, nav, e.arguments?.getString("sessionId")!!) }
             composable("note/{noteId}?taskId={taskId}&title={title}",

@@ -60,6 +60,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         createChannels()
         backup.schedulePeriodic()
         drive.schedule()
+        app.focusproject.reminders.DueReminders.schedule(this)
 
         appScope.launch {
             val versionChanged = prefs.lastVersionCode != BuildConfig.VERSION_CODE

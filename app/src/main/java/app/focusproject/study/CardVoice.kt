@@ -24,7 +24,7 @@ sealed interface VoiceCommand {
 object CardVoice {
     private val wholePhrase: List<Pair<Regex, VoiceCommand>> = listOf(
         "(?:add|new|next|another) card|next( one)?|new one" to VoiceCommand.NewCard,
-        "save( (?:it|card|this|that))?|keep (?:it|that)" to VoiceCommand.Save,
+        "save( (?:it|card|this|that|all|them|them all|all of them|everything))?|keep (?:it|that|them|them all)" to VoiceCommand.Save,
         "(?:make|set) (?:it|that|this)(?: a)? reverse(?: card)?|(?:add|make) (?:a )?reverse(?: card)?|reverse(?: (?:it|that|card|too|as well))?|both ways|and reverse" to VoiceCommand.Reverse,
         "undo|scratch that|delete (?:that|it|the last( card)?)|remove (?:that|it|the last( card)?)|go back" to VoiceCommand.Undo,
         "clear|start over|cancel( (?:that|card))?" to VoiceCommand.Clear,
@@ -163,9 +163,13 @@ class CardAssistant {
                 merge(pre, if (saved == 0) "Stopped" else "Stopped. $saved cards made.").let { it.copy(effects = it.effects + Effect.StopListening) }
             }
             VoiceCommand.MakeCards -> {
-                val text = heard.toString().trim().ifBlank { listOf(draft.front, draft.back).joinToString(" ").trim() }
+                val said = heard.toString().trim()
+                // The draft holds the same rambling (and any explicit question or answer): send it all, then start clean.
+                val text = (listOf(said) + listOf(draft.front, draft.back).filter { it.isNotBlank() && it !in said })
+                    .filter { it.isNotBlank() }.joinToString("\n").trim()
                 heard.clear()
-                if (text.isBlank()) Result("Say what the cards should cover first") else Result("Making cards", listOf(Effect.MakeCards(text)))
+                if (text.isBlank()) Result("Say what the cards should cover first")
+                else { draft = Draft(); side = Side.FRONT; Result("Making cards", listOf(Effect.MakeCards(text))) }
             }
         }
     }

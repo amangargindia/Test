@@ -14,6 +14,7 @@ import app.focusproject.data.PhaseStatus
 import app.focusproject.data.Repository
 import app.focusproject.data.Repository.Companion.SRC_AI
 import app.focusproject.data.SessionMode
+import app.focusproject.data.RewardTarget
 import app.focusproject.data.TaskStatus
 import app.focusproject.data.Unlocks
 import app.focusproject.stats.Insights
@@ -353,6 +354,21 @@ class Actions(private val app: FocusApp) {
             repo.setTaskDependencies(a.str("task_id"), deps(a.array("depends_on")), SRC_AI); ok()
         },
         Action("delete_task", "Delete a task (kept in the trash for 30 days; logged sessions stay).", listOf(s("task_id", "Task id", true)), true) { a -> repo.deleteTask(a.str("task_id"), SRC_AI); ok() },
+        Action("set_task_due", "Set a task's due date (YYYY-MM-DD, in the phone's time zone), or clear it with an empty date. The phone reminds the user each morning about tasks due that day or overdue.",
+            listOf(s("task_id", "Task id", true), s("date", "YYYY-MM-DD, or empty to clear", true)), true) { a ->
+            val date = a.str("date").trim()
+            val due = if (date.isEmpty()) null else runCatching { java.time.LocalDate.parse(date) }.getOrElse { throw IllegalArgumentException("Use the date format YYYY-MM-DD") }
+                .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            repo.setTaskDue(a.str("task_id"), due, SRC_AI); ok()
+        },
+        Action("list_rewards", "Rewards the user set for finishing tasks, habits, phases or projects, with when each was earned and claimed.", emptyList(), false) {
+            enc(dao.allRewards().filter { it.deletedAt == null })
+        },
+        Action("set_reward", "Set the reward the user gets for finishing a task, habit (all its tasks), phase (all its tasks) or project. Empty text removes it.",
+            listOf(s("target_type", "What it is for", true, listOf(RewardTarget.TASK, RewardTarget.HABIT, RewardTarget.PHASE, RewardTarget.PROJECT)),
+                s("target_id", "Id of that task, habit, phase or project", true), s("text", "The reward, for example: an hour of gaming", true)), true) { a ->
+            repo.setReward(a.str("target_type"), a.str("target_id"), a.str("text"), SRC_AI)?.let { enc(it) } ?: ok()
+        },
 
         // ------------------------------- timer -------------------------------
         Action("start_session", "Start the timer on a task. The phone shows the running timer at once.",

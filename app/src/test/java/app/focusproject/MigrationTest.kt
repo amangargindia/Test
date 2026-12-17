@@ -67,5 +67,23 @@ class MigrationTest {
         }
         db.close()
     }
+
+    @Test fun version3To4AddsRewardsAndKeepsDueDates() {
+        helper.createDatabase(name, 3).apply {
+            execSQL("INSERT INTO projects (id,name,description,color,status,selectedPhaseId,sortOrder,createdAt,updatedAt) VALUES ('p','Board exams','',1,'ACTIVE','ph',0,1,1)")
+            execSQL("INSERT INTO phases (id,projectId,name,goal,status,sortOrder,createdAt,updatedAt) VALUES ('ph','p','Phase 1','','ACTIVE',0,1,1)")
+            execSQL("INSERT INTO habits (id,phaseId,projectId,name,color,icon,sortOrder,archived,createdAt,updatedAt) VALUES ('h','ph','p','Maths',1,'book',0,0,1,1)")
+            execSQL("INSERT INTO tasks (id,habitId,phaseId,projectId,title,notes,status,sortOrder,dueDate,createdAt,updatedAt) VALUES ('t','h','ph','p','Chapter 1','','TODO',0,86400000,1,1)")
+            close()
+        }
+        helper.runMigrationsAndValidate(name, 4, true).close()
+
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name).allowMainThreadQueries().build()
+        runBlocking {
+            assertEquals(86400000L, db.dao().task("t")!!.dueDate)
+            assertEquals(0, db.dao().allRewards().size)
+        }
+        db.close()
+    }
 }
 

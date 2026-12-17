@@ -52,6 +52,8 @@ sealed interface DownloadState {
  * become visible once complete, so a half-downloaded model is never loaded.
  */
 class ModelStore(context: Context, private val scope: CoroutineScope) {
+    private val appContext = context.applicationContext
+    private val prefs = (appContext as? app.focusproject.FocusApp)?.prefs ?: app.focusproject.data.Prefs(appContext)
     val dir = File(context.filesDir, "whisper").apply { mkdirs() }
     private val _state = MutableStateFlow<DownloadState>(DownloadState.Idle)
     val state: StateFlow<DownloadState> = _state
@@ -60,6 +62,11 @@ class ModelStore(context: Context, private val scope: CoroutineScope) {
     val changed: StateFlow<Int> = _changed
     private var job: Job? = null
 
+    companion object {
+        const val MAX_TRIES = 5
+        private const val WORK = "whisper-model-download"
+    }
+
     fun file(m: WhisperModel) = File(dir, m.file)
     fun installed(m: WhisperModel) = file(m).isFile
     fun installedModels() = WhisperModels.all.filter(::installed)
@@ -67,32 +74,69 @@ class ModelStore(context: Context, private val scope: CoroutineScope) {
 
     fun delete(m: WhisperModel) { file(m).delete(); File(dir, m.file + ".part").delete(); _changed.value++ }
 
-    fun cancel() { job?.cancel(); _state.value = DownloadState.Idle }
+    fun cancel() {
+        androidx.work.WorkManager.getInstance(appContext).cancelUniqueWork(WORK)
+        job?.cancel(); _state.value = DownloadState.Idle
+    }
 
-    /** Starts downloading [m] (and the voice detector) unless a download is running. [onDone] runs on success. */
-    fun download(m: WhisperModel, onDone: () -> Unit = {}) {
-        if (job?.isActive == true) return
-        job = scope.launch(Dispatchers.IO) {
-            try {
-                if (!vadFile.isFile) runCatching { fetch(WhisperModels.VAD_URL, vadFile, m.id) }
-                fetch(m.url, file(m), m.id)
-                _state.value = DownloadState.Idle
-                _changed.value++
-                onDone()
-            } catch (t: Throwable) {
-                if (isActive) _state.value = DownloadState.Failed(m.id, t.message ?: t.javaClass.simpleName)
-            }
+    /**
+     * Downloads [m] (and the voice detector) in a background job with a progress notification, so it
+     * carries on with the screen off or the app closed. It retries and resumes on its own.
+     */
+    fun download(m: WhisperModel, @Suppress("UNUSED_PARAMETER") onDone: () -> Unit = {}) {
+        if (_state.value is DownloadState.Running) return
+        _state.value = DownloadState.Running(m.id, 0, m.sizeMb * 1_000_000L)
+        val work = androidx.work.OneTimeWorkRequestBuilder<ModelDownloadWorker>()
+            .setInputData(androidx.work.workDataOf("model" to m.id))
+            .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
+            .setExpedited(androidx.work.OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .build()
+        androidx.work.WorkManager.getInstance(appContext).enqueueUniqueWork(WORK, androidx.work.ExistingWorkPolicy.KEEP, work)
+    }
+
+    /** The download itself, run by [ModelDownloadWorker]. Returns null on success, or the error. */
+    suspend fun runDownload(m: WhisperModel, attempt: Int, progress: (Long, Long) -> Unit): String? {
+        _state.value = DownloadState.Running(m.id, File(file(m).path + ".part").length(), m.sizeMb * 1_000_000L)
+        return try {
+            val free = dir.usableSpace
+            val need = m.sizeMb * 1_000_000L - File(file(m).path + ".part").length() + 20_000_000L
+            if (free < need) error("Not enough free space: ${need / 1_000_000} MB needed, ${free / 1_000_000} MB free")
+            if (!vadFile.isFile) runCatching { fetch(WhisperModels.VAD_URL, vadFile, m.id, null) }
+            fetch(m.url, file(m), m.id, progress)
+            // Use the new model unless one that is already downloaded is selected.
+            val cfg = VoiceConfig.load(prefs)
+            val current = WhisperModels.byId(cfg.model)
+            if (current == null || !installed(current))
+                VoiceConfig.save(prefs, cfg.copy(model = m.id, engine = VoiceConfig.ENGINE_WHISPER))
+            _state.value = DownloadState.Idle
+            _changed.value++
+            null
+        } catch (t: kotlinx.coroutines.CancellationException) {
+            _state.value = DownloadState.Idle; throw t
+        } catch (t: Throwable) {
+            val msg = describe(t)
+            android.util.Log.w("Focus", "Model download failed (attempt $attempt)", t)
+            _state.value = DownloadState.Failed(m.id, if (attempt < MAX_TRIES) "$msg. Trying again..." else msg)
+            msg
         }
     }
 
-    private suspend fun fetch(url: String, target: File, id: String) {
+    private fun describe(t: Throwable): String = when (t) {
+        is java.net.UnknownHostException -> "No internet connection (could not reach ${t.message ?: "the server"})"
+        is java.net.SocketTimeoutException -> "The connection is too slow or stopped"
+        is javax.net.ssl.SSLException -> "Secure connection failed: ${t.message}"
+        is java.io.IOException -> t.message?.let { "Network error: $it" } ?: "Network error (${t.javaClass.simpleName})"
+        else -> t.message ?: t.javaClass.simpleName
+    }
+
+    private suspend fun fetch(url: String, target: File, id: String, progress: ((Long, Long) -> Unit)?) {
         val part = File(target.path + ".part")
         var location = url
         repeat(6) { // follow redirects ourselves, keeping the Range header
             val have = if (part.exists()) part.length() else 0L
             val c = (URL(location).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
-                connectTimeout = 15_000; readTimeout = 30_000
+                connectTimeout = 30_000; readTimeout = 90_000
                 setRequestProperty("User-Agent", "FocusStudy/1 (Android)")
                 if (have > 0) setRequestProperty("Range", "bytes=$have-")
             }
@@ -116,7 +160,7 @@ class ModelStore(context: Context, private val scope: CoroutineScope) {
                                 if (n < 0) break
                                 out.write(buf, 0, n)
                                 done += n
-                                if (done - last > 512 * 1024) { last = done; _state.value = DownloadState.Running(id, done, total) }
+                                if (done - last > 256 * 1024) { last = done; if (progress != null) { _state.value = DownloadState.Running(id, done, total); progress(done, total) } }
                             }
                             if (total > 0 && done < total) error("Download stopped early; try again to continue")
                         }
@@ -124,9 +168,65 @@ class ModelStore(context: Context, private val scope: CoroutineScope) {
                     if (!part.renameTo(target)) error("Could not save the model")
                     return
                 }
-                else -> { c.disconnect(); error("Server answered $code") }
+                else -> { c.disconnect(); error(if (code == 404) "Model not found on the server (404)" else "Server answered $code") }
             }
         }
         error("Too many redirects")
+    }
+}
+
+/** Runs a model download in the background with a progress notification; retries and resumes. */
+class ModelDownloadWorker(ctx: Context, params: androidx.work.WorkerParameters) : androidx.work.CoroutineWorker(ctx, params) {
+    private val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+
+    private fun note(text: String, done: Long, total: Long, ongoing: Boolean): android.app.Notification {
+        nm.createNotificationChannel(android.app.NotificationChannel(CHANNEL, "Voice model downloads", android.app.NotificationManager.IMPORTANCE_LOW))
+        val pct = if (total > 0) (done * 100 / total).toInt() else 0
+        return androidx.core.app.NotificationCompat.Builder(applicationContext, CHANNEL)
+            .setSmallIcon(app.focusproject.R.drawable.ic_stat_timer)
+            .setContentTitle("Whisper voice model")
+            .setContentText(text)
+            .setOnlyAlertOnce(true)
+            .setOngoing(ongoing)
+            .apply { if (ongoing) setProgress(100, pct, total <= 0) }
+            .build()
+    }
+
+    private fun info(text: String, done: Long, total: Long) = androidx.work.ForegroundInfo(
+        NOTE_ID, note(text, done, total, true),
+        if (android.os.Build.VERSION.SDK_INT >= 29) android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
+    )
+
+    override suspend fun getForegroundInfo() = info("Starting download", 0, 0)
+
+    override suspend fun doWork(): Result {
+        val app = applicationContext as app.focusproject.FocusApp
+        val m = WhisperModels.byId(inputData.getString("model")) ?: return Result.failure()
+        runCatching { setForeground(info("Downloading ${m.label}", 0, 0)) }
+        var lastShown = 0L
+        for (attempt in 1..ModelStore.MAX_TRIES) {
+            val err = app.models.runDownload(m, attempt) { done, total ->
+                val now = System.currentTimeMillis()
+                if (now - lastShown > 1000) {
+                    lastShown = now
+                    runCatching { nm.notify(NOTE_ID, note("${m.label}: ${done / 1_000_000} of ${total / 1_000_000} MB", done, total, true)) }
+                }
+            }
+            if (err == null) {
+                nm.notify(DONE_ID, note("${m.label} is ready. Voice typing works offline now.", 0, 0, false))
+                return Result.success()
+            }
+            if ("space" in err || "404" in err) break
+            kotlinx.coroutines.delay(5_000L * attempt)
+        }
+        val msg = (app.models.state.value as? DownloadState.Failed)?.message?.removeSuffix(". Trying again...") ?: "Download failed"
+        nm.notify(DONE_ID, note("Download failed: $msg. Open Voice settings to try again; it continues where it stopped.", 0, 0, false))
+        return Result.failure()
+    }
+
+    companion object {
+        const val CHANNEL = "models"
+        const val NOTE_ID = 4301
+        const val DONE_ID = 4302
     }
 }

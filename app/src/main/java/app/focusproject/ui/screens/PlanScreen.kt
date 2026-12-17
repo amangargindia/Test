@@ -15,10 +15,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.ViewTimeline
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.ExpandLess
@@ -27,6 +31,9 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.LinearProgressIndicator
@@ -105,6 +112,7 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
     val noteCounts by vm.noteCounts.collectAsStateWithLifecycle()
     val cardCounts by vm.cardCounts.collectAsStateWithLifecycle()
     var seriesFor by remember { mutableStateOf<Habit?>(null) }
+    var rewardSpot by remember { mutableStateOf<RewardSpot?>(null) }
 
     var editHabit by remember { mutableStateOf<Habit?>(null) }
     var newHabit by remember { mutableStateOf(false) }
@@ -120,10 +128,14 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
             TopAppBar(
                 title = { Text("Plan") },
                 actions = {
+                    IconButton(onClick = { nav.navigate(Routes.ROADMAP) }) { Icon(Icons.Outlined.AccountTree, "Roadmap") }
+                    IconButton(onClick = { nav.navigate(Routes.TIMELINE) }) { Icon(Icons.Outlined.ViewTimeline, "Timeline") }
                     if (phase != null) Box {
                         IconButton(onClick = { phaseMenu = true }) { Icon(Icons.Outlined.MoreVert, "Phase options") }
                         DropdownMenu(phaseMenu, { phaseMenu = false }) {
                             DropdownMenuItem(text = { Text("Edit phase") }, onClick = { phaseMenu = false; editPhase = phase })
+                            DropdownMenuItem(text = { Text("Reward for finishing this phase") }, onClick = { phaseMenu = false; rewardSpot = RewardSpot(app.focusproject.data.RewardTarget.PHASE, phase!!.id, phase!!.name) })
+                            project?.let { p -> DropdownMenuItem(text = { Text("Reward for finishing the project") }, onClick = { phaseMenu = false; rewardSpot = RewardSpot(app.focusproject.data.RewardTarget.PROJECT, p.id, p.name) }) }
                             if (phase!!.status != PhaseStatus.DONE)
                                 DropdownMenuItem(text = { Text("Mark phase done") }, onClick = { phaseMenu = false; vm.run { vm.repo.setPhaseStatus(phase!!.id, PhaseStatus.DONE) } })
                             else
@@ -172,6 +184,7 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
                         h, tasks.filter { it.habitId == h.id }, times, locks, taskById, noteCounts, cardCounts,
                         runningTaskId = running?.taskId, canStart = running == null,
                         onEdit = { editHabit = h },
+                        onReward = { rewardSpot = RewardSpot(app.focusproject.data.RewardTarget.HABIT, h.id, h.name) },
                         onMove = { up -> vm.run { vm.repo.moveHabit(h.id, up) } },
                         isFirst = idx == 0, isLast = idx == habits.lastIndex,
                         onDelete = { confirmDelete = "Delete ${h.name} and its tasks? Logged sessions are kept." to { vm.run { vm.repo.deleteHabit(h.id) } } },
@@ -193,24 +206,9 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
         vm.run { if (e == null) vm.repo.createHabit(phase!!.id, name, color, icon) else vm.repo.updateHabit(e.id, name, color, icon) }
         newHabit = false; editHabit = null
     }
+    rewardSpot?.let { RewardDialog(vm, it) { rewardSpot = null } }
     if (newTaskFor != null || editTask != null) {
-        val e = editTask
-        var existingDeps by remember(e?.id) { mutableStateOf<List<TaskDependency>?>(if (e == null) emptyList() else null) }
-        LaunchedEffect(e?.id) { if (e != null) existingDeps = vm.repo.dao.dependenciesOf(e.id) }
-        existingDeps?.let { loaded ->
-            TaskDialog(e, habits, newTaskFor ?: habits.firstOrNull { it.id == e?.habitId },
-                candidates = taskById.values.filter { it.deletedAt == null && it.projectId == project?.id }.sortedBy { it.sortOrder },
-                existingDeps = loaded,
-                onDismiss = { newTaskFor = null; editTask = null },
-                onDelete = e?.let { t -> { vm.run { vm.repo.deleteTask(t.id) }; editTask = null } },
-            ) { title, notes, est, habitId, deps ->
-                vm.run {
-                    if (e == null) vm.repo.createTask(habitId, title, notes, est, deps)
-                    else { vm.repo.updateTask(e.id, title, notes, est, habitId); vm.repo.setTaskDependencies(e.id, deps) }
-                }
-                newTaskFor = null; editTask = null
-            }
-        }
+        TaskEditDialog(vm, project?.id, habits, editTask, newTaskFor) { newTaskFor = null; editTask = null }
     }
     seriesFor?.let { h ->
         SeriesDialog(h, tasks.filter { it.habitId == h.id }.maxByOrNull { it.sortOrder }, onDismiss = { seriesFor = null }) { pattern, from, to, chain, criteria, minutes, est, after ->
@@ -243,7 +241,7 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
 private fun HabitCard(
     h: Habit, tasks: List<TaskItem>, times: Map<String, TaskTime>, locks: Map<String, Unlocks.Lock>, taskById: Map<String, TaskItem>,
     noteCounts: Map<String, Int>, cardCounts: Map<String, Int>, runningTaskId: String?, canStart: Boolean, isFirst: Boolean, isLast: Boolean,
-    onEdit: () -> Unit, onMove: (Boolean) -> Unit, onDelete: () -> Unit, onAddTask: () -> Unit, onAddSeries: () -> Unit,
+    onEdit: () -> Unit, onReward: () -> Unit, onMove: (Boolean) -> Unit, onDelete: () -> Unit, onAddTask: () -> Unit, onAddSeries: () -> Unit,
     onToggle: (TaskItem) -> Unit, onTask: (TaskItem) -> Unit, onStart: (TaskItem) -> Unit, onNotes: (TaskItem) -> Unit, onCards: (TaskItem) -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -269,6 +267,7 @@ private fun HabitCard(
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Habit options") }
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem(text = { Text("Edit habit") }, onClick = { menu = false; onEdit() })
+                        DropdownMenuItem(text = { Text("Reward for finishing it") }, onClick = { menu = false; onReward() })
                         DropdownMenuItem(text = { Text("Add a numbered series") }, onClick = { menu = false; onAddSeries() })
                         if (!isFirst) DropdownMenuItem(text = { Text("Move up") }, onClick = { menu = false; onMove(true) })
                         if (!isLast) DropdownMenuItem(text = { Text("Move down") }, onClick = { menu = false; onMove(false) })
@@ -371,9 +370,14 @@ private fun TaskRow(
                 else t.estimateMinutes?.let { add("Estimate ${it}m") }
                 time?.sessions?.takeIf { it > 0 }?.let { add("$it session" + if (it == 1) "" else "s") }
                 if (running) add("Running now")
+                if (!done) t.dueDate?.let { d ->
+                    val days = dueInDays(d)
+                    add(when { days < 0 -> "Overdue, was due ${formatDueDate(d)}"; else -> "Due ${formatDueDate(d)}" })
+                }
             }
+            val overdue = !done && t.dueDate?.let { dueInDays(it) < 0 } == true
             if (parts.isNotEmpty()) Text(parts.joinToString("  ·  "), style = MaterialTheme.typography.labelSmall,
-                color = if (running) color else MaterialTheme.colorScheme.onSurfaceVariant)
+                color = when { overdue -> MaterialTheme.colorScheme.error; running -> color; else -> MaterialTheme.colorScheme.onSurfaceVariant })
         }
         Text(time?.focusMs?.takeIf { it > 0 }?.let { formatDuration(it) } ?: "", style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
@@ -406,17 +410,54 @@ fun HabitDialog(existing: Habit?, onDismiss: () -> Unit, onSave: (String, Long, 
     )
 }
 
+/**
+ * Loads what a task dialog needs (dependencies, reward), shows it, and saves everything. Used by
+ * Plan and Roadmap. [presetDeps] pre-fills dependencies of a new task.
+ */
+@Composable
+fun TaskEditDialog(
+    vm: app.focusproject.ui.AppViewModel, projectId: String?, habits: List<Habit>, existing: TaskItem?, newFor: Habit?,
+    presetDeps: List<Repository.DepSpec> = emptyList(), onClose: () -> Unit,
+) {
+    val taskById by vm.taskById.collectAsStateWithLifecycle()
+    var loaded by remember(existing?.id) { mutableStateOf<Pair<List<TaskDependency>, String>?>(if (existing == null) emptyList<TaskDependency>() to "" else null) }
+    LaunchedEffect(existing?.id) {
+        if (existing != null) loaded = vm.repo.dao.dependenciesOf(existing.id) to
+            (vm.repo.dao.rewardFor(app.focusproject.data.RewardTarget.TASK, existing.id)?.text ?: "")
+    }
+    val (deps0, reward0) = loaded ?: return
+    TaskDialog(existing, habits, newFor ?: habits.firstOrNull { it.id == existing?.habitId },
+        candidates = taskById.values.filter { it.deletedAt == null && it.projectId == projectId }.sortedBy { it.sortOrder },
+        existingDeps = deps0, presetDeps = presetDeps, existingReward = reward0,
+        onDismiss = onClose,
+        onDelete = existing?.let { t -> { vm.run { vm.repo.deleteTask(t.id) }; onClose() } },
+    ) { title, notes, est, habitId, deps, due, reward ->
+        vm.run {
+            val id = if (existing == null) vm.repo.createTask(habitId, title, notes, est, deps).id
+            else { vm.repo.updateTask(existing.id, title, notes, est, habitId); vm.repo.setTaskDependencies(existing.id, deps); existing.id }
+            if (due != existing?.dueDate) vm.repo.setTaskDue(id, due)
+            if (reward.trim() != reward0) vm.repo.setReward(app.focusproject.data.RewardTarget.TASK, id, reward)
+        }
+        onClose()
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TaskDialog(
     existing: TaskItem?, habits: List<Habit>, initialHabit: Habit?, candidates: List<TaskItem>, existingDeps: List<TaskDependency>,
     onDismiss: () -> Unit, onDelete: (() -> Unit)?,
-    onSave: (String, String, Int?, String, List<Repository.DepSpec>) -> Unit,
+    presetDeps: List<Repository.DepSpec> = emptyList(), existingReward: String = "",
+    onSave: (String, String, Int?, String, List<Repository.DepSpec>, Long?, String) -> Unit,
 ) {
+    var due by remember { mutableStateOf(existing?.dueDate) }
+    var reward by remember { mutableStateOf(existingReward) }
+    var pickDue by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf(existing?.title ?: "") }
     var notes by remember { mutableStateOf(existing?.notes ?: "") }
     var est by remember { mutableStateOf(existing?.estimateMinutes) }
     var habitId by remember { mutableStateOf(initialHabit?.id ?: habits.firstOrNull()?.id) }
-    var deps by remember(existingDeps) { mutableStateOf(existingDeps.map { Repository.DepSpec(it.dependsOnTaskId, it.criteria, it.minutes) }) }
+    var deps by remember(existingDeps) { mutableStateOf(existingDeps.map { Repository.DepSpec(it.dependsOnTaskId, it.criteria, it.minutes) } + presetDeps) }
     var picking by remember { mutableStateOf(false) }
     val others = candidates.filter { it.id != existing?.id }
     val byId = candidates.associateBy { it.id }
@@ -433,6 +474,14 @@ fun TaskDialog(
                 OutlinedTextField(notes, { notes = it }, label = { Text("Short description (optional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                 Gap()
                 NumberField("Estimate in minutes (optional)", est, { est = it }, Modifier.fillMaxWidth())
+                Gap()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AssistChip(onClick = { pickDue = true }, label = { Text(due?.let { "Due ${formatDueDate(it)}" } ?: "Add due date") },
+                        leadingIcon = { Icon(Icons.Outlined.Event, null, Modifier.size(18.dp)) })
+                    if (due != null) IconButton(onClick = { due = null }) { Icon(Icons.Outlined.Close, "Remove due date") }
+                }
+                OutlinedTextField(reward, { reward = it }, label = { Text("Reward for finishing it (optional)") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(), leadingIcon = { Icon(Icons.Outlined.EmojiEvents, null) })
                 Gap(12)
                 Text("Habit", style = MaterialTheme.typography.labelLarge)
                 habits.forEach { h ->
@@ -465,10 +514,16 @@ fun TaskDialog(
         },
         confirmButton = {
             TextButton(enabled = title.isNotBlank() && habitId != null && deps.all { it.criteria != DependencyCriteria.TIME_SPENT || (it.minutes ?: 0) > 0 },
-                onClick = { onSave(title, notes, est, habitId!!, deps) }) { Text("Save") }
+                onClick = { onSave(title, notes, est, habitId!!, deps, due, reward) }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+    if (pickDue) {
+        val state = rememberDatePickerState(initialSelectedDateMillis = (due ?: System.currentTimeMillis()).let { localDayToUtc(it) })
+        DatePickerDialog(onDismissRequest = { pickDue = false },
+            confirmButton = { TextButton(onClick = { state.selectedDateMillis?.let { due = utcDayToLocal(it) }; pickDue = false }) { Text("Set") } },
+            dismissButton = { TextButton(onClick = { pickDue = false }) { Text("Cancel") } }) { DatePicker(state) }
+    }
     if (picking) TaskPicker(others.filter { o -> deps.none { it.dependsOnTaskId == o.id } }, habits, onDismiss = { picking = false }) {
         deps = deps + Repository.DepSpec(it.id); picking = false
     }
@@ -619,3 +674,25 @@ fun PhaseDialog(existing: Phase?, phases: List<Phase>, onDismiss: () -> Unit, on
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
+
+/** Due dates are stored as the start of the local day; the date picker works in UTC days. */
+fun localDayToUtc(ms: Long): Long = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+    .atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+fun utcDayToLocal(ms: Long): Long = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+    .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+/** "today", "tomorrow", "Mon 22 Dec", with the year when it is not this year. */
+fun formatDueDate(ms: Long): String {
+    val d = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+    val today = java.time.LocalDate.now()
+    return when (d) {
+        today -> "today"
+        today.plusDays(1) -> "tomorrow"
+        today.minusDays(1) -> "yesterday"
+        else -> d.format(java.time.format.DateTimeFormatter.ofPattern(if (d.year == today.year) "EEE d MMM" else "d MMM yyyy"))
+    }
+}
+
+/** Days from today to the due date: negative when overdue. */
+fun dueInDays(ms: Long): Long = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(),
+    java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate())

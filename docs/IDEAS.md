@@ -7,7 +7,9 @@
 - The user can edit the card template: what fields a card has and how questions are phrased.
 - Keep the API key in a settings file that is left out of backups. Show the card for review before
   saving it.
-- Not started. The current on-phone "make cards from that" stays as the offline fallback.
+- Done in 1.3.0: Settings, AI card writer. Works with any OpenAI-format service (default model
+  gpt-6-luna). The key is kept in its own file and left out of every backup. The on-phone maker stays
+  as the offline fallback.
 
 ## Fix: Whisper model download does not work (reported on the phone)
 - In Settings, Voice typing, downloading a model fails on the user's phone. Nothing yet about where
@@ -17,8 +19,8 @@
 - To look into: the redirect to the HuggingFace CDN (cas-bridge.xethub.hf.co and similar), the
   Range header on the first request, mobile data and Doze stopping a long download, free storage
   space, and showing the real error message in the app.
-- Probably move the download into a WorkManager job or a foreground service with a notification,
-  so it carries on when the screen is off.
+- Done in 1.3.0: the download runs as a background job with a notification. It retries up to five
+  times, checks free space first and shows the real error. Still to confirm on the phone.
 
 ## Notes sync with the Kindle companion
 - Notes already have a sync sequence and are included in sync_pull / sync_push (latest edit wins).
@@ -29,3 +31,22 @@
     for KOReader.
   - Send KOReader highlights and notes from books back as Focus notes, linked to a task.
   - Bring note links ([[note]]) and the note's task along with it.
+
+## Timeline of time spent
+- A timeline view showing when each task was worked on and how long it took: sessions laid out by day,
+  coloured by habit, with totals per task, habit and phase.
+- Done in 1.3.0: Plan, Timeline.
+
+## Plan the whole project in advance
+- Lay out every phase, habit and task up front, with dependencies (finishing one unlocks the next),
+  and see the whole chain as a roadmap.
+- Done in 1.3.0: Plan, Roadmap.
+
+## Rewards
+- Set a reward for finishing a task, habit, phase or the whole project; it is announced and shown when
+  the goal is completed.
+- Done in 1.3.0: from the task editor and the phase and habit menus.
+
+## Due dates
+- Due dates on tasks, with overdue tasks highlighted and a reminder.
+- Done in 1.3.0: a morning reminder at 8:00 lists tasks due that day and overdue tasks.

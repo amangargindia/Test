@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.study.AiSettings
 import app.focusproject.api.ApiService
 import app.focusproject.voice.VoiceConfig
 import app.focusproject.voice.WhisperModels
@@ -232,6 +233,15 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                     Text(if (vc.engine == "whisper") "Whisper on this phone" + (WhisperModels.byId(vc.model)?.let { " · ${it.label}" } ?: " · no model yet")
                         else "Phone's recogniser", style = MaterialTheme.typography.titleSmall)
                     Text("Models, language, accuracy, pauses and a live test", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            SectionTitle("AI card writer")
+            Card(Modifier.fillMaxWidth().clickable { nav.navigate(Routes.AI_CARDS) }) {
+                Column(Modifier.padding(16.dp)) {
+                    val ai = remember { AiSettings(ctx) }
+                    Text(if (ai.ready) "On · ${ai.model}" else if (ai.key.isBlank()) "Not set up" else "Off", style = MaterialTheme.typography.titleSmall)
+                    Text("Turns messy spoken notes into proper cards with your own template", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 

@@ -18,6 +18,11 @@ class Repository(private val db: AppDatabase) {
 
     /** Called after every successful write. Used to schedule backups and calendar sync. */
     var onDataChanged: (() -> Unit)? = null
+
+    /** A reward that was just earned: what was finished, and the reward. */
+    data class EarnedReward(val reward: Reward, val what: String)
+    /** Rewards earned by the latest changes, for the UI to celebrate. */
+    val earnedRewards = kotlinx.coroutines.flow.MutableSharedFlow<EarnedReward>(extraBufferCapacity = 16)
     var onSegmentsChanged: (() -> Unit)? = null
 
     private suspend fun <T> command(
@@ -74,6 +79,7 @@ class Repository(private val db: AppDatabase) {
                 dao.upsertPhase(it.copy(status = PhaseStatus.DONE, endedAt = t, updatedAt = t))
             }
             dao.upsertProject(p.copy(status = ProjectStatus.COMPLETED, completedAt = t, updatedAt = t))
+            earn(RewardTarget.PROJECT, p.id, p.name)
         }
 
     suspend fun deleteProject(id: String, source: String = SRC_USER) =
@@ -128,6 +134,7 @@ class Repository(private val db: AppDatabase) {
                     updatedAt = t,
                 )
             )
+            if (status == PhaseStatus.DONE && ph.status != PhaseStatus.DONE) earn(RewardTarget.PHASE, ph.id, ph.name)
         }
 
     suspend fun deletePhase(id: String, source: String = SRC_USER) =
@@ -206,9 +213,57 @@ class Repository(private val db: AppDatabase) {
             val t = dao.task(id) ?: error("Task not found")
             val before = currentLocks(t.projectId)
             dao.upsertTask(t.copy(status = status, completedAt = if (status == TaskStatus.DONE) now() else null, updatedAt = now()))
+            if (status == TaskStatus.DONE && t.status != TaskStatus.DONE) {
+                earn(RewardTarget.TASK, t.id, t.title)
+                val habitTasks = dao.tasksOfHabit(t.habitId).filter { it.deletedAt == null }
+                if (habitTasks.isNotEmpty() && habitTasks.all { it.id == t.id || it.status == TaskStatus.DONE })
+                    dao.habit(t.habitId)?.let { earn(RewardTarget.HABIT, it.id, "every task in ${it.name}") }
+                val projectTasks = dao.allTasksOfProject(t.projectId).filter { it.deletedAt == null }
+                val phaseTasks = projectTasks.filter { it.phaseId == t.phaseId }
+                if (phaseTasks.all { it.id == t.id || it.status == TaskStatus.DONE })
+                    dao.phase(t.phaseId)?.let { earn(RewardTarget.PHASE, it.id, "every task in ${it.name}") }
+            }
             val after = currentLocks(t.projectId)
             (before.keys - after.keys).mapNotNull { dao.task(it) }
         }
+
+    /** Marks a reward as earned (once) and tells the UI. */
+    private suspend fun earn(type: String, targetId: String, what: String) {
+        val r = dao.rewardFor(type, targetId) ?: return
+        if (r.earnedAt != null) return
+        val e = r.copy(earnedAt = now(), updatedAt = now())
+        dao.upsertReward(e)
+        earnedRewards.tryEmit(EarnedReward(e, what))
+    }
+
+    /** Sets, changes or (with blank [text]) removes the reward for finishing a task, habit, phase or project. */
+    suspend fun setReward(targetType: String, targetId: String, text: String, source: String = SRC_USER): Reward? =
+        command("setReward", source, mapOf("type" to targetType, "id" to targetId)) {
+            require(targetType in listOf(RewardTarget.TASK, RewardTarget.HABIT, RewardTarget.PHASE, RewardTarget.PROJECT)) { "Unknown reward target $targetType" }
+            val projectId = when (targetType) {
+                RewardTarget.TASK -> dao.task(targetId)?.projectId
+                RewardTarget.HABIT -> dao.habit(targetId)?.projectId
+                RewardTarget.PHASE -> dao.phase(targetId)?.projectId
+                else -> dao.project(targetId)?.id
+            } ?: error("Not found")
+            val cur = dao.rewardFor(targetType, targetId)
+            when {
+                text.isBlank() -> { cur?.let { dao.upsertReward(it.copy(deletedAt = now(), updatedAt = now())) }; null }
+                cur != null -> cur.copy(text = text.trim(), updatedAt = now()).also { dao.upsertReward(it) }
+                else -> Reward(projectId = projectId, targetType = targetType, targetId = targetId, text = text.trim()).also { dao.upsertReward(it) }
+            }
+        }
+
+    suspend fun claimReward(id: String, source: String = SRC_USER) = command("claimReward", source, mapOf("id" to id)) {
+        val r = dao.allRewards().firstOrNull { it.id == id } ?: error("Reward not found")
+        dao.upsertReward(r.copy(claimedAt = now(), updatedAt = now()))
+    }
+
+    /** Sets or clears ([due] null) a task's due date, as the start of that day in milliseconds. */
+    suspend fun setTaskDue(id: String, due: Long?, source: String = SRC_USER) = command("setTaskDue", source, mapOf("id" to id, "due" to due)) {
+        val t = dao.task(id) ?: error("Task not found")
+        dao.upsertTask(t.copy(dueDate = due, updatedAt = now()))
+    }
 
     /** Locked tasks of a project, computed from the database. */
     suspend fun currentLocks(projectId: String): Map<String, Unlocks.Lock> {
@@ -654,14 +709,14 @@ class Repository(private val db: AppDatabase) {
 
     suspend fun replaceAll(snapshot: Snapshot) {
         db.withTransaction {
-            dao.clearCardReviews(); dao.clearCards(); dao.clearDecks(); dao.clearDependencies()
+            dao.clearRewards(); dao.clearCardReviews(); dao.clearCards(); dao.clearDecks(); dao.clearDependencies()
             dao.clearEvents(); dao.clearReviews(); dao.clearSegments(); dao.clearSessions(); dao.clearNotes()
             dao.clearTasks(); dao.clearHabits(); dao.clearPhases(); dao.clearProjects()
             dao.insertProjects(snapshot.projects); dao.insertPhases(snapshot.phases); dao.insertHabits(snapshot.habits)
             dao.insertTasks(snapshot.tasks); dao.insertSessions(snapshot.sessions); dao.insertSegments(snapshot.segments)
             dao.insertReviews(snapshot.reviews); dao.insertNotes(snapshot.notes); dao.insertEvents(snapshot.events)
             dao.insertDependencies(snapshot.dependencies); dao.insertDecks(snapshot.decks)
-            dao.insertCards(snapshot.cards); dao.insertCardReviews(snapshot.cardReviews)
+            dao.insertCards(snapshot.cards); dao.insertCardReviews(snapshot.cardReviews); dao.insertRewards(snapshot.rewards)
             dao.log(EventLog(source = SRC_SYSTEM, command = "restore", payload = "{\"exportedAt\":\"${snapshot.exportedAt}\"}"))
         }
         onDataChanged?.invoke()
@@ -673,7 +728,7 @@ class Repository(private val db: AppDatabase) {
             projects = dao.allProjects(), phases = dao.allPhases(), habits = dao.allHabits(), tasks = dao.allTasks(),
             sessions = dao.allSessions(), segments = dao.allSegments(), reviews = dao.allReviews(), notes = dao.allNotes(),
             events = dao.allEvents(),
-            dependencies = dao.allDependencies(), decks = dao.allDecks(), cards = dao.allCards(), cardReviews = dao.allCardReviews(),
+            dependencies = dao.allDependencies(), decks = dao.allDecks(), cards = dao.allCards(), cardReviews = dao.allCardReviews(), rewards = dao.allRewards(),
         )
     }
 
@@ -705,8 +760,10 @@ data class Snapshot(
     val decks: List<Deck> = emptyList(),
     val cards: List<Card> = emptyList(),
     val cardReviews: List<CardReview> = emptyList(),
+    // Version 4.
+    val rewards: List<Reward> = emptyList(),
 ) {
-    companion object { const val SCHEMA_VERSION = 3 }
+    companion object { const val SCHEMA_VERSION = 4 }
 }
 
 /** Changes exchanged with another device, such as the Kindle companion. See docs/SYNC.md. */

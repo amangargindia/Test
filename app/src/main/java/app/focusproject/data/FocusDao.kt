@@ -279,6 +279,7 @@ interface FocusDao {
     @Query("SELECT * FROM tasks") suspend fun allTasks(): List<TaskItem>
     @Query("SELECT * FROM sessions") suspend fun allSessions(): List<Session>
     @Query("SELECT * FROM segments") suspend fun allSegments(): List<Segment>
+    @Query("SELECT * FROM segments WHERE deletedAt IS NULL ORDER BY startedAt") fun observeAllSegments(): Flow<List<Segment>>
     @Query("SELECT * FROM reviews") suspend fun allReviews(): List<Review>
     @Query("SELECT * FROM notes") suspend fun allNotes(): List<Note>
     @Query("SELECT * FROM event_log ORDER BY id") suspend fun allEvents(): List<EventLog>
@@ -315,6 +316,15 @@ interface FocusDao {
     @Query("DELETE FROM decks") suspend fun clearDecks()
     @Query("DELETE FROM cards") suspend fun clearCards()
     @Query("DELETE FROM card_reviews") suspend fun clearCardReviews()
+    @Query("DELETE FROM rewards") suspend fun clearRewards()
+
+    // ----- rewards -----
+    @Upsert suspend fun upsertReward(r: Reward)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertRewards(l: List<Reward>)
+    @Query("SELECT * FROM rewards") suspend fun allRewards(): List<Reward>
+    @Query("SELECT * FROM rewards WHERE targetType = :type AND targetId = :id AND deletedAt IS NULL LIMIT 1") suspend fun rewardFor(type: String, id: String): Reward?
+    @Query("SELECT * FROM rewards WHERE projectId = :projectId AND deletedAt IS NULL ORDER BY createdAt") fun observeRewards(projectId: String): kotlinx.coroutines.flow.Flow<List<Reward>>
+    @Query("SELECT * FROM rewards WHERE deletedAt IS NULL ORDER BY createdAt") fun observeAllRewards(): kotlinx.coroutines.flow.Flow<List<Reward>>
 
     // ---------- trash purge (30 days) ----------
     @Query("DELETE FROM notes WHERE deletedAt IS NOT NULL AND deletedAt < :before") suspend fun purgeNotes(before: Long)

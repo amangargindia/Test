@@ -138,3 +138,23 @@ data class DeckCount(val deckId: String, val total: Int, val due: Int)
 
 /** Number of notes in a task's notebook. */
 data class NoteCount(val taskId: String, val n: Int)
+
+object RewardTarget { const val TASK = "TASK"; const val HABIT = "HABIT"; const val PHASE = "PHASE"; const val PROJECT = "PROJECT" }
+
+/** A reward the user promised themselves for finishing a task, habit, phase or the project. */
+@Serializable
+@Entity(tableName = "rewards", indices = [Index("projectId"), Index(value = ["targetType", "targetId"])])
+data class Reward(
+    @PrimaryKey val id: String = newId(),
+    val projectId: String,
+    val targetType: String,
+    val targetId: String,
+    val text: String,
+    /** When the goal was reached and the reward announced. */
+    val earnedAt: Long? = null,
+    /** When the user marked the reward as taken. */
+    val claimedAt: Long? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null,
+)

@@ -66,6 +66,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val taskTimes: StateFlow<Map<String, TaskTime>> = StateFlowOf(dao.observeTaskTimes().map { l -> l.associateBy { it.taskId } }, emptyMap())
     val cardReviews: StateFlow<List<app.focusproject.data.CardReview>> = StateFlowOf(dao.observeCardReviews(), emptyList())
     val dependencies: StateFlow<List<TaskDependency>> = StateFlowOf(dao.observeDependencies(), emptyList())
+    val segments: StateFlow<List<app.focusproject.data.Segment>> = StateFlowOf(dao.observeAllSegments(), emptyList())
+    val rewards: StateFlow<List<app.focusproject.data.Reward>> = StateFlowOf(dao.observeAllRewards(), emptyList())
     val cardCounts: StateFlow<Map<String, Int>> = StateFlowOf(dao.observeCardCounts().map { l -> l.associate { it.taskId to it.n } }, emptyMap())
     val noteCounts: StateFlow<Map<String, Int>> = StateFlowOf(dao.observeNoteCounts().map { l -> l.associate { it.taskId to it.n } }, emptyMap())
 

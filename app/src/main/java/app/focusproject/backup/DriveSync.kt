@@ -12,6 +12,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import app.focusproject.study.AiSettings
 import app.focusproject.BuildConfig
 import app.focusproject.FocusApp
 import app.focusproject.data.Repository
@@ -156,7 +157,7 @@ class DriveSync(private val app: FocusApp) {
             fun add(name: String, bytes: ByteArray) { z.putNextEntry(ZipEntry(name)); z.write(bytes); z.closeEntry() }
             add("data.json", Repository.json.encodeToString(Snapshot.serializer(), snap).toByteArray())
             add("settings.json", prefs.exportAll().toString().toByteArray())
-            File(app.applicationInfo.dataDir, "shared_prefs").listFiles().orEmpty().filter { it.isFile }.forEach { add("shared_prefs/${it.name}", it.readBytes()) }
+            File(app.applicationInfo.dataDir, "shared_prefs").listFiles().orEmpty().filter { it.isFile && it.name != "${AiSettings.SECRETS_FILE}.xml" }.forEach { add("shared_prefs/${it.name}", it.readBytes()) }
             add("README.txt", ("Focus backup made ${Date()} by app version ${BuildConfig.VERSION_NAME}.\n" +
                 "data.json holds all study data; settings.json holds the settings.\n" +
                 "Restore it in Focus: Settings, Google Drive, Restore.\n").toByteArray())

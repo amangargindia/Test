@@ -16,6 +16,8 @@ import app.focusproject.data.Snapshot
 import app.focusproject.data.SyncState
 import app.focusproject.data.TaskStatus
 import kotlinx.coroutines.runBlocking
+import app.focusproject.data.RewardTarget
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -243,6 +245,66 @@ class RepositoryTest {
 
         repo.deleteCard(made[0].id)
         assertTrue(db.dao().card(made[1].id)!!.deletedAt != null)
+    }
+
+    @Test fun rewardsAreEarnedOnceWhenTasksHabitsAndPhasesFinish() = runBlocking {
+        val (projectId, habitId, taskId) = seed()
+        val second = repo.createTask(habitId, "Class 7", "", 30)
+        val phaseId = db.dao().task(taskId)!!.phaseId
+        repo.setReward(RewardTarget.TASK, taskId, "Ten minutes of music")
+        repo.setReward(RewardTarget.HABIT, habitId, "Ice cream")
+        repo.setReward(RewardTarget.PHASE, phaseId, "Film night")
+        repo.setReward(RewardTarget.PROJECT, projectId, "Trip")
+        val earned = mutableListOf<Repository.EarnedReward>()
+        val job = launch(kotlinx.coroutines.Dispatchers.Unconfined) { repo.earnedRewards.collect { earned += it } }
+
+        repo.setTaskStatus(taskId, TaskStatus.DONE)
+        assertEquals(listOf("Ten minutes of music"), earned.map { it.reward.text })
+        repo.setTaskStatus(taskId, TaskStatus.TODO)
+        repo.setTaskStatus(taskId, TaskStatus.DONE)
+        assertEquals("Earned only once", 1, earned.size)
+
+        repo.setTaskStatus(second.id, TaskStatus.DONE)
+        assertEquals(listOf("Ten minutes of music", "Ice cream", "Film night"), earned.map { it.reward.text })
+        repo.completeProject(projectId)
+        assertEquals("Trip", earned.last().reward.text)
+        job.cancel()
+
+        val music = db.dao().rewardFor(RewardTarget.TASK, taskId)!!
+        assertTrue(music.earnedAt != null && music.claimedAt == null)
+        repo.claimReward(music.id)
+        assertTrue(db.dao().rewardFor(RewardTarget.TASK, taskId)!!.claimedAt != null)
+        // A blank reward removes it, and rewards travel with backups.
+        repo.setReward(RewardTarget.HABIT, habitId, " ")
+        assertEquals(null, db.dao().rewardFor(RewardTarget.HABIT, habitId))
+        val snap = repo.snapshot("test")
+        assertEquals(4, snap.rewards.size)
+        repo.replaceAll(Repository.json.decodeFromString(Snapshot.serializer(), Repository.json.encodeToString(Snapshot.serializer(), snap)))
+        assertEquals(4, db.dao().allRewards().size)
+    }
+
+    @Test fun dueDatesAndRoadmapSteps() = runBlocking {
+        val (_, habitId, taskId) = seed()
+        val today = java.time.LocalDate.of(2026, 3, 10)
+        val zone = java.time.ZoneId.systemDefault()
+        fun day(d: java.time.LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
+        val b = repo.createTask(habitId, "B", "", null, listOf(Repository.DepSpec(taskId)))
+        val c = repo.createTask(habitId, "C", "", null, listOf(Repository.DepSpec(b.id)))
+        val d = repo.createTask(habitId, "D", "", null, listOf(Repository.DepSpec(taskId)))
+        repo.setTaskDue(taskId, day(today))
+        repo.setTaskDue(b.id, day(today.minusDays(2)))
+        repo.setTaskDue(c.id, day(today.plusDays(3)))
+        repo.setTaskDue(d.id, day(today.minusDays(1)))
+        repo.setTaskStatus(d.id, TaskStatus.DONE)
+        val tasks = db.dao().allTasks()
+        val (dueToday, overdue) = app.focusproject.reminders.DueReminders.dueTasks(tasks, today)
+        assertEquals(listOf("Class 6"), dueToday.map { it.title })
+        assertEquals(listOf("B"), overdue.map { it.title })
+        repo.setTaskDue(c.id, null)
+        assertEquals(null, db.dao().task(c.id)!!.dueDate)
+
+        val steps = app.focusproject.data.Unlocks.steps(tasks, db.dao().dependencies())
+        assertEquals(mapOf(taskId to 0, b.id to 1, c.id to 2, d.id to 1), steps)
     }
 }
 
