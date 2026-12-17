@@ -39,7 +39,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -173,8 +172,13 @@ fun AppRoot(activity: MainActivity) {
                         NavigationBarItem(
                             selected = route == t.route,
                             onClick = {
-                                nav.navigate(t.route) {
-                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                if (t.route == Routes.HOME) {
+                                    // Home is the bottom of the back stack: go back down to it. Navigating to it with
+                                    // restoreState would bring back the tab just left, since that tab's saved screens are
+                                    // filed under the start destination, and the tap would seem to do nothing.
+                                    if (!nav.popBackStack(Routes.HOME, inclusive = false)) nav.navigate(Routes.HOME) { popUpTo(nav.graph.id) { inclusive = true } }
+                                } else nav.navigate(t.route) {
+                                    popUpTo(Routes.HOME) { saveState = true }
                                     launchSingleTop = true
                                     restoreState = true
                                 }

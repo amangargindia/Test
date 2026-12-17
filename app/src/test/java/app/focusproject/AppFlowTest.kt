@@ -1,6 +1,7 @@
 package app.focusproject
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -96,7 +97,15 @@ class AppFlowTest {
         assertEquals(phaseId, task.phaseId)
 
         // ---------- start a session from the Focus tab ----------
+        // Regression: the Home tab must leave the Plan screen, also after a round trip through
+        // another tab (it used to restore the tab just left, so the tap seemed to do nothing).
         click("Focus")
+        rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Add habit").fetchSemanticsNodes().isEmpty() }
+        click("Plan"); waitText("Add task")
+        click("Stats"); waitText("Statistics")
+        // The Stats screen has its own "Focus" label, so press the tab itself.
+        rule.onAllNodes(hasText("Focus") and hasClickAction()).onFirst().performClick(); rule.waitForIdle()
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Statistics").fetchSemanticsNodes().isEmpty() && rule.onAllNodesWithContentDescription("Add habit").fetchSemanticsNodes().isEmpty() }
         click("Class 6")
         waitText("New session")
         click("Stopwatch")
