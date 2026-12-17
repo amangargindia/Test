@@ -33,6 +33,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
     val models by lazy { app.focusproject.voice.ModelStore(this, appScope) }
     val voices by lazy { app.focusproject.tts.VoiceStore(this) }
     val whisper by lazy { app.focusproject.voice.WhisperEngine(models) }
+    val cloud by lazy { app.focusproject.cloud.CloudSync(this) }
     val drive by lazy { app.focusproject.backup.DriveSync(this) }
     /** Last problem starting AI access, shown in Settings. */
     @Volatile var apiError: String? = null
@@ -61,6 +62,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         createChannels()
         backup.schedulePeriodic()
         drive.schedule()
+        cloud.schedule()
         app.focusproject.reminders.DueReminders.schedule(this)
 
         appScope.launch {

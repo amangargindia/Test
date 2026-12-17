@@ -149,6 +149,8 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                     }
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     DriveSection(vm)
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    CloudSection(vm)
                     TextButton(onClick = { exportCopy.launch(app.backup.suggestedName()) }) { Text("Save a single copy to a file") }
                 }
             }

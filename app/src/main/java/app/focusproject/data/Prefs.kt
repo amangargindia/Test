@@ -17,6 +17,23 @@ class Prefs(context: Context) {
         get() = sp.getString("backupFolderUri", null)
         set(v) { sp.edit { putString("backupFolderUri", v) }; bump() }
 
+    // ----- Kindle sync through Supabase (the sync key itself is in the secrets file) -----
+    var cloudEnabled: Boolean
+        get() = sp.getBoolean("cloudEnabled", false)
+        set(v) { sp.edit { putBoolean("cloudEnabled", v) }; bump() }
+    var cloudLastOk: Long
+        get() = sp.getLong("cloudLastOk", 0)
+        set(v) { sp.edit { putLong("cloudLastOk", v) }; bump() }
+    var cloudLastError: String?
+        get() = sp.getString("cloudLastError", null)
+        set(v) { sp.edit { putString("cloudLastError", v) }; bump() }
+    var cloudEveryHours: Int
+        get() = sp.getInt("cloudEveryHours", 1)
+        set(v) { sp.edit { putInt("cloudEveryHours", v) }; bump() }
+    var cloudWifiOnly: Boolean
+        get() = sp.getBoolean("cloudWifiOnly", false)
+        set(v) { sp.edit { putBoolean("cloudWifiOnly", v) }; bump() }
+
     // ----- Google Drive backup -----
     var driveEnabled: Boolean
         get() = sp.getBoolean("driveEnabled", false)
@@ -82,7 +99,7 @@ class Prefs(context: Context) {
         bump()
     }
 
-    private val deviceOnly = setOf("backupFolderUri", "calendarId", "lastVersionCode", "deviceId", "driveFolderId", "driveLastOk", "driveLastError", "driveApkName", "lastBackupAt", "lastBackupError")
+    private val deviceOnly = setOf("backupFolderUri", "calendarId", "lastVersionCode", "deviceId", "driveFolderId", "driveLastOk", "driveLastError", "driveApkName", "lastBackupAt", "lastBackupError", "cloudLastOk", "cloudLastError")
 
     var lastBackupAt: Long
         get() = sp.getLong("lastBackupAt", 0)

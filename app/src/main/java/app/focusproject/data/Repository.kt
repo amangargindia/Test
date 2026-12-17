@@ -699,6 +699,16 @@ class Repository(private val db: AppDatabase) {
         SyncResult(accepted = accepted, cursor = seq.get().coerceAtLeast(0), rescheduled = touched.size)
     }
 
+    /** What the Kindle cloud sync compares against: every deck, card and note, deleted ones included. */
+    suspend fun cloudLocal(): app.focusproject.cloud.StackDoc.Local = db.withTransaction {
+        app.focusproject.cloud.StackDoc.Local(dao.allDecks(), dao.allCards(), dao.allNotes(), dao.activeProject()?.id)
+    }
+
+    /** Stores changes that came from the Kindle through the cloud, keeping the times they carry (so they are not sent back). */
+    suspend fun cloudApply(decks: List<Deck>, cards: List<Card>, notes: List<Note>) = command("cloudApply", SRC_SYNC, mapOf("items" to (decks.size + cards.size + notes.size))) {
+        decks.forEach { put(it) }; notes.forEach { put(it) }; cards.forEach { put(it) }
+    }
+
     suspend fun purgeTrash() {
         val before = now() - 30L * 24 * 3600 * 1000
         dao.purgeNotes(before)
