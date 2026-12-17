@@ -59,3 +59,13 @@
 - Candidates to compare when building it: Kokoro (82M), Piper and other voices that run through
   sherpa-onnx on Android. Check how natural each sounds, its size, speed on a phone, languages and licence.
 - Not started.
+
+## Better widgets
+- The current widgets look bare and do little. Redesign them to look polished (Material You colours,
+  the project colour, rounded cards, icons) and do much more from the home screen.
+- Ideas for what they could do: start, pause, take a break and stop the timer with a live count;
+  pick the task to focus on; today's focus time and goal progress; next tasks and due or overdue
+  tasks, ticked off in place; flashcards due, and quick review on the widget; streak and weekly chart;
+  quick note or voice note; reward progress.
+- Several sizes, each with a layout that makes use of the space.
+- Not started.
