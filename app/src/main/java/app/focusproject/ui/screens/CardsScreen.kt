@@ -1,0 +1,570 @@
+package app.focusproject.ui.screens
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavHostController
+import app.focusproject.data.Deck
+import app.focusproject.data.Habit
+import app.focusproject.data.TaskItem
+import app.focusproject.notes.DictationState
+import app.focusproject.notes.Markdown
+import app.focusproject.notes.MicButton
+import app.focusproject.notes.insertPhrase
+import app.focusproject.study.Fsrs
+import app.focusproject.study.StudyQueue
+import app.focusproject.ui.AppViewModel
+import app.focusproject.ui.EmptyState
+import app.focusproject.ui.Gap
+import app.focusproject.ui.HGap
+import app.focusproject.ui.MarkdownView
+import app.focusproject.ui.Routes
+import app.focusproject.ui.asColor
+import app.focusproject.ui.backOrHome
+import app.focusproject.ui.rememberNow
+import kotlinx.coroutines.flow.emptyFlow
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.math.roundToInt
+import app.focusproject.data.Card as FlashCard
+
+private fun startOfToday() = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+/** Status of a card in a few words. */
+fun cardStatus(c: FlashCard, now: Long): String = when {
+    c.suspended -> "Suspended"
+    c.state == Fsrs.NEW -> "New"
+    c.due <= now -> if (c.state == Fsrs.REVIEW) "Due now" else "Learning, due now"
+    c.state != Fsrs.REVIEW -> "Learning, next in " + Fsrs.describe(c.due - now)
+    else -> "Next in " + Fsrs.describe(c.due - now) + "  ·  remembered for ${c.stability.roundToInt().coerceAtLeast(1)} d"
+}
+
+/** Every flashcard of the project, grouped by habit and task. Cards live with the task they are about. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CardsScreen(vm: AppViewModel, nav: NavHostController) {
+    val project by vm.activeProject.collectAsStateWithLifecycle()
+    val habitById by vm.habitById.collectAsStateWithLifecycle()
+    val taskById by vm.taskById.collectAsStateWithLifecycle()
+    val now = rememberNow(60_000)
+    val cards by remember(project?.id) { project?.let { vm.repo.dao.observeCardsOfProject(it.id) } ?: emptyFlow() }.collectAsState(emptyList())
+    val decks by remember(project?.id) { project?.let { vm.repo.dao.observeDecks(it.id) } ?: emptyFlow() }.collectAsState(emptyList())
+    var settings by remember { mutableStateOf(false) }
+    var pickTask by remember { mutableStateOf<String?>(null) } // "card" or "voice"
+    var newToday by remember { mutableIntStateOf(0) }
+    LaunchedEffect(cards.size, now / 600_000) { newToday = vm.repo.dao.newCardsStudiedSince(startOfToday()) }
+    val newLeft = (vm.app.prefs.newCardsPerDay - newToday).coerceAtLeast(0)
+    val live = cards.filter { !it.suspended }
+    val due = live.count { it.state != Fsrs.NEW && it.due <= now }
+    val newAvail = minOf(newLeft, live.count { it.state == Fsrs.NEW })
+    val byTask = cards.filter { it.taskId != null }.groupBy { it.taskId!! }
+    val loose = decks.filter { it.taskId == null }
+    val looseCounts = cards.filter { it.taskId == null }.groupBy { it.deckId }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(title = { Text("Flashcards") }, actions = {
+                IconButton(onClick = { settings = true }) { Icon(Icons.Outlined.Settings, "Study settings") }
+            })
+        },
+        floatingActionButton = {
+            if (project != null) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ExtendedFloatingActionButton(onClick = { pickTask = "voice" }, icon = { Icon(Icons.Outlined.RecordVoiceOver, "Voice card assistant") }, text = { Text("Speak") })
+                ExtendedFloatingActionButton(onClick = { pickTask = "card" }, icon = { Icon(Icons.Outlined.Add, "New card") }, text = { Text("Card") })
+            }
+        },
+    ) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp)) {
+            item {
+                ElevatedCard(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(if (due + newAvail == 0) "All caught up" else "$due due, $newAvail new", style = MaterialTheme.typography.titleLarge)
+                            Text("${cards.size} cards in ${byTask.size} tasks  ·  ${live.count { it.state == Fsrs.REVIEW && it.stability >= 21 }} well learned",
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (due + newAvail > 0) Button(onClick = { nav.navigate(Routes.study("all")) }) { Text("Study") }
+                    }
+                }
+            }
+            if (cards.isEmpty()) item {
+                EmptyState(Icons.Outlined.Layers, "No flashcards yet",
+                    "Open a task in Plan and tap its card icon, or tap Card or Speak here. Cards come back just before you would forget them.")
+            }
+            val groups = byTask.entries.groupBy { taskById[it.key]?.habitId }
+            groups.entries.sortedBy { habitById[it.key ?: ""]?.name ?: "~" }.forEach { (habitId, entries) ->
+                val habit = habitId?.let { habitById[it] }
+                item(key = "h-$habitId") {
+                    Row(Modifier.padding(top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Layers, null, tint = habit?.color?.asColor() ?: MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        HGap(8)
+                        Text(habit?.name ?: "Other tasks", style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+                items(entries.sortedBy { taskById[it.key]?.title }, key = { "t-" + it.key }) { (taskId, list) ->
+                    val task = taskById[taskId]
+                    val d = list.count { !it.suspended && it.state != Fsrs.NEW && it.due <= now }
+                    val n = list.count { !it.suspended && it.state == Fsrs.NEW }
+                    Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { nav.navigate(Routes.task(taskId, "cards")) }) {
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(task?.title ?: "Deleted task", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${list.size} cards" + (if (n > 0) "  ·  $n new" else ""), style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (d + n > 0) FilledTonalButton(onClick = { nav.navigate(Routes.study("task:$taskId")) }) { Text(if (d > 0) "$d due" else "Learn") }
+                        }
+                    }
+                }
+            }
+            if (loose.isNotEmpty()) {
+                item { Text("Decks not tied to a task", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp)) }
+                items(loose, key = { it.id }) { d ->
+                    Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { nav.navigate(Routes.deck(d.id)) }) {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(d.name, style = MaterialTheme.typography.titleMedium)
+                                Text("${looseCounts[d.id]?.size ?: 0} cards", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (settings) StudySettingsDialog(vm) { settings = false }
+    pickTask?.let { what ->
+        TaskPickerDialog(vm, title = if (what == "voice") "Which task are the cards about?" else "Card for which task?", onDismiss = { pickTask = null }) { t ->
+            pickTask = null
+            nav.navigate(if (what == "voice") Routes.cardAssistant(t.id) else Routes.card(null, "new", t.id))
+        }
+    }
+}
+
+/** Picks a task of the active project, grouped by habit, with search. */
+@Composable
+fun TaskPickerDialog(vm: AppViewModel, title: String, onDismiss: () -> Unit, onPick: (TaskItem) -> Unit) {
+    val project by vm.activeProject.collectAsStateWithLifecycle()
+    val habitById by vm.habitById.collectAsStateWithLifecycle()
+    val taskById by vm.taskById.collectAsStateWithLifecycle()
+    var q by remember { mutableStateOf("") }
+    val tasks = taskById.values.filter { it.projectId == project?.id && it.deletedAt == null && (q.isBlank() || it.title.contains(q, true)) }
+        .sortedWith(compareBy({ habitById[it.habitId]?.sortOrder ?: 0 }, { it.status == "DONE" }, { it.sortOrder }))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                OutlinedTextField(q, { q = it }, label = { Text("Search tasks") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Gap()
+                LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                    var last: String? = null
+                    tasks.forEach { t ->
+                        if (t.habitId != last) {
+                            last = t.habitId
+                            val h: Habit? = habitById[t.habitId]
+                            item(key = "h" + t.habitId) { Text(h?.name ?: "", style = MaterialTheme.typography.labelLarge, color = h?.color?.asColor() ?: MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)) }
+                        }
+                        item(key = t.id) {
+                            Text(t.title, Modifier.fillMaxWidth().clickable { onPick(t) }.padding(vertical = 10.dp, horizontal = 4.dp),
+                                color = if (t.status == "DONE") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                    if (tasks.isEmpty()) item { Text("No tasks. Add tasks in Plan first.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Spaced repetition settings. */
+@Composable
+fun StudySettingsDialog(vm: AppViewModel, onDismiss: () -> Unit) {
+    val prefs = vm.app.prefs
+    @Suppress("UNUSED_VARIABLE") val tick by prefs.changes.collectAsState()
+    var steps by remember { mutableStateOf(prefs.learningSteps) }
+    var relearn by remember { mutableStateOf(prefs.relearningSteps) }
+    AlertDialog(
+        onDismissRequest = { prefs.learningSteps = steps; prefs.relearningSteps = relearn; onDismiss() },
+        title = { Text("Study settings") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Cards are scheduled with FSRS, the algorithm Anki uses. It learns how fast you forget each card.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Gap()
+                Text("Target recall: ${(prefs.fsrsRetention * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge)
+                Slider(prefs.fsrsRetention, { prefs.fsrsRetention = (it * 100).roundToInt() / 100f }, valueRange = 0.75f..0.97f)
+                Text("Higher means you remember more and review more often. 90% suits most study.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Gap()
+                Text("New cards per day: ${prefs.newCardsPerDay}", style = MaterialTheme.typography.labelLarge)
+                Slider(prefs.newCardsPerDay.toFloat(), { prefs.newCardsPerDay = it.roundToInt() }, valueRange = 0f..200f)
+                Gap()
+                OutlinedTextField(steps, { steps = it }, label = { Text("Learning steps (minutes)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(relearn, { relearn = it }, label = { Text("Relearning steps (minutes)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Gap()
+                Text("Longest interval: ${prefs.maxIntervalDays / 365} years", style = MaterialTheme.typography.labelLarge)
+                Slider(prefs.maxIntervalDays.toFloat(), { prefs.maxIntervalDays = (it / 365).roundToInt().coerceAtLeast(1) * 365 }, valueRange = 365f..36500f)
+            }
+        },
+        confirmButton = { TextButton(onClick = { prefs.learningSteps = steps; prefs.relearningSteps = relearn; onDismiss() }) { Text("Done") } },
+    )
+}
+
+/** The cards of one task: due summary, study, add, speak, and the list. */
+@Composable
+fun TaskCardsPane(vm: AppViewModel, nav: NavHostController, taskId: String, modifier: Modifier = Modifier) {
+    val cards by remember(taskId) { vm.repo.dao.observeCardsOfTask(taskId) }.collectAsState(emptyList())
+    val now = rememberNow(60_000)
+    val due = cards.count { !it.suspended && it.state != Fsrs.NEW && it.due <= now }
+    val new = cards.count { !it.suspended && it.state == Fsrs.NEW }
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("$due due  ·  $new new", style = MaterialTheme.typography.titleMedium)
+                    Text("${cards.size} cards", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedButton(onClick = { nav.navigate(Routes.cardAssistant(taskId)) }) { Icon(Icons.Outlined.RecordVoiceOver, null); HGap(6); Text("Speak") }
+                HGap(8)
+                Button(onClick = { nav.navigate(Routes.study("task:$taskId")) }, enabled = due + new > 0) { Icon(Icons.Outlined.School, null); HGap(6); Text("Study") }
+            }
+        }
+        if (cards.isEmpty()) item {
+            EmptyState(Icons.Outlined.Layers, "No cards for this task", "Tap Card to write one, or Speak to make cards by voice: say \"question\", then \"answer\".")
+        }
+        items(cards, key = { it.id }) { c -> CardRow(c, now) { nav.navigate(Routes.card(c.deckId, c.id)) } }
+    }
+}
+
+@Composable
+fun CardRow(c: FlashCard, now: Long, taskTitle: String? = null, onClick: () -> Unit) {
+    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable(onClick = onClick)) {
+        Row(Modifier.padding(16.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(Markdown.plainText(c.front), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(Markdown.plainText(c.back), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(listOfNotNull(taskTitle, cardStatus(c, now)).joinToString("  ·  "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+            }
+            if (c.reverseOf != null) Icon(Icons.Outlined.SwapHoriz, "Reverse card", tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+/** A deck that is not tied to a task (from before cards belonged to tasks). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DeckScreen(vm: AppViewModel, nav: NavHostController, deckId: String) {
+    val deck by remember(deckId) { vm.repo.dao.observeDeck(deckId) }.collectAsState(null)
+    val cards by remember(deckId) { vm.repo.dao.observeCards(deckId) }.collectAsState(emptyList())
+    val taskById by vm.taskById.collectAsStateWithLifecycle()
+    val now = rememberNow(60_000)
+    var menu by remember { mutableStateOf(false) }
+    var rename by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val due = cards.count { !it.suspended && (it.state == Fsrs.NEW || it.due <= now) }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(deck?.name ?: "Deck", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { IconButton(onClick = { nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
+                actions = {
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Deck options") }
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem(text = { Text("Rename deck") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { menu = false; rename = true })
+                            DropdownMenuItem(text = { Text("Delete deck") }, leadingIcon = { Icon(Icons.Outlined.Delete, null) }, onClick = { menu = false; confirmDelete = true })
+                        }
+                    }
+                },
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(onClick = { nav.navigate(Routes.card(deckId, "new")) }, icon = { Icon(Icons.Outlined.Add, "New card") }, text = { Text("Card") })
+        },
+    ) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp)) {
+            item {
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("$due to study  ·  ${cards.size} cards", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Button(onClick = { nav.navigate(Routes.study(deckId)) }, enabled = due > 0) { Icon(Icons.Outlined.School, null); HGap(6); Text("Study") }
+                }
+                Text("Tip: open a card and choose a task to file it there.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(cards, key = { it.id }) { c -> CardRow(c, now, c.taskId?.let { taskById[it]?.title }) { nav.navigate(Routes.card(deckId, c.id)) } }
+        }
+    }
+    if (rename && deck != null) {
+        var name by remember { mutableStateOf(deck!!.name) }
+        AlertDialog(onDismissRequest = { rename = false }, title = { Text("Rename deck") },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
+            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { vm.run { vm.repo.updateDeck(deckId, name, deck!!.description) }; rename = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { rename = false }) { Text("Cancel") } })
+    }
+    if (confirmDelete) AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text("Delete deck") },
+        text = { Text("Delete ${deck?.name} and its ${cards.size} cards? They stay in the trash for 30 days.") },
+        confirmButton = { TextButton(onClick = { vm.run { vm.repo.deleteDeck(deckId); nav.backOrHome() }; confirmDelete = false }) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+    )
+}
+
+/**
+ * Writes or edits a card. A new card belongs to [taskId] (or [deckId] for an old deck).
+ * "Also add reverse card" makes the back-to-front card too. "Save and add another" keeps the screen open.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, cardId: String, taskId: String? = null, noteId: String? = null, front0: String? = null) {
+    val taskById by vm.taskById.collectAsStateWithLifecycle()
+    var front by remember { mutableStateOf(TextFieldValue(front0 ?: "")) }
+    var back by remember { mutableStateOf(TextFieldValue("")) }
+    var existing by remember { mutableStateOf<FlashCard?>(null) }
+    var hasReverse by remember { mutableStateOf(false) }
+    var task by remember { mutableStateOf(taskId) }
+    var reverse by remember { mutableStateOf(false) }
+    var added by remember { mutableIntStateOf(0) }
+    var pickTask by remember { mutableStateOf(false) }
+    val frontMic = remember { DictationState() }
+    val backMic = remember { DictationState() }
+    LaunchedEffect(cardId) {
+        if (cardId != "new") vm.repo.dao.card(cardId)?.let {
+            existing = it; task = it.taskId
+            front = TextFieldValue(it.front); back = TextFieldValue(it.back)
+            hasReverse = it.reverseOf != null || vm.repo.dao.reverseCard(it.id) != null
+        }
+    }
+    fun save(again: Boolean) = vm.run {
+        val e = existing
+        if (e == null) {
+            vm.repo.createCard(deckId, front.text, back.text, taskId = task, noteId = noteId, reverse = reverse)
+        } else {
+            vm.repo.updateCard(e.id, front.text, back.text)
+            if (task != null && task != e.taskId) vm.repo.moveCard(e.id, task!!)
+        }
+        if (again) { front = TextFieldValue(""); back = TextFieldValue(""); added += if (reverse) 2 else 1 } else nav.backOrHome()
+    }
+    Scaffold(topBar = {
+        TopAppBar(
+            title = { Text(if (existing == null) "New card" else "Edit card") },
+            navigationIcon = { IconButton(onClick = { nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
+            actions = {
+                existing?.let { c -> IconButton(onClick = { vm.run { vm.repo.deleteCard(c.id); nav.backOrHome() } }) { Icon(Icons.Outlined.Delete, "Delete card") } }
+            },
+        )
+    }) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AssistChip(onClick = { pickTask = true }, label = { Text(task?.let { taskById[it]?.title } ?: "Choose a task", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = { Icon(Icons.Outlined.TaskAlt, null, Modifier.size(18.dp)) })
+                HGap(8)
+                if (task != null) TextButton(onClick = { nav.navigate(Routes.task(task!!, "cards")) }) { Text("Open task") }
+            }
+            if (added > 0) Text("$added added", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Front", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                MicButton(frontMic, { vm.toast(it) }) { p -> val (t, c) = insertPhrase(front.text, front.selection.end, p); front = TextFieldValue(t, TextRange(c)) }
+            }
+            OutlinedTextField(front, { front = it }, placeholder = { Text(frontMic.partial.ifBlank { "Question" }) }, minLines = 3, modifier = Modifier.fillMaxWidth())
+            Gap(16)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Back", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                MicButton(backMic, { vm.toast(it) }) { p -> val (t, c) = insertPhrase(back.text, back.selection.end, p); back = TextFieldValue(t, TextRange(c)) }
+            }
+            OutlinedTextField(back, { back = it }, placeholder = { Text(backMic.partial.ifBlank { "Answer" }) }, minLines = 4, modifier = Modifier.fillMaxWidth())
+            Gap(8)
+            val e = existing
+            when {
+                e == null -> Row(Modifier.fillMaxWidth().clickable { reverse = !reverse }, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Also add reverse card (asks the answer, expects the question)", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Switch(reverse, { reverse = it })
+                }
+                e.reverseOf != null -> Text("This is a reverse card. Editing it also edits the card it mirrors.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                !hasReverse -> TextButton(onClick = { vm.run { vm.repo.addReverse(e.id); hasReverse = true; vm.toast("Reverse card added") } }) {
+                    Icon(Icons.Outlined.SwapHoriz, null); HGap(6); Text("Add reverse card")
+                }
+                else -> Text("Has a reverse card; edits apply to both.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (e != null && e.state != Fsrs.NEW) Text("${cardStatus(e, System.currentTimeMillis())}  ·  difficulty ${"%.1f".format(e.difficulty)} of 10  ·  ${e.reps} answers, ${e.lapses} forgotten",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(vertical = 8.dp))
+            Gap(16)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { save(false) }, enabled = front.text.isNotBlank() && (task != null || deckId != null)) { Text("Save") }
+                if (existing == null) OutlinedButton(onClick = { save(true) }, enabled = front.text.isNotBlank() && (task != null || deckId != null)) { Text("Save and add another") }
+            }
+        }
+    }
+    if (pickTask) TaskPickerDialog(vm, "File under which task?", onDismiss = { pickTask = false }) { task = it.id; pickTask = false }
+}
+
+/** A study session over "all" due cards of the project, one task ("task:<id>") or a deck. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StudyScreen(vm: AppViewModel, nav: NavHostController, scope: String) {
+    val project by vm.activeProject.collectAsStateWithLifecycle()
+    val taskById by vm.taskById.collectAsStateWithLifecycle()
+    var queue by remember { mutableStateOf<StudyQueue?>(null) }
+    var card by remember { mutableStateOf<FlashCard?>(null) }
+    var revealed by remember { mutableStateOf(false) }
+    var shownAt by remember { mutableLongStateOf(0L) }
+    var again by remember { mutableIntStateOf(0) }
+    var total by remember { mutableIntStateOf(0) }
+    LaunchedEffect(scope, project?.id) {
+        val now = System.currentTimeMillis()
+        val pool = when {
+            scope == "all" -> project?.let { vm.repo.dao.cardsOfProject(it.id) }.orEmpty()
+            scope.startsWith("task:") -> vm.repo.dao.cardsOfTask(scope.removePrefix("task:"))
+            else -> vm.repo.dao.cards(scope)
+        }
+        val newLeft = vm.app.prefs.newCardsPerDay - vm.repo.dao.newCardsStudiedSince(startOfToday())
+        val q = StudyQueue(pool, now, newLeft)
+        queue = q; total = q.remaining
+        card = q.next(now); shownAt = System.currentTimeMillis()
+    }
+    val q = queue
+    val title = if (scope.startsWith("task:")) taskById[scope.removePrefix("task:")]?.title ?: "Study" else "Study"
+    Scaffold(topBar = {
+        TopAppBar(
+            title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            navigationIcon = { IconButton(onClick = { nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
+            actions = { card?.let { c -> IconButton(onClick = { nav.navigate(Routes.card(c.deckId, c.id)) }) { Icon(Icons.Outlined.Edit, "Edit card") } } },
+        )
+    }) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().padding(16.dp)) {
+            if (q == null) return@Column
+            val c = card
+            if (c == null) {
+                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Icon(Icons.Outlined.TaskAlt, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
+                    Gap(16)
+                    Text(if (q.answered == 0) "Nothing to study now" else "Session done", style = MaterialTheme.typography.headlineSmall)
+                    if (q.answered > 0) Text("${q.answered} answers, ${q.answered - again} remembered", style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Gap(24)
+                    Button(onClick = { nav.backOrHome() }) { Text("Done") }
+                }
+                return@Column
+            }
+            LinearProgressIndicator(progress = { (q.answered.toFloat() / (q.answered + q.remaining).coerceAtLeast(1)) }, modifier = Modifier.fillMaxWidth())
+            Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${q.remaining} left", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                c.taskId?.let { taskById[it] }?.let { t ->
+                    AssistChip(onClick = { nav.navigate(Routes.task(t.id, "cards")) }, label = { Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Outlined.TaskAlt, null, Modifier.size(16.dp)) })
+                }
+            }
+            ElevatedCard(Modifier.fillMaxWidth().weight(1f).clickable(enabled = !revealed) { revealed = true },
+                colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
+                    if (c.state == Fsrs.NEW) Text("New card", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    MarkdownView(c.front, textStyle = MaterialTheme.typography.titleLarge)
+                    AnimatedContent(revealed, label = "answer") { shown ->
+                        if (shown) Column {
+                            HorizontalDivider(Modifier.padding(vertical = 16.dp))
+                            MarkdownView(c.back)
+                        } else Text("Tap to show the answer", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.outline,
+                            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 32.dp))
+                    }
+                }
+            }
+            Gap(16)
+            if (!revealed) Button(onClick = { revealed = true }, modifier = Modifier.fillMaxWidth()) { Text("Show answer") }
+            else {
+                val preview = remember(c.id, c.reps) { vm.repo.preview(c) }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(Fsrs.AGAIN to "Again", Fsrs.HARD to "Hard", Fsrs.GOOD to "Good", Fsrs.EASY to "Easy").forEach { (g, label) ->
+                        val content: @Composable () -> Unit = {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(label); Text(Fsrs.describe(preview[g] ?: 0), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        val click = {
+                            vm.run {
+                                val took = System.currentTimeMillis() - shownAt
+                                val next = vm.repo.reviewCard(c.id, g, durationMs = took)
+                                if (g == Fsrs.AGAIN) again++
+                                val now = System.currentTimeMillis()
+                                q.answer(c, next, now)
+                                card = q.next(now); revealed = false; shownAt = System.currentTimeMillis()
+                            }
+                        }
+                        if (g == Fsrs.GOOD) Button(onClick = click, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { content() }
+                        else OutlinedButton(onClick = click, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { content() }
+                    }
+                }
+            }
+        }
+    }
+}

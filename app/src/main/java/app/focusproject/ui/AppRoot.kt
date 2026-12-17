@@ -1,0 +1,252 @@
+package app.focusproject.ui
+
+import app.focusproject.data.Repository.EarnedReward
+import app.focusproject.ui.screens.RewardEarnedDialog
+import app.focusproject.ui.screens.RoadmapScreen
+import app.focusproject.ui.screens.AiCardsScreen
+import app.focusproject.ui.screens.TimelineScreen
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Coffee
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.StickyNote2
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import app.focusproject.MainActivity
+import app.focusproject.data.SessionState
+import app.focusproject.ui.screens.CinematicScreen
+import app.focusproject.ui.screens.HomeScreen
+import app.focusproject.ui.screens.TaskScreen
+import app.focusproject.ui.screens.CardAssistantScreen
+import app.focusproject.ui.screens.VoiceSettingsScreen
+import app.focusproject.ui.screens.LogDetailScreen
+import app.focusproject.ui.screens.LogsScreen
+import app.focusproject.ui.screens.NoteEditorScreen
+import app.focusproject.ui.screens.CardsScreen
+import app.focusproject.ui.screens.DeckScreen
+import app.focusproject.ui.screens.CardEditorScreen
+import app.focusproject.ui.screens.StudyScreen
+import androidx.navigation.navArgument
+import app.focusproject.ui.screens.NotesScreen
+import app.focusproject.ui.screens.OnboardingScreen
+import app.focusproject.ui.screens.PlanScreen
+import app.focusproject.ui.screens.ProjectsScreen
+import app.focusproject.ui.screens.RecoveryScreen
+import app.focusproject.ui.screens.ReviewScreen
+import app.focusproject.ui.screens.SettingsScreen
+import app.focusproject.ui.screens.StartSessionScreen
+import app.focusproject.ui.screens.StatsScreen
+import app.focusproject.ui.screens.TimerScreen
+import kotlinx.coroutines.delay
+
+object Routes {
+    const val HOME = "home"; const val PLAN = "plan"; const val STATS = "stats"; const val LOGS = "logs"; const val NOTES = "notes"
+    const val TIMER = "timer"; const val PROJECTS = "projects"; const val SETTINGS = "settings"; const val ONBOARDING = "onboarding"
+    fun start(taskId: String) = "start/$taskId"
+    fun review(sessionId: String) = "review/$sessionId"
+    fun note(noteId: String, taskId: String? = null, title: String? = null, voice: Boolean = false, ai: Boolean = false) =
+        "note/$noteId?taskId=${taskId ?: ""}&title=${android.net.Uri.encode(title ?: "")}&voice=${if (voice) "1" else ""}&ai=${if (ai) "1" else ""}"
+    fun notebook(taskId: String) = "notebook/$taskId"
+    const val CARDS = "cards"
+    const val VOICE = "voice"
+    const val ROADMAP = "roadmap"
+    const val TIMELINE = "timeline"
+    const val AI_CARDS = "ai_cards"
+    fun deck(deckId: String) = "deck/$deckId"
+    fun card(deckId: String?, cardId: String, taskId: String? = null, noteId: String? = null, front: String? = null) =
+        "card/${deckId ?: "-"}/$cardId?taskId=${taskId.orEmpty()}&noteId=${noteId.orEmpty()}&front=${android.net.Uri.encode(front.orEmpty())}"
+    fun task(taskId: String, tab: String = "notes") = "task/$taskId?tab=$tab"
+    fun cardAssistant(taskId: String) = "assistant/$taskId"
+    fun study(deckId: String) = "study/$deckId"
+    fun log(sessionId: String) = "log/$sessionId"
+    fun cinematic(projectId: String) = "cinematic/$projectId"
+}
+
+private data class Tab(val route: String, val label: String, val icon: ImageVector)
+
+private val tabs = listOf(
+    Tab(Routes.HOME, "Focus", Icons.Outlined.Home),
+    Tab(Routes.PLAN, "Plan", Icons.Outlined.Checklist),
+    Tab(Routes.STATS, "Stats", Icons.Outlined.BarChart),
+    Tab(Routes.NOTES, "Notes", Icons.Outlined.StickyNote2),
+    Tab(Routes.CARDS, "Cards", Icons.Outlined.Layers),
+)
+
+/** Current time, ticking once a second while on screen. */
+@Composable
+fun rememberNow(periodMs: Long = 1000): Long {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(periodMs) { while (true) { now = System.currentTimeMillis(); delay(periodMs) } }
+    return now
+}
+
+@Composable
+fun AppRoot(activity: MainActivity) {
+    val vm: AppViewModel = viewModel()
+    val app = vm.app
+
+    app.startupProblem?.let { problem ->
+        RecoveryScreen(vm, problem)
+        return
+    }
+
+    val nav = rememberNavController()
+    val snackbar = remember { SnackbarHostState() }
+    val backStack by nav.currentBackStackEntryAsState()
+    val route = backStack?.destination?.route
+    val running by vm.running.collectAsStateWithLifecycle()
+    val unreviewed by vm.unreviewed.collectAsStateWithLifecycle()
+    val request = activity.timerRequest.value
+
+    LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    var earned by remember { mutableStateOf<List<EarnedReward>>(emptyList()) }
+    LaunchedEffect(Unit) { vm.repo.earnedRewards.collect { earned = earned + it } }
+    earned.firstOrNull()?.let { e -> RewardEarnedDialog(vm, e) { earned = earned.drop(1) } }
+
+    // Notification taps open the timer.
+    LaunchedEffect(request) {
+        if (request != null && vm.repo.dao.runningSession() != null && route != Routes.TIMER) nav.navigate(Routes.TIMER)
+    }
+    // Widget taps open a screen.
+    val routeRequest = activity.routeRequest.value
+    LaunchedEffect(routeRequest) {
+        val r = routeRequest ?: return@LaunchedEffect
+        if (!app.prefs.onboardingDone) return@LaunchedEffect
+        if (r.route.startsWith("start/") && vm.repo.dao.runningSession() != null) nav.navigate(Routes.TIMER)
+        else nav.navigate(r.route) { launchSingleTop = true }
+    }
+    // A finished session always gets its review screen, opened automatically once per session
+    // (the database flow can briefly lag behind a just-saved review).
+    LaunchedEffect(unreviewed?.id, route) {
+        val s = unreviewed ?: return@LaunchedEffect
+        // The timer screen opens the review itself when its session ends.
+        if (route != null && !route.startsWith("review") && route != Routes.ONBOARDING && route != Routes.TIMER &&
+            vm.autoOpenedReviews.add(s.id)
+        ) {
+            nav.navigate(Routes.review(s.id)) { popUpTo(Routes.HOME) }
+        }
+    }
+
+    val startDestination = if (app.prefs.onboardingDone) Routes.HOME else Routes.ONBOARDING
+    val showBar = route in tabs.map { it.route }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            if (showBar) Column {
+                running?.let { s -> RunningBar(s.state == SessionState.BREAK, vm) { nav.navigate(Routes.TIMER) } }
+                NavigationBar {
+                    tabs.forEach { t ->
+                        NavigationBarItem(
+                            selected = route == t.route,
+                            onClick = {
+                                if (t.route == Routes.HOME) {
+                                    // Home is the bottom of the back stack: go back down to it. Navigating to it with
+                                    // restoreState would bring back the tab just left, since that tab's saved screens are
+                                    // filed under the start destination, and the tap would seem to do nothing.
+                                    if (!nav.popBackStack(Routes.HOME, inclusive = false)) nav.navigate(Routes.HOME) { popUpTo(nav.graph.id) { inclusive = true } }
+                                } else nav.navigate(t.route) {
+                                    popUpTo(Routes.HOME) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { Icon(t.icon, t.label) },
+                            label = { Text(t.label) },
+                        )
+                    }
+                }
+            }
+        },
+    ) { pad ->
+        NavHost(nav, startDestination = startDestination, modifier = Modifier.padding(bottom = if (showBar) pad.calculateBottomPadding() else 0.dp)) {
+            composable(Routes.ONBOARDING) { OnboardingScreen(vm) { nav.navigate(Routes.HOME) { popUpTo(0) } } }
+            composable(Routes.HOME) { HomeScreen(vm, nav) }
+            composable(Routes.PLAN) { PlanScreen(vm, nav) }
+            composable(Routes.STATS) { StatsScreen(vm, nav) }
+            composable(Routes.LOGS) { LogsScreen(vm, nav) }
+            composable(Routes.NOTES) { NotesScreen(vm, nav) }
+            composable(Routes.TIMER) { TimerScreen(vm, nav, activity) }
+            composable(Routes.PROJECTS) { ProjectsScreen(vm, nav) }
+            composable(Routes.SETTINGS) { SettingsScreen(vm, nav) }
+            composable(Routes.VOICE) { VoiceSettingsScreen(vm, nav) }
+            composable(Routes.ROADMAP) { RoadmapScreen(vm, nav) }
+            composable(Routes.TIMELINE) { TimelineScreen(vm, nav) }
+            composable(Routes.AI_CARDS) { AiCardsScreen(vm, nav) }
+            composable("start/{taskId}") { e -> StartSessionScreen(vm, nav, e.arguments?.getString("taskId")!!) }
+            composable("review/{sessionId}") { e -> ReviewScreen(vm, nav, e.arguments?.getString("sessionId")!!) }
+            composable("note/{noteId}?taskId={taskId}&title={title}&voice={voice}&ai={ai}",
+                arguments = listOf(navArgument("taskId") { defaultValue = "" }, navArgument("title") { defaultValue = "" },
+                    navArgument("voice") { defaultValue = "" }, navArgument("ai") { defaultValue = "" })) { e ->
+                NoteEditorScreen(vm, nav, e.arguments?.getString("noteId")!!,
+                    e.arguments?.getString("taskId")?.ifBlank { null }, e.arguments?.getString("title")?.ifBlank { null },
+                    startVoice = e.arguments?.getString("voice") == "1", startAi = e.arguments?.getString("ai") == "1")
+            }
+            composable(Routes.CARDS) { CardsScreen(vm, nav) }
+            composable("deck/{deckId}") { e -> DeckScreen(vm, nav, e.arguments?.getString("deckId")!!) }
+            composable("card/{deckId}/{cardId}?taskId={taskId}&noteId={noteId}&front={front}",
+                arguments = listOf(navArgument("taskId") { defaultValue = "" }, navArgument("noteId") { defaultValue = "" }, navArgument("front") { defaultValue = "" })) { e ->
+                val a = e.arguments!!
+                CardEditorScreen(vm, nav, a.getString("deckId")!!.takeIf { it != "-" }, a.getString("cardId")!!,
+                    a.getString("taskId")?.ifBlank { null }, a.getString("noteId")?.ifBlank { null }, a.getString("front")?.ifBlank { null })
+            }
+            composable("task/{taskId}?tab={tab}", arguments = listOf(navArgument("tab") { defaultValue = "notes" })) { e ->
+                TaskScreen(vm, nav, e.arguments?.getString("taskId")!!, e.arguments?.getString("tab") ?: "notes")
+            }
+            composable("assistant/{taskId}") { e -> CardAssistantScreen(vm, nav, e.arguments?.getString("taskId")!!) }
+            composable("study/{deckId}") { e -> StudyScreen(vm, nav, e.arguments?.getString("deckId")!!) }
+            composable("notebook/{taskId}") { e -> TaskScreen(vm, nav, e.arguments?.getString("taskId")!!, "notes") }
+            composable("log/{sessionId}") { e -> LogDetailScreen(vm, nav, e.arguments?.getString("sessionId")!!) }
+            composable("cinematic/{projectId}") { e -> CinematicScreen(vm, nav, e.arguments?.getString("projectId")!!) }
+        }
+    }
+}
+
+@Composable
+private fun RunningBar(onBreak: Boolean, vm: AppViewModel, onClick: () -> Unit) {
+    Surface(color = if (onBreak) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (onBreak) Icons.Outlined.Coffee else Icons.Outlined.Timer, null)
+            HGap(12)
+            Text(if (onBreak) "On break. Tap to return to the timer." else "Focus session running. Tap to open.",
+                style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+fun NavHostController.backOrHome() {
+    if (!popBackStack()) navigate(Routes.HOME)
+}
