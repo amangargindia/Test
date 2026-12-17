@@ -1,38 +1,0 @@
-C/C++ Structured Log[
-Y
-W/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/arm64-v8a/additional_project_files.txtC
-A
-?com.android.build.gradle.internal.cxx.io.EncodedFileFingerPrint	ø½–¨4ý åª¢‰¨4X
-V
-T/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/arm64-v8a/android_gradle_build.json	žø½–¨4Ë çª¢‰¨4]
-[
-Y/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/arm64-v8a/android_gradle_build_mini.json	žø½–¨4¬ ‰«¢‰¨4J
-H
-F/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/arm64-v8a/build.ninja	žø½–¨4æ” µª¢‰¨4N
-L
-J/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/arm64-v8a/build.ninja.txt	žø½–¨4S
-Q
-O/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/arm64-v8a/build_file_index.txt	žø½–¨4• «¢‰¨4T
-R
-P/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/arm64-v8a/compile_commands.json	žø½–¨4Š­ ´ª¢‰¨4X
-V
-T/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/arm64-v8a/compile_commands.json.bin	Ÿø½–¨4	Ü9 ´ª¢‰¨4^
-\
-Z/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/arm64-v8a/metadata_generation_command.txt	Ÿø½–¨4
-§ «¢‰¨4Q
-O
-M/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/arm64-v8a/prefab_config.json	Ÿø½–¨4( «¢‰¨4V
-T
-R/home/user/Test/app/.cxx/RelWithDebInfo/6gm3q492/arm64-v8a/symbol_folder_index.txt	Ÿø½–¨4Q «¢‰¨43
-1
-//home/user/Test/app/src/main/cpp/CMakeLists.txt	Ÿø½–¨4­ ‘¸Ÿ‰¨4D
-B
-@/home/user/Test/app/src/main/cpp/whisper.cpp/ggml/CMakeLists.txt	 ø½–¨4´® å¸œ‰¨4H
-F
-D/home/user/Test/app/src/main/cpp/whisper.cpp/ggml/cmake/common.cmake	 ø½–¨4º, å¸œ‰¨4P
-N
-L/home/user/Test/app/src/main/cpp/whisper.cpp/ggml/cmake/ggml-config.cmake.in	 ø½–¨4Ò> å¸œ‰¨4H
-F
-D/home/user/Test/app/src/main/cpp/whisper.cpp/ggml/src/CMakeLists.txt	 ø½–¨4ú× é¸œ‰¨4Q
-O
-M/home/user/Test/app/src/main/cpp/whisper.cpp/ggml/src/ggml-cpu/CMakeLists.txt	 ø½–¨4Œƒ ê¸œ‰¨4

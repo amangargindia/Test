@@ -1,1 +1,0 @@
-/home/user/Test/app/build/intermediates/cxx/Debug/1k285h4l/obj/x86_64
