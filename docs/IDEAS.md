@@ -50,3 +50,12 @@
 ## Due dates
 - Due dates on tasks, with overdue tasks highlighted and a reminder.
 - Done in 1.3.0: a morning reminder at 8:00 lists tasks due that day and overdue tasks.
+
+## Natural-sounding text to speech
+- Replace or add to the phone's own voice with an open-source voice that sounds natural, used by the
+  coach, the card assistant, reward announcements and anything else the app reads aloud.
+- Runs on the phone, like Whisper: a voice model downloaded once, with a choice of voices, speed and
+  pitch, and the phone's voice kept as a fallback.
+- Candidates to compare when building it: Kokoro (82M), Piper and other voices that run through
+  sherpa-onnx on Android. Check how natural each sounds, its size, speed on a phone, languages and licence.
+- Not started.
