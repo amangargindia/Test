@@ -100,6 +100,14 @@ class T(unittest.TestCase):
         self.assertEqual(len(json.load(req("/api/flashcards/due"))), 1)
         self.assertIn(b"Show answer", req("/review?token=s3").read())
         z = zipfile.ZipFile(io.BytesIO(req("/flashcards.epub").read())); self.assertIn("OEBPS/content.opf", z.namelist())
+        # delivery is confirmed by the client, not by the download itself
+        self.store.add_newsletter("m1", "S", "a@b", "", "x.epub")
+        os.makedirs(app.news_dir, exist_ok=True)
+        open(os.path.join(app.news_dir, "x.epub"), "wb").write(b"PK")
+        req("/newsletters/x.epub").read()
+        self.assertEqual(req("/api/newsletters/pending.txt").read(), b"x.epub\n")
+        req("/api/newsletters/x.epub/delivered", b"{}")
+        self.assertEqual(req("/api/newsletters/pending.txt").read(), b"")
         srv.shutdown()
 
 

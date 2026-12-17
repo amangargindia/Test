@@ -8,7 +8,7 @@ get "/api/newsletters/pending.txt" "$list" || { notify "Newsletter list failed";
 n=0
 while IFS= read -r f; do
   [ -n "$f" ] || continue
-  if get "/newsletters/$f" "$DOCS/Newsletters/$f"; then n=$((n+1)); else rm -f "$DOCS/Newsletters/$f"; fi
+  if get "/newsletters/$f" "$DOCS/Newsletters/$f"; then post_file "/api/newsletters/$f/delivered" /dev/null >/dev/null 2>&1; n=$((n+1)); else rm -f "$DOCS/Newsletters/$f"; fi
 done < "$list"
 rm -f "$list"
 notify "$n new newsletter(s) in Newsletters/"

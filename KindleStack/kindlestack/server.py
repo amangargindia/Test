@@ -102,6 +102,11 @@ def make_handler(app: App):
                     return self._json({"new": fetch_newsletters(app.mail_cfg, s, app.news_dir)})
                 except Exception as e:  # login/network failures
                     return self._json({"error": str(e)}, 502)
+            if p.startswith("/api/newsletters/") and p.endswith("/delivered"):
+                # the client confirms it saved the EPUB; only then does it stop being offered
+                name = os.path.basename(p[len("/api/newsletters/"):-len("/delivered")])
+                app.store.mark_delivered(name)
+                return self._json({"ok": True})
             if p.startswith("/api/flashcards/") and p.endswith("/review"):
                 try:
                     cid = int(p.split("/")[3])
@@ -155,7 +160,6 @@ def make_handler(app: App):
                 return self._send(404, "not found", "text/plain")
             with open(path, "rb") as f:
                 data = f.read()
-            app.store.mark_delivered(name)
             self._send(200, data, "application/epub+zip", {"Content-Disposition": 'attachment; filename="%s"' % name})
 
     return H
