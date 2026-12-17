@@ -76,8 +76,8 @@ object Routes {
     const val TIMER = "timer"; const val PROJECTS = "projects"; const val SETTINGS = "settings"; const val ONBOARDING = "onboarding"
     fun start(taskId: String) = "start/$taskId"
     fun review(sessionId: String) = "review/$sessionId"
-    fun note(noteId: String, taskId: String? = null, title: String? = null, voice: Boolean = false) =
-        "note/$noteId?taskId=${taskId ?: ""}&title=${android.net.Uri.encode(title ?: "")}&voice=${if (voice) "1" else ""}"
+    fun note(noteId: String, taskId: String? = null, title: String? = null, voice: Boolean = false, ai: Boolean = false) =
+        "note/$noteId?taskId=${taskId ?: ""}&title=${android.net.Uri.encode(title ?: "")}&voice=${if (voice) "1" else ""}&ai=${if (ai) "1" else ""}"
     fun notebook(taskId: String) = "notebook/$taskId"
     const val CARDS = "cards"
     const val VOICE = "voice"
@@ -207,11 +207,12 @@ fun AppRoot(activity: MainActivity) {
             composable(Routes.AI_CARDS) { AiCardsScreen(vm, nav) }
             composable("start/{taskId}") { e -> StartSessionScreen(vm, nav, e.arguments?.getString("taskId")!!) }
             composable("review/{sessionId}") { e -> ReviewScreen(vm, nav, e.arguments?.getString("sessionId")!!) }
-            composable("note/{noteId}?taskId={taskId}&title={title}&voice={voice}",
-                arguments = listOf(navArgument("taskId") { defaultValue = "" }, navArgument("title") { defaultValue = "" }, navArgument("voice") { defaultValue = "" })) { e ->
+            composable("note/{noteId}?taskId={taskId}&title={title}&voice={voice}&ai={ai}",
+                arguments = listOf(navArgument("taskId") { defaultValue = "" }, navArgument("title") { defaultValue = "" },
+                    navArgument("voice") { defaultValue = "" }, navArgument("ai") { defaultValue = "" })) { e ->
                 NoteEditorScreen(vm, nav, e.arguments?.getString("noteId")!!,
                     e.arguments?.getString("taskId")?.ifBlank { null }, e.arguments?.getString("title")?.ifBlank { null },
-                    startVoice = e.arguments?.getString("voice") == "1")
+                    startVoice = e.arguments?.getString("voice") == "1", startAi = e.arguments?.getString("ai") == "1")
             }
             composable(Routes.CARDS) { CardsScreen(vm, nav) }
             composable("deck/{deckId}") { e -> DeckScreen(vm, nav, e.arguments?.getString("deckId")!!) }

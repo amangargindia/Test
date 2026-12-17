@@ -86,48 +86,9 @@ class CardWriter(private val settings: AiSettings) {
 
     class Failed(message: String) : IOException(message)
 
-    suspend fun write(speech: String, topic: String? = null): List<Draft> = withContext(Dispatchers.IO) {
-        if (settings.key.isBlank()) throw Failed("Add your API key in AI card writer settings")
-        val body = buildJsonObject {
-            put("model", settings.model)
-            put("messages", buildJsonArray {
-                add(buildJsonObject { put("role", "system"); put("content", systemPrompt(settings.template)) })
-                add(buildJsonObject { put("role", "user"); put("content", userPrompt(speech, topic)) })
-            })
-            put("response_format", buildJsonObject { put("type", "json_object") })
-        }
-        val reply = post("${settings.baseUrl.trimEnd('/')}/chat/completions", body.toString())
-        val content = runCatching {
-            Json.parseToJsonElement(reply).jsonObject["choices"]!!.jsonArray[0].jsonObject["message"]!!.jsonObject["content"]!!.jsonPrimitive.content
-        }.getOrElse { throw Failed("The AI service sent an answer the app could not read") }
-        parseCards(content).ifEmpty { throw Failed("The AI found nothing to make a card from") }
-    }
-
-    private fun post(url: String, json: String): String {
-        val c = try { URL(url).openConnection() as HttpURLConnection } catch (e: Exception) { throw Failed("The address is not valid: $url") }
-        c.requestMethod = "POST"
-        c.connectTimeout = 20_000
-        c.readTimeout = 90_000
-        c.doOutput = true
-        c.setRequestProperty("Content-Type", "application/json")
-        c.setRequestProperty("Authorization", "Bearer ${settings.key}")
-        try {
-            c.outputStream.use { it.write(json.toByteArray()) }
-            val code = c.responseCode
-            val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) throw Failed(describe(code, text))
-            return text
-        } catch (e: Failed) {
-            throw e
-        } catch (e: java.net.UnknownHostException) {
-            throw Failed("No internet connection, or the address is wrong")
-        } catch (e: java.net.SocketTimeoutException) {
-            throw Failed("The AI service took too long to answer")
-        } catch (e: IOException) {
-            throw Failed("Could not reach the AI service: ${e.message ?: "network error"}")
-        } finally {
-            c.disconnect()
-        }
+    suspend fun write(speech: String, topic: String? = null): List<Draft> {
+        val content = AiChat(settings).complete(systemPrompt(settings.template), userPrompt(speech, topic))
+        return parseCards(content).ifEmpty { throw Failed("The AI found nothing to make a card from") }
     }
 
     companion object {
@@ -191,6 +152,55 @@ class CardWriter(private val settings: AiSettings) {
                 if (examples.isNotEmpty()) back += "\n\n" + examples.joinToString("\n") { "Example: ${it.removePrefix("Example:").trim()}" }
                 Draft(str("front", "question"), back, (o["reverse"] as? JsonPrimitive)?.booleanOrNull ?: false).takeIf { it.complete }
             }
+        }
+    }
+}
+
+/**
+ * One request to an OpenAI-compatible chat completions service with the user's AI settings.
+ * Returns the reply's text; errors become [CardWriter.Failed] with a message fit to show.
+ */
+class AiChat(private val settings: AiSettings) {
+    suspend fun complete(system: String, user: String, json: Boolean = true): String = withContext(Dispatchers.IO) {
+        if (settings.key.isBlank()) throw CardWriter.Failed("Add your API key in AI writer settings")
+        val body = buildJsonObject {
+            put("model", settings.model)
+            put("messages", buildJsonArray {
+                add(buildJsonObject { put("role", "system"); put("content", system) })
+                add(buildJsonObject { put("role", "user"); put("content", user) })
+            })
+            if (json) put("response_format", buildJsonObject { put("type", "json_object") })
+        }
+        val reply = post("${settings.baseUrl.trimEnd('/')}/chat/completions", body.toString())
+        runCatching {
+            Json.parseToJsonElement(reply).jsonObject["choices"]!!.jsonArray[0].jsonObject["message"]!!.jsonObject["content"]!!.jsonPrimitive.content
+        }.getOrElse { throw CardWriter.Failed("The AI service sent an answer the app could not read") }
+    }
+
+    private fun post(url: String, json: String): String {
+        val c = try { URL(url).openConnection() as HttpURLConnection } catch (e: Exception) { throw CardWriter.Failed("The address is not valid: $url") }
+        c.requestMethod = "POST"
+        c.connectTimeout = 20_000
+        c.readTimeout = 120_000
+        c.doOutput = true
+        c.setRequestProperty("Content-Type", "application/json")
+        c.setRequestProperty("Authorization", "Bearer ${settings.key}")
+        try {
+            c.outputStream.use { it.write(json.toByteArray()) }
+            val code = c.responseCode
+            val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw CardWriter.Failed(CardWriter.describe(code, text))
+            return text
+        } catch (e: CardWriter.Failed) {
+            throw e
+        } catch (e: java.net.UnknownHostException) {
+            throw CardWriter.Failed("No internet connection, or the address is wrong")
+        } catch (e: java.net.SocketTimeoutException) {
+            throw CardWriter.Failed("The AI service took too long to answer")
+        } catch (e: IOException) {
+            throw CardWriter.Failed("Could not reach the AI service: ${e.message ?: "network error"}")
+        } finally {
+            c.disconnect()
         }
     }
 }

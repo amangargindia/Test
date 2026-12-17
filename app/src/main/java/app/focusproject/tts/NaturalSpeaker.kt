@@ -32,6 +32,8 @@ class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () 
     @Volatile var lastError: String? = null; private set
 
     val speaking get() = busy || queue.isNotEmpty()
+    /** True only while sound comes out (not while the next sentence is being made). */
+    @Volatile var playing = false; private set
 
     fun clearError() { lastError = null }
 
@@ -67,7 +69,7 @@ class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () 
             try {
                 val engine = engineFor(job) ?: continue
                 val audio = engine.generate(job.text, job.persona.id, job.speed.coerceIn(0.5f, 2f))
-                if (job.generation == generation.get()) play(audio.samples, audio.sampleRate)
+                if (job.generation == generation.get()) try { playing = true; play(audio.samples, audio.sampleRate) } finally { playing = false }
             } catch (t: Throwable) {
                 lastError = t.message ?: t.javaClass.simpleName
                 android.util.Log.w("Focus", "Natural voice failed", t)

@@ -71,7 +71,7 @@ fun AiCardsScreen(vm: AppViewModel, nav: NavHostController) {
     }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text("AI card writer") }, navigationIcon = {
+        TopAppBar(title = { Text("AI writer") }, navigationIcon = {
             IconButton(onClick = { save(); nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
         }, actions = { TextButton(onClick = { save(); vm.toast("Saved") }) { Text("Save") } })
     }) { pad ->

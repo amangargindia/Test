@@ -39,6 +39,7 @@ import app.focusproject.voice.SpeechInput
 import app.focusproject.voice.SpeechListener
 import app.focusproject.voice.VoiceConfig
 import app.focusproject.voice.WhisperInput
+import app.focusproject.voice.PhraseInfo
 import app.focusproject.voice.WhisperModels
 
 /** State of a dictation button: [partial] is shown while a phrase is heard or written. */
@@ -48,13 +49,21 @@ class DictationState {
     /** "listening", "writing" or "". */
     var status by mutableStateOf("")
     var level by mutableFloatStateOf(0f)
+    /** The microphone in use and the latest phrase's timing, for the test in Voice settings. */
+    var mic by mutableStateOf("")
+    var lastPhrase by mutableStateOf<PhraseInfo?>(null)
 }
 
-/** Creates the speech input chosen in Voice settings. */
-fun speechInput(app: FocusApp, listener: SpeechListener, mute: () -> Boolean = { false }): SpeechInput {
+/**
+ * Creates the speech input chosen in Voice settings. [hint] is put before the user's own Whisper
+ * prompt, so words the screen expects (such as "question" and "answer") are heard as such.
+ */
+fun speechInput(app: FocusApp, listener: SpeechListener, mute: () -> Boolean = { false }, hint: String = ""): SpeechInput {
     val cfg = VoiceConfig.load(app.prefs)
     return if (cfg.engine == VoiceConfig.ENGINE_ANDROID) AndroidInput(app, listener)
-    else WhisperInput(app.whisper, { VoiceConfig.load(app.prefs) }, listener, mute)
+    else WhisperInput(app, app.whisper, {
+        VoiceConfig.load(app.prefs).let { c -> if (hint.isBlank()) c else c.copy(prompt = listOf(hint, c.prompt).filter { it.isNotBlank() }.joinToString(" ")) }
+    }, listener, mute)
 }
 
 /** Null if dictation can start, else what is missing: "model" (no Whisper model) or a message. */
@@ -86,6 +95,8 @@ fun MicButton(state: DictationState, onError: (String) -> Unit, autoStart: Boole
             }
             override fun onLevel(level: Float) { state.level = level }
             override fun onPartial(text: String) { state.partial = text }
+            override fun onMic(name: String) { state.mic = name }
+            override fun onPhrase(info: PhraseInfo) { state.lastPhrase = info }
             override fun onFinal(text: String) { textCallback(text) }
             override fun onError(message: String) { errorCallback(message) }
         })

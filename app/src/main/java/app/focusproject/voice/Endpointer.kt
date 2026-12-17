@@ -15,7 +15,7 @@ class Endpointer(
     private val maxMs: Int = 20_000,
     private val sensitivityDb: Float = 9f,
     private val preRollMs: Int = 300,
-    private val minSpeechMs: Int = 200,
+    private val minSpeechMs: Int = 300,
 ) {
     private var noiseDb = -50f
     private val preRoll = ArrayDeque<FloatArray>()

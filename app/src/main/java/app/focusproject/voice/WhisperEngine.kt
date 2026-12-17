@@ -86,7 +86,11 @@ class WhisperEngine(private val store: ModelStore) {
     }
 
     companion object {
-        fun defaultThreads(): Int = (Runtime.getRuntime().availableProcessors() - 2).coerceIn(2, 6)
+        /**
+         * Whisper runs best on the phone's fast cores; past four threads the slow cores join in and
+         * every phrase waits for them.
+         */
+        fun defaultThreads(): Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
 
         /** Whisper writes "[BLANK_AUDIO]" or "(music)" for non-speech, and sometimes leading spaces. */
         fun clean(text: String): String = text

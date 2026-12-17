@@ -12,8 +12,11 @@ data class VoiceConfig(
     val engine: String = ENGINE_WHISPER,
     /** Id from [WhisperModels.all]; null until one is downloaded and chosen. */
     val model: String? = null,
-    /** Spoken language code, or "auto" to detect it each time. */
-    val language: String = "auto",
+    /**
+     * Spoken language code, or "auto" to detect it each time. Detection on short phrases often
+     * guesses wrong and writes nonsense, so the phone's language is the default.
+     */
+    val language: String = phoneLanguage(),
     /** Write English whatever language is spoken. */
     val translate: Boolean = false,
     /** CPU threads; 0 picks a good number for this phone. */
@@ -48,13 +51,37 @@ data class VoiceConfig(
     val keepLoaded: Boolean = true,
     /** Read the recognised phrase aloud in the flashcard assistant. */
     val speakBack: Boolean = true,
+    /** Which microphone to record from: see [Mics.choices]. */
+    val mic: String = Mics.AUTO,
+    /** Settings format; older saved settings are brought up to date on load. */
+    val version: Int = CURRENT,
 ) {
     companion object {
         const val ENGINE_WHISPER = "whisper"
         const val ENGINE_ANDROID = "android"
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-        fun load(prefs: Prefs): VoiceConfig = prefs.voiceJson?.let { runCatching { json.decodeFromString(serializer(), it) }.getOrNull() } ?: VoiceConfig()
+        const val CURRENT = 2
+
+        fun load(prefs: Prefs): VoiceConfig =
+            prefs.voiceJson?.let { runCatching { upgrade(json.decodeFromString(serializer(), it.withVersion())) }.getOrNull() } ?: VoiceConfig()
+
+        /** Saved settings without a version are version 1. */
+        private fun String.withVersion() = if ("\"version\"" in this) this else trimEnd().removeSuffix("}") + ",\"version\":1}"
+
+        /**
+         * Version 1 detected the language of every phrase, which wrote random words on short
+         * phrases; it now uses the phone's language unless chosen again.
+         */
+        fun upgrade(c: VoiceConfig): VoiceConfig {
+            var u = c
+            if (u.version < 2) u = u.copy(language = if (u.language == "auto") phoneLanguage() else u.language, version = 2)
+            return u
+        }
+
+        /** The phone's language if Whisper knows it, else English. */
+        fun phoneLanguage(): String = when (val l = Locale.getDefault().language) { "iw" -> "he"; "in" -> "id"; "ji" -> "yi"; else -> l }.let { if (it in languages) it else "en" }
+
         fun save(prefs: Prefs, c: VoiceConfig) { prefs.voiceJson = json.encodeToString(serializer(), c) }
 
         /** Languages Whisper knows, by code. */

@@ -66,6 +66,9 @@ import app.focusproject.data.Card as FlashCard
 import app.focusproject.notes.ModelSetupDialog
 import app.focusproject.notes.dictationBlocker
 import app.focusproject.notes.speechInput
+import app.focusproject.voice.PhraseInfo
+import android.media.AudioManager
+import android.media.ToneGenerator
 import app.focusproject.study.CardAssistant
 import app.focusproject.study.AiSettings
 import app.focusproject.study.CardMaker
@@ -110,10 +113,25 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
     val pending = remember { mutableStateListOf<Draft>() }
     var writing by remember { mutableStateOf(false) }
 
+    var mic by remember { mutableStateOf("") }
+    var timing by remember { mutableStateOf("") }
+    val beep = remember { runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 60) }.getOrNull() }
+    DisposableEffect(Unit) { onDispose { beep?.release() } }
+
     fun say(text: String?) {
         if (text.isNullOrBlank()) return
         reply = text
         if (VoiceConfig.load(app.prefs).speakBack) app.speaker.say(text, force = true)
+    }
+
+    /**
+     * A prompt the user hears after every phrase ("Answer?"). Speaking it would close the
+     * microphone for a second or two just when the next words come, so it is shown and a short
+     * tone plays instead.
+     */
+    fun prompt(text: String) {
+        reply = text
+        if (VoiceConfig.load(app.prefs).speakBack) beep?.startTone(ToneGenerator.TONE_PROP_BEEP, 90)
     }
 
     lateinit var stopInput: () -> Unit
@@ -204,14 +222,22 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
                     run(r.effects)
                 }
                 draft = assistant.draft
-                say(says.lastOrNull() ?: when {
-                    draft.front.isNotBlank() && draft.back.isBlank() -> "Answer?"
-                    draft.complete -> "Got it. Say next card, or make it reverse."
-                    else -> null
-                })
+                val routine = setOf("Answer?", "Question?")
+                val last = says.lastOrNull()
+                when {
+                    last != null && last !in routine -> say(last)
+                    last != null -> prompt(last)
+                    draft.front.isNotBlank() && draft.back.isBlank() -> prompt("Answer?")
+                    draft.complete -> prompt("Got it. Say next card, or make it reverse.")
+                }
+            }
+            override fun onMic(name: String) { mic = name }
+            override fun onPhrase(info: PhraseInfo) {
+                timing = "${"%.1f".format(info.audioMs / 1000f)} s of speech written in ${"%.1f".format(info.writeMs / 1000f)} s" +
+                    (info.dropped?.let { " (dropped: $it)" } ?: "")
             }
             override fun onError(message: String) { reply = message }
-        }, mute = { app.speaker.isSpeaking() })
+        }, mute = { app.speaker.isAudible() }, hint = CardVoice.WHISPER_HINT)
     }
     stopInput = { input.stop() }
     DisposableEffect(Unit) { onDispose { input.stop() } }
@@ -257,6 +283,11 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
                         Gap(10)
                         Text(reply, style = MaterialTheme.typography.titleMedium)
                         if (heard.isNotBlank()) { Gap(6); Text("Heard: \"$heard\"", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        if (listening && (mic.isNotBlank() || timing.isNotBlank())) {
+                            Gap(4)
+                            Text(listOf(mic, timing).filter { it.isNotBlank() }.joinToString(" · "),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }

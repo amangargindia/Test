@@ -22,10 +22,13 @@ sealed interface VoiceCommand {
  * capitals: "Question: What is osmosis? Answer, movement of water. Make it reverse."
  */
 object CardVoice {
+    /** Given to Whisper before each phrase so it expects the command words and writes them plainly. */
+    const val WHISPER_HINT = "Question: What is osmosis? Answer: The movement of water across a membrane. Next card. Make it reverse. Save."
+
     private val wholePhrase: List<Pair<Regex, VoiceCommand>> = listOf(
-        "(?:add|new|next|another) card|next( one)?|new one" to VoiceCommand.NewCard,
-        "save( (?:it|card|this|that|all|them|them all|all of them|everything))?|keep (?:it|that|them|them all)" to VoiceCommand.Save,
-        "(?:make|set) (?:it|that|this)(?: a)? reverse(?: card)?|(?:add|make) (?:a )?reverse(?: card)?|reverse(?: (?:it|that|card|too|as well))?|both ways|and reverse" to VoiceCommand.Reverse,
+        "(?:add|new|next|nest|next to|another) (?:card|cards|car|cut|cart|guard)|next( one)?|new one|next please" to VoiceCommand.NewCard,
+        "(?:save|safe|saved|say|sail)( (?:it|card|this|that|all|them|them all|all of them|everything))?|keep (?:it|that|them|them all)" to VoiceCommand.Save,
+        "(?:make|set|made) (?:it|that|this)(?: a)? (?:reverse|reversed|reverse card|reversible)(?: card)?|reversed|reverse card|(?:make|set) (?:it|that|this)(?: a)? reverse(?: card)?|(?:add|make) (?:a )?reverse(?: card)?|reverse(?: (?:it|that|card|too|as well))?|both ways|and reverse" to VoiceCommand.Reverse,
         "undo|scratch that|delete (?:that|it|the last( card)?)|remove (?:that|it|the last( card)?)|go back" to VoiceCommand.Undo,
         "clear|start over|cancel( (?:that|card))?" to VoiceCommand.Clear,
         "read (?:it )?back|repeat( (?:it|that))?|what did i say|read (?:it|the card)" to VoiceCommand.ReadBack,
@@ -42,13 +45,25 @@ object CardVoice {
 
     private val marker = Regex("""(?i)(?:^|(?<=[\s,.;:!?]))(?:the |and the |and |(?:and )?(?:add|put|set|now) (?:the |a |an )?)?(question|front|answer|back)(?: is| was| side)?(?=[\s,.;:!?-]|$)[\s,.;:!?-]*""")
 
+    /**
+     * Words Whisper writes when "question" or "answer" was said, at the start of a sentence.
+     * "Answers, mitochondria." becomes "Answer: mitochondria."
+     */
+    private val misheard: List<Pair<Regex, String>> = listOf(
+        """questions|question's|questioned|quest ?ion|kwestion|cushion|quesion|questin""" to "Question",
+        """answers|answer's|answered|and sir|and sur|and serve|and swear|anser|ansa|ancer|answear|on sir|in sir|answer it is|answer was""" to "Answer",
+    ).map { (p, w) -> Regex("""(?i)(^|[.!?;]\s{1,3})(?:$p)(?=[\s,.;:!?-]|$)""") to w }
+
+    /** Puts back command words Whisper misheard; see [misheard]. */
+    fun fixWords(text: String): String = misheard.fold(text) { t, (re, w) -> re.replace(t) { it.groupValues[1] + w } }
+
     private fun norm(s: String) = s.lowercase().replace(Regex("[^a-z' ]"), " ").replace(Regex("\\s+"), " ").trim()
 
     private fun clean(s: String) = s.trim().trim(',', ';', ':', '-', ' ').trimEnd('.', ' ').trim()
         .replaceFirstChar { it.uppercase() }
 
     fun parse(phrase: String): List<VoiceCommand> {
-        val text = phrase.trim()
+        val text = fixWords(phrase.trim())
         if (text.isEmpty()) return emptyList()
         val n = norm(text)
         wholePhrase.firstOrNull { it.first.matches(n) }?.let { return listOf(it.second) }

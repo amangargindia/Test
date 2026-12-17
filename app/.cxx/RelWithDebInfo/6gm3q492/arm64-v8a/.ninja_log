@@ -35,3 +35,5 @@
 18906	18960	1797463269727783654	/home/user/Test/app/build/intermediates/cxx/RelWithDebInfo/6gm3q492/obj/arm64-v8a/libfocuswhisper.so	8dc2a4a44ce78e05
 691	5674	1797465060751438045	CMakeFiles/focuswhisper.dir/focus_whisper.cpp.o	841b4f8c619e31d6
 5674	8117	1797465063195438190	/home/user/Test/app/build/intermediates/cxx/RelWithDebInfo/6gm3q492/obj/arm64-v8a/libfocuswhisper.so	8dc2a4a44ce78e05
+3	605	1797490966148671500	CMakeFiles/focuswhisper.dir/focus_whisper.cpp.o	841b4f8c619e31d6
+606	1210	1797490966752671522	/home/user/Test/app/build/intermediates/cxx/RelWithDebInfo/6gm3q492/obj/arm64-v8a/libfocuswhisper.so	8dc2a4a44ce78e05

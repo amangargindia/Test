@@ -236,12 +236,12 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                 }
             }
 
-            SectionTitle("AI card writer")
+            SectionTitle("AI writer")
             Card(Modifier.fillMaxWidth().clickable { nav.navigate(Routes.AI_CARDS) }) {
                 Column(Modifier.padding(16.dp)) {
                     val ai = remember { AiSettings(ctx) }
                     Text(if (ai.ready) "On · ${ai.model}" else if (ai.key.isBlank()) "Not set up" else "Off", style = MaterialTheme.typography.titleSmall)
-                    Text("Turns messy spoken notes into proper cards with your own template", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Turns messy spoken notes into proper cards, and writes or tidies notes", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 

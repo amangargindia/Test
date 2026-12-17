@@ -92,7 +92,28 @@
     so it expects them.
 - Add a test screen that records a phrase and shows what was heard and how long it took, to help find
   the cause.
-- Not started.
+- Done in 1.5.0:
+  - The microphone can be chosen in Voice settings. "Best available" uses a Bluetooth headset first
+    (its call mic is switched on while dictating), then a wired or USB one, then the phone.
+  - Language detection on every short phrase was a main cause of random words. Whisper now uses the
+    phone's language unless another is chosen, and settings saved by older versions are moved off "auto".
+  - The assistant no longer speaks "Answer?" after each phrase, which closed the mic just as the next
+    words came; a short tone plays instead. The mic is only closed while sound actually plays, never
+    with a headset, and words already being said are kept.
+  - Made-up text is dropped: segments Whisper itself marks as not speech, its usual phrases ("Thank
+    you.", "you", "Thanks for watching"), too many words for the time, repeats, and the prompt read back.
+  - Quiet speech is raised before Whisper hears it; very short noises are ignored.
+  - "Question" and "answer" are recognised when misheard ("Answers", "And sir", "Questions"), as are
+    "next car", "safe it" and "reversed". Whisper is given an example with the command words.
+  - At most 4 threads by default, so the slow cores do not hold every phrase back.
+  - Voice settings show which mic is recording, a level bar, and how long each phrase took to write,
+    with advice when the model is too slow for the phone. The card assistant shows the same.
+
+## AI writes notes
+- Done in 1.5.0: "Write with AI" in the note editor and the Notes list. It writes a new note on a
+  topic, tidies a note (or dictated rambling) into study notes, summarises, explains with examples,
+  or changes the note as asked. The result is shown first; it can replace the note or go below it,
+  and Undo puts the old note back. Uses the same AI writer settings as the cards.
 
 ## AI writes the answer to a flashcard
 - When writing a card, type (or say) only the question and tap a button to have the AI card writer fill

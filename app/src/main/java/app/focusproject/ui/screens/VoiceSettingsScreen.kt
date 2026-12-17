@@ -50,6 +50,7 @@ import app.focusproject.ui.Gap
 import app.focusproject.ui.SectionTitle
 import app.focusproject.ui.backOrHome
 import app.focusproject.voice.DownloadState
+import app.focusproject.voice.Mics
 import app.focusproject.voice.VoiceConfig
 import app.focusproject.voice.WhisperEngine
 import app.focusproject.voice.WhisperModels
@@ -125,6 +126,22 @@ fun VoiceSettingsScreen(vm: AppViewModel, nav: NavHostController) {
                 }
             }
 
+            SectionTitle("Microphone")
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Mics.choices.chunked(2).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { (id, label) -> FilterChip(cfg.mic == id, { set(cfg.copy(mic = id)) }, label = { Text(label) }) }
+                        }
+                    }
+                    val picked = remember(cfg.mic, testMic.listening) { Mics.label(Mics.pick(app, cfg.mic)) }
+                    Text("Will record from: $picked", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Best available uses a Bluetooth headset first, then a wired one, then the phone. A Bluetooth headset switches to its " +
+                        "call microphone while you dictate, so music on it pauses.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
             SectionTitle("Language")
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
@@ -194,8 +211,23 @@ fun VoiceSettingsScreen(vm: AppViewModel, nav: NavHostController) {
                         Text(testMic.partial.ifBlank { "Tap the microphone and speak" }, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                         if (test.isNotEmpty()) TextButton(onClick = { test = "" }) { Text("Clear") }
                     }
-                    if (testMic.listening) LinearProgressIndicator(progress = { testMic.level }, modifier = Modifier.fillMaxWidth())
+                    if (testMic.listening) {
+                        LinearProgressIndicator(progress = { testMic.level }, modifier = Modifier.fillMaxWidth())
+                        Text(when {
+                            testMic.mic.isNotBlank() -> "Recording from ${testMic.mic}. The bar should jump when you speak."
+                            else -> "The bar should jump when you speak."
+                        }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     if (test.isNotEmpty()) Text(test, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge)
+                    testMic.lastPhrase?.let { p ->
+                        val speech = p.audioMs / 1000f; val took = p.writeMs / 1000f
+                        Text("Last phrase: ${"%.1f".format(speech)} s of speech, written in ${"%.1f".format(took)} s" +
+                            (p.dropped?.let { ". Nothing written: $it." } ?: "."),
+                            Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+                        if (took > speech * 1.5f && took > 2f) Text(
+                            "Slower than you speak. Choose a smaller model (Base, or an English only one for English), or turn on Fast mode below.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
                     val info = remember { app.whisper.systemInfo() }
                     if (info.isNotBlank()) Text(info, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

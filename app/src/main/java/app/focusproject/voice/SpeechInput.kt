@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioFormat
 import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
@@ -27,9 +26,16 @@ interface SpeechListener {
     fun onStatus(status: String) {}
     fun onLevel(level: Float) {}
     fun onPartial(text: String) {}
+    /** After each phrase: what was heard and how long it took, for the microphone test. */
+    fun onPhrase(info: PhraseInfo) {}
+    /** The microphone being recorded from. */
+    fun onMic(name: String) {}
     fun onFinal(text: String)
     fun onError(message: String)
 }
+
+/** One phrase as Whisper handled it. [dropped] says why nothing was written, if so. */
+data class PhraseInfo(val text: String, val audioMs: Long, val writeMs: Long, val dropped: String? = null)
 
 interface SpeechInput {
     fun start()
@@ -41,6 +47,7 @@ interface SpeechInput {
  * phrase is transcribed on the phone while listening carries on.
  */
 class WhisperInput(
+    private val context: Context,
     private val engine: WhisperEngine,
     private val config: () -> VoiceConfig,
     private val listener: SpeechListener,
@@ -67,28 +74,35 @@ class WhisperInput(
             for (audio in phrases) {
                 pending++
                 listener.onStatus("writing")
-                val result = runCatching { engine.transcribe(audio, cfg) }
+                val audioMs = audio.size * 1000L / RATE
+                val began = System.currentTimeMillis()
+                val result = runCatching { engine.transcribe(PhraseAudio.normalise(audio), cfg) }
+                val writeMs = System.currentTimeMillis() - began
                 pending--
-                result.onSuccess { t -> t?.text?.takeIf { it.isNotBlank() }?.let(listener::onFinal) }
-                    .onFailure { listener.onError(it.message ?: "Whisper failed"); stop(); return@launch }
+                result.onSuccess { t ->
+                    val text = t?.text.orEmpty()
+                    val junk = text.isNotBlank() && Hallucinations.isJunk(text, audioMs, cfg.prompt)
+                    listener.onPhrase(PhraseInfo(text, audioMs, writeMs, when { text.isBlank() -> "no speech"; junk -> "looked made up"; else -> null }))
+                    if (text.isNotBlank() && !junk) listener.onFinal(text)
+                }.onFailure { listener.onError(it.message ?: "Whisper failed"); stop(); return@launch }
                 if (pending == 0) listener.onStatus(if (running) "listening" else "")
             }
             listener.onStatus("")
         }
         // Recorder.
         s.launch(Dispatchers.IO) {
-            val rate = 16_000
             val frame = 480 // 30 ms
-            val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT)
-            val rec = runCatching {
-                AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT,
-                    maxOf(minBuf, frame * 4 * 8))
-            }.getOrNull()
-            if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
+            val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT)
+            val mic = runCatching { Mics.open(context, cfg.mic, RATE, maxOf(minBuf, frame * 4 * 8)) }.getOrNull()
+            if (mic == null) {
                 withContext(Dispatchers.Main) { listener.onError("The microphone could not be opened"); stop() }
                 return@launch
             }
-            val ep = Endpointer(rate, cfg.pauseMs, cfg.maxPhraseSeconds * 1000, cfg.sensitivityDb)
+            val rec = mic.record
+            // With a headset the app's own voice does not reach the mic, so there is no need to stop listening while it talks.
+            val echo = !Mics.noEcho(mic.device)
+            withContext(Dispatchers.Main) { listener.onMic(Mics.label(mic.device)) }
+            val ep = Endpointer(RATE, cfg.pauseMs, cfg.maxPhraseSeconds * 1000, cfg.sensitivityDb)
             val buf = FloatArray(frame)
             var tick = 0
             var mutedUntil = 0L
@@ -98,13 +112,14 @@ class WhisperInput(
                     val n = rec.read(buf, 0, frame, AudioRecord.READ_BLOCKING)
                     if (n <= 0) continue
                     val t = System.currentTimeMillis()
-                    if (mute()) mutedUntil = t + 350 // and a little after, for the echo
-                    if (t < mutedUntil) { ep.reset(); continue }
+                    if (echo && mute()) mutedUntil = t + 250 // and a little after, for the echo
+                    // Words already being said when the app starts talking are written, not thrown away.
+                    if (t < mutedUntil) { ep.flush()?.let { phrases.trySend(it) }; continue }
                     ep.feed(buf.copyOf(n))?.let { phrases.trySend(it) }
                     if (++tick % 3 == 0) { val l = ep.level; withContext(Dispatchers.Main) { listener.onLevel(l) } }
                 }
             } finally {
-                runCatching { rec.stop() }; rec.release()
+                mic.close()
                 ep.flush()?.let { phrases.trySend(it) }
                 phrases.close()
             }
@@ -118,6 +133,8 @@ class WhisperInput(
         val s = scope
         s?.launch { kotlinx.coroutines.delay(60_000); s.cancel() } // safety net if a phrase hangs
     }
+
+    companion object { const val RATE = 16_000 }
 
     /** Stops at once, dropping phrases not yet written. */
     fun cancel() { running = false; engine.abort(); scope?.cancel(); scope = null; listener.onStatus("") }

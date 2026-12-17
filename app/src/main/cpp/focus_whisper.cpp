@@ -120,7 +120,20 @@ Java_app_focusproject_voice_WhisperNative_transcribe(
 
     std::string text;
     int segments = whisper_full_n_segments(e->ctx);
-    for (int i = 0; i < segments; ++i) text += whisper_full_get_segment_text(e->ctx, i);
+    for (int i = 0; i < segments; ++i) {
+        // Whisper invents text for noise ("Thank you.", "you"). Drop a segment it thinks is not
+        // speech when it is also unsure of the words, as the reference Whisper does.
+        float noSpeech = whisper_full_get_segment_no_speech_prob(e->ctx, i);
+        int tokens = whisper_full_n_tokens(e->ctx, i);
+        float sumP = 0; int counted = 0;
+        for (int t = 0; t < tokens; ++t) {
+            if (whisper_full_get_token_id(e->ctx, i, t) >= whisper_token_eot(e->ctx)) continue; // special tokens
+            sumP += whisper_full_get_token_p(e->ctx, i, t); ++counted;
+        }
+        float meanP = counted > 0 ? sumP / counted : 0;
+        if (noSpeech > noSpeechThreshold && meanP < 0.5f) continue;
+        text += whisper_full_get_segment_text(e->ctx, i);
+    }
     const char *detected = whisper_lang_str(whisper_full_lang_id(e->ctx));
     std::string out = std::string(detected ? detected : "") + "\n" + text;
     return env->NewStringUTF(out.c_str());

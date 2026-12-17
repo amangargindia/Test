@@ -105,6 +105,12 @@ class Speaker(private val context: Context, private val prefs: Prefs, private va
     fun isSpeaking(): Boolean = synchronized(this) { queue.isNotEmpty() } || tts?.isSpeaking == true ||
         (voices != null && prefs.ttsNatural && natural.speaking)
 
+    /**
+     * True while the phone is making sound, for muting the microphone. Unlike [isSpeaking] it is
+     * false while a natural voice is still preparing the next sentence, so the user can talk then.
+     */
+    fun isAudible(): Boolean = tts?.isSpeaking == true || (voices != null && natural.playing)
+
     /** Re-create the engine after settings change (engine, voice, rate). */
     @Synchronized
     fun reload() {

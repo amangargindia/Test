@@ -1,5 +1,8 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -115,7 +118,11 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
     val tags = remember(scoped) { scoped.flatMap { Markdown.tags(it.body) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(12).map { it.key } }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Notes") }) },
+        topBar = {
+            TopAppBar(title = { Text("Notes") }, actions = {
+                if (project != null) IconButton(onClick = { nav.navigate(Routes.note("new", ai = true)) }) { Icon(Icons.Outlined.AutoAwesome, "Write a note with AI") }
+            })
+        },
         floatingActionButton = {
             if (project != null) FloatingActionButton(onClick = { nav.navigate(Routes.note("new")) }) { Icon(Icons.Outlined.Add, "New note") }
         },
@@ -238,12 +245,14 @@ fun NotebookScreen(vm: AppViewModel, nav: NavHostController, taskId: String) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, newTaskId: String? = null, newTitle: String? = null, startVoice: Boolean = false) {
+fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, newTaskId: String? = null, newTitle: String? = null,
+                     startVoice: Boolean = false, startAi: Boolean = false) {
     val project by vm.activeProject.collectAsStateWithLifecycle()
     val taskById by vm.taskById.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val id = remember { if (noteId == "new") newId() else noteId }
-    var loaded by remember { mutableStateOf(noteId == "new") }
+    // Saveable, so coming back from another screen finds the same new note rather than a blank one.
+    val id = rememberSaveable { if (noteId == "new") newId() else noteId }
+    var loaded by remember { mutableStateOf(false) }
     var original by remember { mutableStateOf<Note?>(null) }
     var title by remember { mutableStateOf(newTitle ?: "") }
     var body by remember { mutableStateOf(TextFieldValue("")) }
@@ -252,9 +261,12 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
     var reading by remember { mutableStateOf(false) }
     var pickTask by remember { mutableStateOf(false) }
     val dictation = remember { DictationState() }
+    var aiOpen by rememberSaveable { mutableStateOf(startAi) }
+    /** The note as it was before AI text went in, until the user edits again. */
+    var beforeAi by remember { mutableStateOf<Pair<String, String>?>(null) }
 
-    LaunchedEffect(noteId) {
-        if (noteId != "new") vm.repo.dao.note(noteId)?.let { n ->
+    LaunchedEffect(id) {
+        vm.repo.dao.note(id)?.let { n ->
             original = n; title = n.title; body = TextFieldValue(n.body); pinned = n.pinned; taskId = n.taskId
             reading = n.body.isNotBlank()
         }
@@ -303,6 +315,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
             },
             navigationIcon = { IconButton(onClick = { nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
             actions = {
+                IconButton(onClick = { aiOpen = true }) { Icon(Icons.Outlined.AutoAwesome, "Write with AI") }
                 IconButton(onClick = { reading = !reading }) {
                     Icon(if (reading) Icons.Outlined.Edit else Icons.Outlined.Visibility, if (reading) "Edit" else "Read")
                 }
@@ -333,6 +346,15 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
             TextField(title, { title = it }, placeholder = { Text("Title") }, textStyle = MaterialTheme.typography.headlineSmall,
                 colors = clear, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+            beforeAi?.let { (t, b) ->
+                Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Written with AI. Check it before you rely on it.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { title = t; body = TextFieldValue(b); beforeAi = null }) { Text("Undo") }
+                        TextButton(onClick = { beforeAi = null }) { Text("Keep") }
+                    }
+                }
+            }
             if (reading) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                     if (body.text.isBlank()) Text("Empty. Tap the pencil to write.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -357,6 +379,18 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
             Text("$words words" + if (original != null) "  ·  saved" else "", style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
+    }
+    if (aiOpen) AiNoteDialog(
+        title = title, body = body.text, topic = taskId?.let { taskById[it]?.title },
+        onSetup = { aiOpen = false; nav.navigate(Routes.AI_CARDS) },
+        onDismiss = { aiOpen = false },
+    ) { newTitle, markdown, replace ->
+        aiOpen = false
+        beforeAi = title to body.text
+        val text = if (replace || body.text.isBlank()) markdown else body.text.trimEnd() + "\n\n" + markdown
+        body = TextFieldValue(text, TextRange(text.length))
+        if (newTitle.isNotBlank() && (title.isBlank() || replace)) title = newTitle
+        reading = true
     }
     if (pickTask) TaskPickerDialog(vm, "Attach this note to", onDismiss = { pickTask = false }) { t ->
         pickTask = false
