@@ -74,3 +74,33 @@
 - Done in 1.4.0: redesigned Timer, Today and Tasks widgets (tick off tasks, due dates, rewards, cards
   due) and two new ones: Flashcards (review on the home screen) and Quick actions (note, voice note,
   study, due).
+
+## Fix: voice card making with Whisper works badly (reported on the phone)
+- What happens: it is very slow, almost never writes anything, sometimes writes random words, and
+  does not pick up "question" and "answer".
+- Possible causes to check:
+  - Microphone: recording uses the voice recognition source with the phone's default mic. It does not
+    use a Bluetooth headset mic (that needs Bluetooth SCO turned on, or the headset chosen as the
+    preferred input). Let the user pick the mic (phone, headset, Bluetooth), use the best available
+    one by default, and show a live level so it is clear the app hears them.
+  - Speed: the default model and the number of threads may be too heavy for the phone. Measure the
+    time per phrase, suggest a smaller or English-only model, and show a "writing" status while it works.
+  - Random words: Whisper makes up text for silence or noise. Drop phrases that are too short or too
+    quiet, use the voice detector, and filter out its usual made-up phrases ("Thank you.", "you").
+  - Commands: "question" and "answer" may be heard as other words (for example "questions",
+    "answer is", "and sir"). Accept close matches, and give Whisper a prompt with the command words
+    so it expects them.
+- Add a test screen that records a phrase and shows what was heard and how long it took, to help find
+  the cause.
+- Not started.
+
+## AI writes the answer to a flashcard
+- When writing a card, type (or say) only the question and tap a button to have the AI card writer fill
+  in a short answer, in the user's card style. The user checks and edits it before saving.
+- Not started.
+
+## Paper theme
+- A paper-like theme that is soft on the eyes: warm off-white paper colour, dark brown-grey ink, low
+  contrast accents, a gentle paper texture, and a serif font for notes and cards. Ideally a dark
+  version too (warm dark paper). Selectable in Settings next to the project colour theme.
+- Not started.
