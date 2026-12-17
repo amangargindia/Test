@@ -1,0 +1,332 @@
+package app.focusproject.data
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface FocusDao {
+    // ---------- projects ----------
+    @Query("SELECT * FROM projects WHERE deletedAt IS NULL ORDER BY status = 'ACTIVE' DESC, createdAt DESC")
+    fun observeProjects(): Flow<List<Project>>
+
+    @Query("SELECT * FROM projects WHERE status = 'ACTIVE' AND deletedAt IS NULL LIMIT 1")
+    fun observeActiveProject(): Flow<Project?>
+
+    @Query("SELECT * FROM projects WHERE status = 'ACTIVE' AND deletedAt IS NULL LIMIT 1")
+    suspend fun activeProject(): Project?
+
+    @Query("SELECT * FROM projects WHERE id = :id")
+    suspend fun project(id: String): Project?
+
+    @Query("SELECT * FROM projects WHERE id = :id")
+    fun observeProject(id: String): Flow<Project?>
+
+    @Upsert suspend fun upsertProject(p: Project)
+
+    @Query("UPDATE projects SET status = 'INACTIVE', updatedAt = :now WHERE status = 'ACTIVE'")
+    suspend fun deactivateAllProjects(now: Long)
+
+    // ---------- phases ----------
+    @Query("SELECT * FROM phases WHERE projectId = :projectId AND deletedAt IS NULL ORDER BY sortOrder, createdAt")
+    fun observePhases(projectId: String): Flow<List<Phase>>
+
+    @Query("SELECT * FROM phases WHERE projectId = :projectId AND deletedAt IS NULL ORDER BY sortOrder, createdAt")
+    suspend fun phases(projectId: String): List<Phase>
+
+    @Query("SELECT * FROM phases WHERE id = :id")
+    suspend fun phase(id: String): Phase?
+
+    @Upsert suspend fun upsertPhase(p: Phase)
+
+    // ---------- habits ----------
+    @Query("SELECT * FROM habits WHERE phaseId = :phaseId AND deletedAt IS NULL ORDER BY sortOrder, createdAt")
+    fun observeHabits(phaseId: String): Flow<List<Habit>>
+
+    @Query("SELECT * FROM habits WHERE phaseId = :phaseId AND deletedAt IS NULL ORDER BY sortOrder, createdAt")
+    suspend fun habits(phaseId: String): List<Habit>
+
+    @Query("SELECT * FROM habits WHERE projectId = :projectId")
+    fun observeAllHabitsOfProject(projectId: String): Flow<List<Habit>>
+
+    @Query("SELECT * FROM habits")
+    fun observeAllHabits(): Flow<List<Habit>>
+
+    @Query("SELECT * FROM habits WHERE id = :id")
+    suspend fun habit(id: String): Habit?
+
+    @Upsert suspend fun upsertHabit(h: Habit)
+
+    // ---------- tasks ----------
+    @Query("SELECT * FROM tasks WHERE phaseId = :phaseId AND deletedAt IS NULL ORDER BY status = 'DONE', sortOrder, createdAt")
+    fun observeTasksOfPhase(phaseId: String): Flow<List<TaskItem>>
+
+    @Query("SELECT * FROM tasks WHERE habitId = :habitId AND deletedAt IS NULL ORDER BY sortOrder, createdAt")
+    suspend fun tasksOfHabit(habitId: String): List<TaskItem>
+
+    @Query("SELECT * FROM tasks")
+    fun observeAllTasks(): Flow<List<TaskItem>>
+
+    @Query("SELECT * FROM tasks WHERE projectId = :projectId")
+    suspend fun allTasksOfProject(projectId: String): List<TaskItem>
+
+    @Query("SELECT * FROM tasks WHERE id = :id")
+    suspend fun task(id: String): TaskItem?
+
+    @Upsert suspend fun upsertTask(t: TaskItem)
+
+    // ---------- sessions ----------
+    @Query("SELECT * FROM sessions WHERE state != 'ENDED' AND deletedAt IS NULL LIMIT 1")
+    fun observeRunningSession(): Flow<Session?>
+
+    @Query("SELECT * FROM sessions WHERE state != 'ENDED' AND deletedAt IS NULL LIMIT 1")
+    suspend fun runningSession(): Session?
+
+    @Query("SELECT * FROM sessions WHERE id = :id")
+    suspend fun session(id: String): Session?
+
+    @Query("SELECT * FROM sessions WHERE id = :id")
+    fun observeSession(id: String): Flow<Session?>
+
+    @Query("SELECT * FROM sessions WHERE state = 'ENDED' AND reviewed = 0 AND deletedAt IS NULL ORDER BY endedAt DESC LIMIT 1")
+    fun observeUnreviewedSession(): Flow<Session?>
+
+    @Query("SELECT * FROM sessions WHERE deletedAt IS NULL ORDER BY startedAt DESC")
+    fun observeSessions(): Flow<List<Session>>
+
+    @Query("SELECT * FROM sessions WHERE projectId = :projectId AND deletedAt IS NULL ORDER BY startedAt")
+    suspend fun sessionsOfProject(projectId: String): List<Session>
+
+    @Upsert suspend fun upsertSession(s: Session)
+
+    @Query("UPDATE sessions SET lastHeartbeat = :now WHERE id = :id")
+    suspend fun heartbeat(id: String, now: Long)
+
+    // ---------- segments ----------
+    @Query("SELECT * FROM segments WHERE sessionId = :sessionId AND deletedAt IS NULL ORDER BY startedAt")
+    suspend fun segments(sessionId: String): List<Segment>
+
+    @Query("SELECT * FROM segments WHERE sessionId = :sessionId AND deletedAt IS NULL ORDER BY startedAt")
+    fun observeSegments(sessionId: String): Flow<List<Segment>>
+
+    @Query("SELECT * FROM segments WHERE sessionId = :sessionId AND endedAt IS NULL AND deletedAt IS NULL LIMIT 1")
+    suspend fun openSegment(sessionId: String): Segment?
+
+    @Query("SELECT * FROM segments WHERE id = :id")
+    suspend fun segment(id: String): Segment?
+
+    @Upsert suspend fun upsertSegment(s: Segment)
+
+    @Query("SELECT * FROM segments WHERE syncState IN ('PENDING','DELETE_PENDING') AND endedAt IS NOT NULL")
+    suspend fun segmentsToSync(): List<Segment>
+
+    @Query(
+        """SELECT seg.id AS id, seg.sessionId AS sessionId, seg.type AS type, seg.startedAt AS startedAt,
+           seg.endedAt AS endedAt, seg.reasonCategory AS reasonCategory, s.taskId AS taskId, s.habitId AS habitId,
+           s.phaseId AS phaseId, s.projectId AS projectId
+           FROM segments seg JOIN sessions s ON s.id = seg.sessionId
+           WHERE seg.deletedAt IS NULL AND s.deletedAt IS NULL
+             AND seg.startedAt < :to AND (seg.endedAt IS NULL OR seg.endedAt > :from)
+           ORDER BY seg.startedAt"""
+    )
+    fun observeSegmentRows(from: Long, to: Long): Flow<List<SegmentRow>>
+
+    // ---------- reviews ----------
+    @Query("SELECT * FROM reviews WHERE sessionId = :sessionId")
+    suspend fun review(sessionId: String): Review?
+
+    @Query("SELECT * FROM reviews WHERE sessionId = :sessionId")
+    fun observeReview(sessionId: String): Flow<Review?>
+
+    @Query("SELECT * FROM reviews")
+    fun observeReviews(): Flow<List<Review>>
+
+    @Upsert suspend fun upsertReview(r: Review)
+
+    // ---------- notes ----------
+    @Query("SELECT * FROM notes WHERE projectId = :projectId AND deletedAt IS NULL ORDER BY pinned DESC, updatedAt DESC")
+    fun observeNotes(projectId: String): Flow<List<Note>>
+
+    @Query("SELECT * FROM notes WHERE id = :id")
+    suspend fun note(id: String): Note?
+
+    @Upsert suspend fun upsertNote(n: Note)
+
+    @Query("SELECT * FROM notes WHERE taskId = :taskId AND deletedAt IS NULL ORDER BY pinned DESC, updatedAt DESC")
+    fun observeNotesOfTask(taskId: String): Flow<List<Note>>
+
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL ORDER BY pinned DESC, updatedAt DESC")
+    fun observeAllNotes(): Flow<List<Note>>
+
+    @Query("""SELECT * FROM notes WHERE deletedAt IS NULL AND (title LIKE '%' || :q || '%' OR body LIKE '%' || :q || '%')
+              ORDER BY pinned DESC, updatedAt DESC""")
+    suspend fun searchNotes(q: String): List<Note>
+
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND title = :title COLLATE NOCASE LIMIT 1")
+    suspend fun noteByTitle(title: String): Note?
+
+    @Query("SELECT taskId, COUNT(*) AS n FROM notes WHERE deletedAt IS NULL AND taskId IS NOT NULL GROUP BY taskId")
+    fun observeNoteCounts(): Flow<List<NoteCount>>
+
+    // ---------- time per task ----------
+    @Query("SELECT taskId, SUM(focusMs) AS focusMs, COUNT(*) AS sessions FROM sessions WHERE deletedAt IS NULL GROUP BY taskId")
+    fun observeTaskTimes(): Flow<List<TaskTime>>
+
+    @Query("SELECT taskId, SUM(focusMs) AS focusMs, COUNT(*) AS sessions FROM sessions WHERE deletedAt IS NULL GROUP BY taskId")
+    suspend fun taskTimes(): List<TaskTime>
+
+    // ---------- task dependencies ----------
+    @Query("SELECT * FROM task_dependencies WHERE deletedAt IS NULL")
+    fun observeDependencies(): Flow<List<TaskDependency>>
+
+    @Query("SELECT * FROM task_dependencies WHERE deletedAt IS NULL")
+    suspend fun dependencies(): List<TaskDependency>
+
+    @Query("SELECT * FROM task_dependencies WHERE taskId = :taskId AND deletedAt IS NULL")
+    suspend fun dependenciesOf(taskId: String): List<TaskDependency>
+
+    @Query("UPDATE task_dependencies SET deletedAt = :now WHERE taskId = :taskId AND deletedAt IS NULL")
+    suspend fun clearDependenciesOf(taskId: String, now: Long)
+
+    @Upsert suspend fun upsertDependency(d: TaskDependency)
+
+    // ---------- flashcards ----------
+    @Query("SELECT * FROM decks WHERE projectId = :projectId AND deletedAt IS NULL ORDER BY name COLLATE NOCASE")
+    fun observeDecks(projectId: String): Flow<List<Deck>>
+
+    @Query("SELECT * FROM decks WHERE deletedAt IS NULL ORDER BY name COLLATE NOCASE")
+    suspend fun decks(): List<Deck>
+
+    @Query("SELECT * FROM decks WHERE id = :id")
+    suspend fun deck(id: String): Deck?
+
+    @Query("SELECT * FROM decks WHERE id = :id")
+    fun observeDeck(id: String): Flow<Deck?>
+
+    @Upsert suspend fun upsertDeck(d: Deck)
+
+    @Query("SELECT * FROM cards WHERE deckId = :deckId AND deletedAt IS NULL ORDER BY createdAt")
+    fun observeCards(deckId: String): Flow<List<Card>>
+
+    @Query("SELECT * FROM cards WHERE deckId = :deckId AND deletedAt IS NULL ORDER BY createdAt")
+    suspend fun cards(deckId: String): List<Card>
+
+    @Query("SELECT * FROM cards WHERE deckId = :deckId AND deletedAt IS NULL AND suspended = 0 AND due <= :now ORDER BY due")
+    suspend fun dueCards(deckId: String, now: Long): List<Card>
+
+    @Query("SELECT * FROM cards WHERE id = :id")
+    suspend fun card(id: String): Card?
+
+    @Upsert suspend fun upsertCard(c: Card)
+
+    @Query("SELECT * FROM cards WHERE taskId = :taskId AND deletedAt IS NULL ORDER BY createdAt")
+    fun observeCardsOfTask(taskId: String): kotlinx.coroutines.flow.Flow<List<Card>>
+    @Query("SELECT * FROM cards WHERE taskId = :taskId AND deletedAt IS NULL ORDER BY createdAt")
+    suspend fun cardsOfTask(taskId: String): List<Card>
+    @Query("SELECT * FROM cards WHERE reverseOf = :cardId AND deletedAt IS NULL LIMIT 1")
+    suspend fun reverseCard(cardId: String): Card?
+    @Query("SELECT * FROM decks WHERE taskId = :taskId AND deletedAt IS NULL LIMIT 1")
+    suspend fun deckOfTask(taskId: String): Deck?
+    @Query("SELECT taskId, COUNT(*) AS n FROM cards WHERE taskId IS NOT NULL AND deletedAt IS NULL GROUP BY taskId")
+    fun observeCardCounts(): kotlinx.coroutines.flow.Flow<List<NoteCount>>
+    @Query("SELECT * FROM card_reviews WHERE cardId = :cardId ORDER BY at, id")
+    suspend fun reviewsOfCard(cardId: String): List<CardReview>
+    @Query("SELECT * FROM card_reviews WHERE id = :id")
+    suspend fun cardReview(id: String): CardReview?
+    @Query("SELECT * FROM cards WHERE state = 'NEW' AND reps > 0")
+    suspend fun cardsToConvert(): List<Card>
+    /** Cards answered for the first time since [from] (counts against the new-cards limit). */
+    @Query("SELECT COUNT(DISTINCT r.cardId) FROM card_reviews r WHERE r.at >= :from AND NOT EXISTS (SELECT 1 FROM card_reviews p WHERE p.cardId = r.cardId AND p.at < :from)")
+    suspend fun newCardsStudiedSince(from: Long): Int
+    @Query("SELECT * FROM cards WHERE deletedAt IS NULL AND deckId IN (SELECT id FROM decks WHERE projectId = :projectId AND deletedAt IS NULL)")
+    suspend fun cardsOfProject(projectId: String): List<Card>
+    @Query("SELECT * FROM cards WHERE deletedAt IS NULL AND deckId IN (SELECT id FROM decks WHERE projectId = :projectId AND deletedAt IS NULL)")
+    fun observeCardsOfProject(projectId: String): kotlinx.coroutines.flow.Flow<List<Card>>
+
+    // ---------- sync ----------
+    @Query("SELECT MAX(m) FROM (SELECT MAX(syncSeq) AS m FROM cards UNION ALL SELECT MAX(syncSeq) FROM decks UNION ALL SELECT MAX(syncSeq) FROM notes UNION ALL SELECT MAX(syncSeq) FROM card_reviews)")
+    suspend fun maxSyncSeq(): Long?
+    @Query("SELECT * FROM cards WHERE syncSeq > :since ORDER BY syncSeq LIMIT :limit") suspend fun cardsAfter(since: Long, limit: Int): List<Card>
+    @Query("SELECT * FROM decks WHERE syncSeq > :since ORDER BY syncSeq LIMIT :limit") suspend fun decksAfter(since: Long, limit: Int): List<Deck>
+    @Query("SELECT * FROM notes WHERE syncSeq > :since ORDER BY syncSeq LIMIT :limit") suspend fun notesAfter(since: Long, limit: Int): List<Note>
+    @Query("SELECT * FROM card_reviews WHERE syncSeq > :since ORDER BY syncSeq LIMIT :limit") suspend fun reviewsAfter(since: Long, limit: Int): List<CardReview>
+
+    @Insert suspend fun insertCardReview(r: CardReview)
+
+    @Query("""SELECT deckId, COUNT(*) AS total, SUM(CASE WHEN due <= :now AND suspended = 0 THEN 1 ELSE 0 END) AS due
+              FROM cards WHERE deletedAt IS NULL GROUP BY deckId""")
+    fun observeDeckCounts(now: Long): Flow<List<DeckCount>>
+
+    @Query("SELECT * FROM card_reviews ORDER BY at")
+    fun observeCardReviews(): Flow<List<CardReview>>
+
+    // ---------- link previews ----------
+    @Query("SELECT * FROM link_previews WHERE url = :url")
+    suspend fun linkPreview(url: String): LinkPreview?
+
+    @Upsert suspend fun upsertLinkPreview(p: LinkPreview)
+
+    // ---------- event log ----------
+    @Insert suspend fun log(e: EventLog)
+
+    // ---------- backup and restore (raw table access) ----------
+    @Query("SELECT * FROM projects") suspend fun allProjects(): List<Project>
+    @Query("SELECT * FROM phases") suspend fun allPhases(): List<Phase>
+    @Query("SELECT * FROM habits") suspend fun allHabits(): List<Habit>
+    @Query("SELECT * FROM tasks") suspend fun allTasks(): List<TaskItem>
+    @Query("SELECT * FROM sessions") suspend fun allSessions(): List<Session>
+    @Query("SELECT * FROM segments") suspend fun allSegments(): List<Segment>
+    @Query("SELECT * FROM segments WHERE deletedAt IS NULL ORDER BY startedAt") fun observeAllSegments(): Flow<List<Segment>>
+    @Query("SELECT * FROM reviews") suspend fun allReviews(): List<Review>
+    @Query("SELECT * FROM notes") suspend fun allNotes(): List<Note>
+    @Query("SELECT * FROM event_log ORDER BY id") suspend fun allEvents(): List<EventLog>
+    @Query("SELECT * FROM event_log WHERE id > :afterId ORDER BY id LIMIT :limit") suspend fun eventsAfter(afterId: Long, limit: Int): List<EventLog>
+    @Query("SELECT * FROM task_dependencies") suspend fun allDependencies(): List<TaskDependency>
+    @Query("SELECT * FROM decks") suspend fun allDecks(): List<Deck>
+    @Query("SELECT * FROM cards") suspend fun allCards(): List<Card>
+    @Query("SELECT * FROM card_reviews") suspend fun allCardReviews(): List<CardReview>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertProjects(x: List<Project>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertPhases(x: List<Phase>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertHabits(x: List<Habit>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTasks(x: List<TaskItem>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertSessions(x: List<Session>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertSegments(x: List<Segment>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertReviews(x: List<Review>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertNotes(x: List<Note>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertEvents(x: List<EventLog>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertDependencies(x: List<TaskDependency>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertDecks(x: List<Deck>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertCards(x: List<Card>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertCardReviews(x: List<CardReview>)
+
+    @Query("DELETE FROM projects") suspend fun clearProjects()
+    @Query("DELETE FROM phases") suspend fun clearPhases()
+    @Query("DELETE FROM habits") suspend fun clearHabits()
+    @Query("DELETE FROM tasks") suspend fun clearTasks()
+    @Query("DELETE FROM sessions") suspend fun clearSessions()
+    @Query("DELETE FROM segments") suspend fun clearSegments()
+    @Query("DELETE FROM reviews") suspend fun clearReviews()
+    @Query("DELETE FROM notes") suspend fun clearNotes()
+    @Query("DELETE FROM event_log") suspend fun clearEvents()
+    @Query("DELETE FROM task_dependencies") suspend fun clearDependencies()
+    @Query("DELETE FROM decks") suspend fun clearDecks()
+    @Query("DELETE FROM cards") suspend fun clearCards()
+    @Query("DELETE FROM card_reviews") suspend fun clearCardReviews()
+    @Query("DELETE FROM rewards") suspend fun clearRewards()
+
+    // ----- rewards -----
+    @Upsert suspend fun upsertReward(r: Reward)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertRewards(l: List<Reward>)
+    @Query("SELECT * FROM rewards") suspend fun allRewards(): List<Reward>
+    @Query("SELECT * FROM rewards WHERE targetType = :type AND targetId = :id AND deletedAt IS NULL LIMIT 1") suspend fun rewardFor(type: String, id: String): Reward?
+    @Query("SELECT * FROM rewards WHERE projectId = :projectId AND deletedAt IS NULL ORDER BY createdAt") fun observeRewards(projectId: String): kotlinx.coroutines.flow.Flow<List<Reward>>
+    @Query("SELECT * FROM rewards WHERE deletedAt IS NULL ORDER BY createdAt") fun observeAllRewards(): kotlinx.coroutines.flow.Flow<List<Reward>>
+
+    // ---------- trash purge (30 days) ----------
+    @Query("DELETE FROM notes WHERE deletedAt IS NOT NULL AND deletedAt < :before") suspend fun purgeNotes(before: Long)
+    @Query("DELETE FROM tasks WHERE deletedAt IS NOT NULL AND deletedAt < :before AND id NOT IN (SELECT taskId FROM sessions)") suspend fun purgeTasks(before: Long)
+}

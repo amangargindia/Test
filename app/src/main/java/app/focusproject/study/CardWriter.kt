@@ -1,0 +1,206 @@
+package app.focusproject.study
+
+import android.content.Context
+import androidx.core.content.edit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** A ready-made card style the user can start from and then change. */
+data class CardTemplate(val name: String, val text: String)
+
+/**
+ * Settings for the AI card writer. Any service that speaks the OpenAI chat completions format
+ * works (OpenAI, OpenRouter, a local server). The key lives in its own file, "secrets", which is
+ * left out of every backup: Android backup, device transfer, the backup folder and Google Drive.
+ */
+class AiSettings(context: Context) {
+    private val sp = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val secrets = context.getSharedPreferences(SECRETS_FILE, Context.MODE_PRIVATE)
+
+    var baseUrl: String
+        get() = sp.getString("aiBaseUrl", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_URL
+        set(v) = sp.edit { putString("aiBaseUrl", v.trim().trimEnd('/')) }
+    var model: String
+        get() = sp.getString("aiModel", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_MODEL
+        set(v) = sp.edit { putString("aiModel", v.trim()) }
+    var template: String
+        get() = sp.getString("aiTemplate", null)?.takeIf { it.isNotBlank() } ?: TEMPLATES.first().text
+        set(v) = sp.edit { putString("aiTemplate", v) }
+    /** Use the AI writer for "make cards from that". Off falls back to the offline maker. */
+    var enabled: Boolean
+        get() = sp.getBoolean("aiCardsEnabled", true)
+        set(v) = sp.edit { putBoolean("aiCardsEnabled", v) }
+    var key: String
+        get() = secrets.getString("aiKey", "") ?: ""
+        set(v) = secrets.edit { putString("aiKey", v.trim()) }
+
+    val ready get() = enabled && key.isNotBlank() && baseUrl.isNotBlank() && model.isNotBlank()
+
+    companion object {
+        const val SECRETS_FILE = "secrets"
+        const val DEFAULT_URL = "https://api.openai.com/v1"
+        const val DEFAULT_MODEL = "gpt-6-luna"
+        val TEMPLATES = listOf(
+            CardTemplate("Question, answer and examples", """
+                Front: one clear question that tests a single idea. Start with What, Why, How or When where it fits.
+                Back: the answer in one or two short sentences, then a blank line, then "Example:" and one concrete example.
+                If a second example really helps, add it on a new line starting with "Example:".
+            """.trimIndent()),
+            CardTemplate("Short and sharp", """
+                Front: a short question, under 12 words.
+                Back: the answer in as few words as possible. No examples.
+            """.trimIndent()),
+            CardTemplate("Explain why", """
+                Front: a "Why" or "How" question about the idea.
+                Back: the answer in two or three sentences that give the reason, then a blank line and "Example:" with one example.
+            """.trimIndent()),
+            CardTemplate("Term and definition", """
+                Front: just the term.
+                Back: the definition in one sentence, then a blank line and "Example:" with one example of the term in use.
+            """.trimIndent()),
+        )
+    }
+}
+
+/**
+ * Turns messy speech into clean flashcards with a chat model. What is said can be in any order,
+ * repeat itself or mix several facts; the model sorts it into cards that follow the user's
+ * template. Cards come back as drafts for the user to check before anything is saved.
+ */
+class CardWriter(private val settings: AiSettings) {
+
+    class Failed(message: String) : IOException(message)
+
+    suspend fun write(speech: String, topic: String? = null): List<Draft> {
+        val content = AiChat(settings).complete(systemPrompt(settings.template), userPrompt(speech, topic))
+        return parseCards(content).ifEmpty { throw Failed("The AI found nothing to make a card from") }
+    }
+
+    companion object {
+        fun systemPrompt(template: String) = """
+            You turn a student's spoken notes into flashcards. The notes come from speech recognition: they may be
+            out of order, repeat themselves, change their mind, contain filler words or say "question" and "answer"
+            in odd places. Work out the facts the student means and write one card per idea. Correct obvious
+            speech recognition mistakes. Do not invent facts that are not in the notes, except for examples
+            when the card style asks for them. Skip anything that is not a fact worth learning.
+
+            Card style chosen by the student:
+            $template
+
+            Reply with JSON only, in this shape:
+            {"cards": [{"front": "...", "back": "...", "reverse": false}]}
+            Set "reverse" to true only if the student asked for a reverse card for that idea.
+        """.trimIndent()
+
+        fun userPrompt(speech: String, topic: String?) = buildString {
+            if (!topic.isNullOrBlank()) append("Topic: ").append(topic.trim()).append("\n\n")
+            append("Spoken notes:\n").append(speech.trim())
+        }
+
+        /** A plain sentence for an HTTP error, with the service's own message when it sent one. */
+        fun describe(code: Int, body: String): String {
+            val msg = runCatching {
+                val o = Json.parseToJsonElement(body).jsonObject
+                ((o["error"] as? JsonObject)?.get("message") ?: o["message"] ?: o["error"])?.jsonPrimitive?.content
+            }.getOrNull()?.take(200)
+            val what = when (code) {
+                401, 403 -> "The API key was not accepted"
+                404 -> "The address or model name was not found"
+                429 -> "The AI service says too many requests, or the account has no credit left"
+                in 500..599 -> "The AI service had a problem ($code). Try again in a minute"
+                else -> "The AI service answered with error $code"
+            }
+            return if (msg.isNullOrBlank()) what else "$what: $msg"
+        }
+
+        /** Reads the model's reply. Tolerates code fences, extra text around the JSON and a bare list. */
+        fun parseCards(content: String): List<Draft> {
+            val text = content.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+            val element = runCatching { Json.parseToJsonElement(text) }.getOrNull()
+                ?: Regex("""\{[\s\S]*\}|\[[\s\S]*\]""").find(text)?.let { runCatching { Json.parseToJsonElement(it.value) }.getOrNull() }
+                ?: return emptyList()
+            val list = when (element) {
+                is JsonArray -> element
+                is JsonObject -> (element["cards"] ?: element["flashcards"]) as? JsonArray ?: if ("front" in element) JsonArray(listOf(element)) else null
+                else -> null
+            } ?: return emptyList()
+            return list.mapNotNull { e ->
+                val o = e as? JsonObject ?: return@mapNotNull null
+                fun str(vararg k: String) = k.firstNotNullOfOrNull { (o[it] as? JsonPrimitive)?.contentOrNull?.trim() }.orEmpty()
+                var back = str("back", "answer")
+                // Some models put examples in their own field even when asked not to.
+                val examples = when (val ex = o["examples"] ?: o["example"]) {
+                    is JsonArray -> ex.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
+                    is JsonPrimitive -> listOfNotNull(ex.contentOrNull?.trim())
+                    else -> emptyList()
+                }.filter { it.isNotBlank() && it !in back }
+                if (examples.isNotEmpty()) back += "\n\n" + examples.joinToString("\n") { "Example: ${it.removePrefix("Example:").trim()}" }
+                Draft(str("front", "question"), back, (o["reverse"] as? JsonPrimitive)?.booleanOrNull ?: false).takeIf { it.complete }
+            }
+        }
+    }
+}
+
+/**
+ * One request to an OpenAI-compatible chat completions service with the user's AI settings.
+ * Returns the reply's text; errors become [CardWriter.Failed] with a message fit to show.
+ */
+class AiChat(private val settings: AiSettings) {
+    suspend fun complete(system: String, user: String, json: Boolean = true): String = withContext(Dispatchers.IO) {
+        if (settings.key.isBlank()) throw CardWriter.Failed("Add your API key in AI writer settings")
+        val body = buildJsonObject {
+            put("model", settings.model)
+            put("messages", buildJsonArray {
+                add(buildJsonObject { put("role", "system"); put("content", system) })
+                add(buildJsonObject { put("role", "user"); put("content", user) })
+            })
+            if (json) put("response_format", buildJsonObject { put("type", "json_object") })
+        }
+        val reply = post("${settings.baseUrl.trimEnd('/')}/chat/completions", body.toString())
+        runCatching {
+            Json.parseToJsonElement(reply).jsonObject["choices"]!!.jsonArray[0].jsonObject["message"]!!.jsonObject["content"]!!.jsonPrimitive.content
+        }.getOrElse { throw CardWriter.Failed("The AI service sent an answer the app could not read") }
+    }
+
+    private fun post(url: String, json: String): String {
+        val c = try { URL(url).openConnection() as HttpURLConnection } catch (e: Exception) { throw CardWriter.Failed("The address is not valid: $url") }
+        c.requestMethod = "POST"
+        c.connectTimeout = 20_000
+        c.readTimeout = 120_000
+        c.doOutput = true
+        c.setRequestProperty("Content-Type", "application/json")
+        c.setRequestProperty("Authorization", "Bearer ${settings.key}")
+        try {
+            c.outputStream.use { it.write(json.toByteArray()) }
+            val code = c.responseCode
+            val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw CardWriter.Failed(CardWriter.describe(code, text))
+            return text
+        } catch (e: CardWriter.Failed) {
+            throw e
+        } catch (e: java.net.UnknownHostException) {
+            throw CardWriter.Failed("No internet connection, or the address is wrong")
+        } catch (e: java.net.SocketTimeoutException) {
+            throw CardWriter.Failed("The AI service took too long to answer")
+        } catch (e: IOException) {
+            throw CardWriter.Failed("Could not reach the AI service: ${e.message ?: "network error"}")
+        } finally {
+            c.disconnect()
+        }
+    }
+}

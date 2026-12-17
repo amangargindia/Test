@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_timer_name">Focus timer</string>
+    <string name="widget_timer_description">The running session with a live clock and buttons to take a break, resume and end. When idle: today\'s time, streak and tasks to start.</string>
+    <string name="widget_today_name">Today</string>
+    <string name="widget_today_description">Today\'s focus, streak, goals, tasks due, cards to study, the next reward and the last seven days.</string>
+    <string name="widget_tasks_name">Tasks</string>
+    <string name="widget_tasks_description">Open tasks of the current phase with due dates. Tick one off, or tap play to start it.</string>
+    <string name="widget_cards_name">Flashcards</string>
+    <string name="widget_cards_description">Study the next due card on the home screen: show the answer, then grade it.</string>
+    <string name="widget_quick_name">Quick actions</string>
+    <string name="widget_quick_description">One tap to write a note, dictate a voice note, study cards or see what is due.</string>
+</resources>
