@@ -14,8 +14,8 @@ android {
         applicationId = "app.focusproject"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 5
+        versionName = "1.4.0"
         ndk {
             // Phones (64-bit ARM) and the 64-bit emulator.
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -71,6 +71,14 @@ android {
     }
     // Room schema history, readable by the migration tests (debug only; release is unaffected).
     sourceSets.getByName("debug").assets.srcDir("$projectDir/schemas")
+    packaging {
+        jniLibs {
+            // sherpa-onnx's C and C++ APIs are not used; the app talks to it through its JNI library.
+            excludes += listOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")
+            // Natural voices are for phones (64-bit ARM); the x86_64 emulator falls back to the phone voice.
+            excludes += listOf("lib/x86_64/libonnxruntime.so", "lib/x86_64/libsherpa-onnx-jni.so")
+        }
+    }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -110,6 +118,8 @@ dependencies {
     implementation("androidx.glance:glance-appwidget:1.1.1")
     implementation("androidx.glance:glance-material3:1.1.1")
     implementation("androidx.work:work-runtime-ktx:2.10.5")
+    // On-phone natural voices (Kokoro, Piper) through ONNX Runtime.
+    implementation("com.github.k2-fsa:sherpa-onnx:1.13.4")
     // Google sign-in consent for the Drive backup (drive.file scope only).
     implementation("com.google.android.gms:play-services-auth:21.6.0")
 

@@ -31,6 +31,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
     lateinit var links: app.focusproject.notes.LinkPreviews; private set
     val api by lazy { app.focusproject.api.ApiServer(this) }
     val models by lazy { app.focusproject.voice.ModelStore(this, appScope) }
+    val voices by lazy { app.focusproject.tts.VoiceStore(this) }
     val whisper by lazy { app.focusproject.voice.WhisperEngine(models) }
     val drive by lazy { app.focusproject.backup.DriveSync(this) }
     /** Last problem starting AI access, shown in Settings. */
@@ -50,7 +51,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         repo = Repository(db).also { r -> r.deviceId = prefs.deviceId; r.fsrsParams = { prefs.fsrsParams() } }
         backup = BackupManager(this, db, repo, prefs)
         calendar = CalendarSync(this, repo, prefs)
-        speaker = Speaker(this, prefs)
+        speaker = Speaker(this, prefs, voices)
         timer = TimerController(this)
         links = app.focusproject.notes.LinkPreviews(this, db.dao())
 

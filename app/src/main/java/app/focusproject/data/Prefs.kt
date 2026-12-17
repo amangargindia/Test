@@ -128,6 +128,17 @@ class Prefs(context: Context) {
         get() = sp.getString("ttsVoice", null)
         set(v) { sp.edit { putString("ttsVoice", v) }; bump() }
 
+    /** Speak with a downloaded open-source voice instead of the phone's engine. */
+    var ttsNatural: Boolean
+        get() = sp.getBoolean("ttsNatural", true)
+        set(v) { sp.edit { putBoolean("ttsNatural", v) }; bump() }
+    var naturalVoice: String?
+        get() = sp.getString("naturalVoice", null)
+        set(v) { sp.edit { putString("naturalVoice", v) }; bump() }
+    var naturalSpeaker: Int
+        get() = sp.getInt("naturalSpeaker", 3)
+        set(v) { sp.edit { putInt("naturalSpeaker", v) }; bump() }
+
     var ttsEngine: String?
         get() = sp.getString("ttsEngine", null)
         set(v) { sp.edit { putString("ttsEngine", v) }; bump() }

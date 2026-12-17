@@ -23,6 +23,8 @@
   times, checks free space first and shows the real error. Still to confirm on the phone.
 
 ## Notes sync with the Kindle companion
+- Planned next (paused at the user's request): line-by-line merge of notes edited on both sides,
+  importing KOReader highlights as notes, and the KOReader plugin itself.
 - Notes already have a sync sequence and are included in sync_pull / sync_push (latest edit wins).
 - Still to do when the companion is built:
   - Merge edits made on both sides at once (keep both copies, or merge Markdown by line) instead of
@@ -58,7 +60,8 @@
   pitch, and the phone's voice kept as a fallback.
 - Candidates to compare when building it: Kokoro (82M), Piper and other voices that run through
   sherpa-onnx on Android. Check how natural each sounds, its size, speed on a phone, languages and licence.
-- Not started.
+- Done in 1.4.0: Settings, Spoken coach, Natural voice. Kokoro (19 voices, American, British and Hindi)
+  and four Piper voices, downloaded once and run on the phone. The phone's voice is the fallback.
 
 ## Better widgets
 - The current widgets look bare and do little. Redesign them to look polished (Material You colours,
@@ -68,4 +71,6 @@
   tasks, ticked off in place; flashcards due, and quick review on the widget; streak and weekly chart;
   quick note or voice note; reward progress.
 - Several sizes, each with a layout that makes use of the space.
-- Not started.
+- Done in 1.4.0: redesigned Timer, Today and Tasks widgets (tick off tasks, due dates, rewards, cards
+  due) and two new ones: Flashcards (review on the home screen) and Quick actions (note, voice note,
+  study, due).

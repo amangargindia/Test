@@ -16,7 +16,7 @@ import java.util.UUID
  * high-quality neural voices (for example Google's "network" or premium voices) and lets
  * the user pick any installed engine and voice. Speech ducks other audio while it plays.
  */
-class Speaker(private val context: Context, private val prefs: Prefs) {
+class Speaker(private val context: Context, private val prefs: Prefs, private val voices: VoiceStore? = null) {
     private var tts: TextToSpeech? = null
     private var ready = false
     private val queue = mutableListOf<String>()
@@ -27,6 +27,19 @@ class Speaker(private val context: Context, private val prefs: Prefs) {
         .build()
     private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(attrs).build()
+
+    private val natural by lazy { NaturalSpeaker(attrs) { audio.abandonAudioFocusRequest(focusRequest) } }
+
+    /** The downloaded voice to use, or null to use the phone's engine. */
+    private fun naturalChoice(): Triple<NaturalVoice, java.io.File, Persona>? {
+        if (!prefs.ttsNatural || voices == null) return null
+        val v = NaturalVoices.byId(prefs.naturalVoice)?.takeIf { voices.installed(it) } ?: return null
+        val p = v.speakers.firstOrNull { it.id == prefs.naturalSpeaker } ?: v.speakers.first()
+        return Triple(v, voices.folder(v), p)
+    }
+
+    /** Why the natural voice is not speaking, if it failed to load. */
+    val naturalError get() = if (naturalChoice() != null) natural.lastError else null
 
     @Synchronized
     private fun ensure() {
@@ -68,6 +81,13 @@ class Speaker(private val context: Context, private val prefs: Prefs) {
 
     fun say(text: String, force: Boolean = false) {
         if (!prefs.ttsEnabled && !force) return
+        naturalChoice()?.let { (v, folder, p) ->
+            if (natural.lastError == null) { // after a failure, the phone voice speaks until settings change
+                audio.requestAudioFocus(focusRequest)
+                natural.say(text, v, folder, p, prefs.ttsRate)
+                return
+            }
+        }
         synchronized(this) {
             ensure()
             if (ready) speakNow(text) else queue += text
@@ -79,15 +99,17 @@ class Speaker(private val context: Context, private val prefs: Prefs) {
         tts?.speak(text, TextToSpeech.QUEUE_ADD, null, UUID.randomUUID().toString())
     }
 
-    fun stop() { tts?.stop() }
+    fun stop() { tts?.stop(); if (naturalChoice() != null) natural.stop() }
 
     /** True while something is being spoken or waiting to be spoken. */
-    fun isSpeaking(): Boolean = synchronized(this) { queue.isNotEmpty() } || tts?.isSpeaking == true
+    fun isSpeaking(): Boolean = synchronized(this) { queue.isNotEmpty() } || tts?.isSpeaking == true ||
+        (voices != null && prefs.ttsNatural && natural.speaking)
 
     /** Re-create the engine after settings change (engine, voice, rate). */
     @Synchronized
     fun reload() {
         tts?.shutdown(); tts = null; ready = false
+        if (voices != null) { natural.stop(); natural.clearError() }
         ensure()
     }
 

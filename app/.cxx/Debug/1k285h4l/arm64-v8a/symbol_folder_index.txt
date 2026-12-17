@@ -1,0 +1,1 @@
+/home/user/Test/app/build/intermediates/cxx/Debug/1k285h4l/obj/arm64-v8a

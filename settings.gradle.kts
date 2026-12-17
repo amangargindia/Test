@@ -12,6 +12,8 @@ dependencyResolutionManagement {
         google()
         maven("https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
+        // sherpa-onnx (on-phone natural voices) is published here.
+        maven("https://jitpack.io") { content { includeGroup("com.github.k2-fsa") } }
     }
 }
 rootProject.name = "FocusProject"

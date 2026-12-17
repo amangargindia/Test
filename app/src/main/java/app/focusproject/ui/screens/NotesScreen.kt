@@ -238,7 +238,7 @@ fun NotebookScreen(vm: AppViewModel, nav: NavHostController, taskId: String) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, newTaskId: String? = null, newTitle: String? = null) {
+fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, newTaskId: String? = null, newTitle: String? = null, startVoice: Boolean = false) {
     val project by vm.activeProject.collectAsStateWithLifecycle()
     val taskById by vm.taskById.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -342,7 +342,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                         onTag = { vm.noteSearch.value = "#$it"; nav.navigate(Routes.NOTES) { popUpTo(Routes.HOME) } })
                 }
             } else {
-                FormatBar(dictation, onError = { vm.toast(it) }, onDictated = { phrase ->
+                FormatBar(dictation, startVoice, onError = { vm.toast(it) }, onDictated = { phrase ->
                     val (t, c) = insertPhrase(body.text, body.selection.end, phrase)
                     body = TextFieldValue(t, TextRange(c))
                 }) { edit -> body = edit(body) }
@@ -369,10 +369,10 @@ private data class Snapshot(val title: String, val body: String, val pinned: Boo
 
 /** Formatting buttons that wrap the selection or start a line, plus the dictation button. */
 @Composable
-private fun FormatBar(dictation: DictationState, onError: (String) -> Unit, onDictated: (String) -> Unit, apply: ((TextFieldValue) -> TextFieldValue) -> Unit) {
+private fun FormatBar(dictation: DictationState, startVoice: Boolean, onError: (String) -> Unit, onDictated: (String) -> Unit, apply: ((TextFieldValue) -> TextFieldValue) -> Unit) {
     Surface(tonalElevation = 2.dp) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            MicButton(dictation, onError, onDictated)
+            MicButton(dictation, onError, startVoice, onDictated)
             IconButton(onClick = { apply { wrap(it, "**") } }) { Icon(Icons.Outlined.FormatBold, "Bold") }
             IconButton(onClick = { apply { wrap(it, "*") } }) { Icon(Icons.Outlined.FormatItalic, "Italic") }
             IconButton(onClick = { apply { linePrefix(it, "## ") } }) { Icon(Icons.Outlined.Title, "Heading") }

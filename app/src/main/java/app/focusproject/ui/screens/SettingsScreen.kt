@@ -254,11 +254,14 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                     ToggleRow("Announce breaks and Pomodoro transitions", prefs.speakTransitions) { prefs.speakTransitions = it }
                     ToggleRow("Announce session end", prefs.speakEnd) { prefs.speakEnd = it }
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    NaturalVoiceSection(app)
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     Text("Speed ${"%.1f".format(prefs.ttsRate)}x", style = MaterialTheme.typography.labelLarge)
                     Slider(prefs.ttsRate, { prefs.ttsRate = (it * 10).toInt() / 10f }, valueRange = 0.5f..2f, onValueChangeFinished = { app.speaker.reload() })
                     Text("Pitch ${"%.1f".format(prefs.ttsPitch)}", style = MaterialTheme.typography.labelLarge)
                     Slider(prefs.ttsPitch, { prefs.ttsPitch = (it * 10).toInt() / 10f }, valueRange = 0.5f..2f, onValueChangeFinished = { app.speaker.reload() })
-                    Text("Voice: ${prefs.ttsVoice ?: "best available"}", style = MaterialTheme.typography.bodyMedium)
+                    Text(if (prefs.ttsNatural && app.voices.installedVoices().isNotEmpty()) "Phone voice (used if the natural voice is off or fails): ${prefs.ttsVoice ?: "best available"}"
+                        else "Voice: ${prefs.ttsVoice ?: "best available"}", style = MaterialTheme.typography.bodyMedium)
                     Row {
                         TextButton(onClick = { showVoices = true }) { Text("Choose voice") }
                         TextButton(onClick = { showEngines = true }) { Text("Engine") }

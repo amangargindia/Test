@@ -129,50 +129,58 @@ class ModelStore(context: Context, private val scope: CoroutineScope) {
         else -> t.message ?: t.javaClass.simpleName
     }
 
-    private suspend fun fetch(url: String, target: File, id: String, progress: ((Long, Long) -> Unit)?) {
-        val part = File(target.path + ".part")
-        var location = url
-        repeat(6) { // follow redirects ourselves, keeping the Range header
-            val have = if (part.exists()) part.length() else 0L
-            val c = (URL(location).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = false
-                connectTimeout = 30_000; readTimeout = 90_000
-                setRequestProperty("User-Agent", "FocusStudy/1 (Android)")
-                if (have > 0) setRequestProperty("Range", "bytes=$have-")
-            }
-            when (val code = c.responseCode) {
-                in 300..399 -> { location = URL(URL(location), c.getHeaderField("Location")).toString(); c.disconnect(); return@repeat }
-                416 -> { c.disconnect(); part.renameTo(target); return } // already complete
-                200, 206 -> {
-                    val resume = code == 206
-                    val start = if (resume) have else 0L
-                    val total = start + c.contentLengthLong.coerceAtLeast(0)
-                    RandomAccessFile(part, "rw").use { out ->
-                        if (!resume) out.setLength(0)
-                        out.seek(start)
-                        c.inputStream.use { input ->
-                            val buf = ByteArray(256 * 1024)
-                            var done = start
-                            var last = 0L
-                            while (true) {
-                                if (!kotlinx.coroutines.currentCoroutineContext().isActive) throw kotlinx.coroutines.CancellationException()
-                                val n = input.read(buf)
-                                if (n < 0) break
-                                out.write(buf, 0, n)
-                                done += n
-                                if (done - last > 256 * 1024) { last = done; if (progress != null) { _state.value = DownloadState.Running(id, done, total); progress(done, total) } }
-                            }
-                            if (total > 0 && done < total) error("Download stopped early; try again to continue")
-                        }
-                    }
-                    if (!part.renameTo(target)) error("Could not save the model")
-                    return
-                }
-                else -> { c.disconnect(); error(if (code == 404) "Model not found on the server (404)" else "Server answered $code") }
-            }
+    private suspend fun fetch(url: String, target: File, id: String, progress: ((Long, Long) -> Unit)?) =
+        downloadFile(url, target) { done, total -> if (progress != null) { _state.value = DownloadState.Running(id, done, total); progress(done, total) } }
+}
+
+/**
+ * Downloads [url] to [target], resuming a ".part" file left by an earlier try and following
+ * redirects by hand so the Range header is kept. The file only appears once it is complete.
+ */
+suspend fun downloadFile(url: String, target: File, progress: ((Long, Long) -> Unit)? = null) {
+    val part = File(target.path + ".part")
+    target.parentFile?.mkdirs()
+    var location = url
+    repeat(6) { // follow redirects ourselves, keeping the Range header
+        val have = if (part.exists()) part.length() else 0L
+        val c = (URL(location).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+            connectTimeout = 30_000; readTimeout = 90_000
+            setRequestProperty("User-Agent", "FocusStudy/1 (Android)")
+            if (have > 0) setRequestProperty("Range", "bytes=$have-")
         }
-        error("Too many redirects")
+        when (val code = c.responseCode) {
+            in 300..399 -> { location = URL(URL(location), c.getHeaderField("Location")).toString(); c.disconnect(); return@repeat }
+            416 -> { c.disconnect(); part.renameTo(target); return } // already complete
+            200, 206 -> {
+                val resume = code == 206
+                val start = if (resume) have else 0L
+                val total = start + c.contentLengthLong.coerceAtLeast(0)
+                RandomAccessFile(part, "rw").use { out ->
+                    if (!resume) out.setLength(0)
+                    out.seek(start)
+                    c.inputStream.use { input ->
+                        val buf = ByteArray(256 * 1024)
+                        var done = start
+                        var last = 0L
+                        while (true) {
+                            if (!kotlinx.coroutines.currentCoroutineContext().isActive) throw kotlinx.coroutines.CancellationException()
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            done += n
+                            if (done - last > 256 * 1024) { last = done; progress?.invoke(done, total) }
+                        }
+                        if (total > 0 && done < total) error("Download stopped early; try again to continue")
+                    }
+                }
+                if (!part.renameTo(target)) error("Could not save the file")
+                return
+            }
+            else -> { c.disconnect(); error(if (code == 404) "File not found on the server (404)" else "Server answered $code") }
+        }
     }
+    error("Too many redirects")
 }
 
 /** Runs a model download in the background with a progress notification; retries and resumes. */

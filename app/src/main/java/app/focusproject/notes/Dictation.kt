@@ -71,7 +71,7 @@ fun dictationBlocker(app: FocusApp): String? {
  * Uses Whisper on the phone unless Voice settings say otherwise.
  */
 @Composable
-fun MicButton(state: DictationState, onError: (String) -> Unit, onText: (String) -> Unit) {
+fun MicButton(state: DictationState, onError: (String) -> Unit, autoStart: Boolean = false, onText: (String) -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as FocusApp
     val textCallback by rememberUpdatedState(onText)
@@ -104,6 +104,8 @@ fun MicButton(state: DictationState, onError: (String) -> Unit, onText: (String)
             else -> permission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
+    // Opened from the voice note widget: start listening straight away.
+    androidx.compose.runtime.LaunchedEffect(Unit) { if (autoStart && !state.listening) toggle() }
     if (state.listening) FilledTonalIconButton(onClick = toggle,
         colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
         Icon(Icons.Outlined.MicOff, "Stop dictation", tint = MaterialTheme.colorScheme.onErrorContainer)

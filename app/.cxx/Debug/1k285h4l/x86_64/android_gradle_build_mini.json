@@ -1,0 +1,50 @@
+{
+  "buildFiles": [
+    "/home/user/Test/app/src/main/cpp/CMakeLists.txt",
+    "/home/user/Test/app/src/main/cpp/whisper.cpp/ggml/CMakeLists.txt",
+    "/home/user/Test/app/src/main/cpp/whisper.cpp/ggml/cmake/common.cmake",
+    "/home/user/Test/app/src/main/cpp/whisper.cpp/ggml/cmake/ggml-config.cmake.in",
+    "/home/user/Test/app/src/main/cpp/whisper.cpp/ggml/src/CMakeLists.txt",
+    "/home/user/Test/app/src/main/cpp/whisper.cpp/ggml/src/ggml-cpu/CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "/opt/android-sdk/cmake/3.22.1/bin/ninja",
+      "-C",
+      "/home/user/Test/app/.cxx/Debug/1k285h4l/x86_64",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "/opt/android-sdk/cmake/3.22.1/bin/ninja",
+    "-C",
+    "/home/user/Test/app/.cxx/Debug/1k285h4l/x86_64",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "focuswhisper::@6890427a1f51a3e7e1df": {
+      "artifactName": "focuswhisper",
+      "abi": "x86_64",
+      "output": "/home/user/Test/app/build/intermediates/cxx/Debug/1k285h4l/obj/x86_64/libfocuswhisper.so",
+      "runtimeFiles": []
+    },
+    "ggml::@64c2a4576bf370762041": {
+      "artifactName": "ggml",
+      "abi": "x86_64",
+      "output": "/home/user/Test/app/.cxx/Debug/1k285h4l/x86_64/ggml/src/libggml.a",
+      "runtimeFiles": []
+    },
+    "ggml-cpu::@64c2a4576bf370762041": {
+      "artifactName": "ggml-cpu",
+      "abi": "x86_64",
+      "output": "/home/user/Test/app/.cxx/Debug/1k285h4l/x86_64/ggml/src/libggml-cpu.a",
+      "runtimeFiles": []
+    },
+    "ggml-base::@64c2a4576bf370762041": {
+      "artifactName": "ggml-base",
+      "abi": "x86_64",
+      "output": "/home/user/Test/app/.cxx/Debug/1k285h4l/x86_64/ggml/src/libggml-base.a",
+      "runtimeFiles": []
+    }
+  }
+}
