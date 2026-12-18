@@ -12,7 +12,7 @@ import java.util.UUID
  * Rules that keep the dataset clean:
  *  - Every id is a random UUID string, never reused.
  *  - Every time is UTC epoch milliseconds. Sessions also keep the zone they were recorded in.
- *  - Rows are soft-deleted (deletedAt) and only purged from the trash after 30 days.
+ *  - Rows are soft-deleted (deletedAt) and stay in the recycle bin for ever: nothing is ever erased.
  *  - Totals are always derived from segments; nothing else is the source of truth.
  */
 

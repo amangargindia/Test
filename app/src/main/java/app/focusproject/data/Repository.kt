@@ -981,12 +981,6 @@ class Repository(private val db: AppDatabase) {
         else -> source
     }
 
-    suspend fun purgeTrash() {
-        val before = now() - 30L * 24 * 3600 * 1000
-        dao.purgeNotes(before)
-        dao.purgeTasks(before)
-    }
-
     // =================== Restore ===================
 
     suspend fun replaceAll(snapshot: Snapshot) {

@@ -60,7 +60,7 @@ fun TrashScreen(vm: AppViewModel, nav: NavHostController) {
         val shown = all?.filter { kind == null || it.kind == kind }.orEmpty()
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                Text("Nothing is erased when you delete it. Deleted notes and tasks are removed for good after 30 days; everything else stays here until you put it back.",
+                Text("Nothing is erased when you delete it. Everything stays here for ever, until you put it back.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             item {

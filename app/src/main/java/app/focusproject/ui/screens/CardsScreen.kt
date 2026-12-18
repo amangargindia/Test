@@ -384,7 +384,7 @@ fun DeckScreen(vm: AppViewModel, nav: NavHostController, deckId: String) {
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete deck") },
-        text = { Text("Delete ${deck?.name} and its ${cards.size} cards? They stay in the trash for 30 days.") },
+        text = { Text("Delete ${deck?.name} and its ${cards.size} cards? They stay in the recycle bin and can be put back.") },
         confirmButton = { TextButton(onClick = { vm.run { vm.repo.deleteDeck(deckId); nav.backOrHome() }; confirmDelete = false }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
     )

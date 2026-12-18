@@ -329,7 +329,7 @@ class Actions(private val app: FocusApp) {
             val h = dao.habit(a.str("habit_id")) ?: throw IllegalArgumentException("Habit not found")
             repo.updateHabit(h.id, a.strOrNull("name") ?: h.name, color(a.strOrNull("color")) ?: h.color, a.strOrNull("icon") ?: h.icon, SRC_AI); ok()
         },
-        Action("delete_habit", "Delete a habit and its tasks (logged sessions are kept; the trash keeps them 30 days).", listOf(s("habit_id", "Habit id", true)), true) { a -> repo.deleteHabit(a.str("habit_id"), SRC_AI); ok() },
+        Action("delete_habit", "Delete a habit and its tasks (logged sessions are kept; the recycle bin keeps them for ever).", listOf(s("habit_id", "Habit id", true)), true) { a -> repo.deleteHabit(a.str("habit_id"), SRC_AI); ok() },
         Action("create_task", "Add a task to a habit, optionally locked until other tasks meet a condition.",
             listOf(s("habit_id", "Habit id", true), s("title", "Title", true), s("description", "Short description"), i("estimate_minutes", "Estimate"),
                 Param("depends_on", "array", "Tasks this one waits for", items = depItems)), true) { a ->
@@ -353,7 +353,7 @@ class Actions(private val app: FocusApp) {
         Action("set_task_dependencies", "Replace the conditions a task waits for. An empty list unlocks it.", listOf(s("task_id", "Task id", true), Param("depends_on", "array", "Conditions", true, items = depItems)), true) { a ->
             repo.setTaskDependencies(a.str("task_id"), deps(a.array("depends_on")), SRC_AI); ok()
         },
-        Action("delete_task", "Delete a task (kept in the trash for 30 days; logged sessions stay).", listOf(s("task_id", "Task id", true)), true) { a -> repo.deleteTask(a.str("task_id"), SRC_AI); ok() },
+        Action("delete_task", "Delete a task (kept in the recycle bin for ever; logged sessions stay).", listOf(s("task_id", "Task id", true)), true) { a -> repo.deleteTask(a.str("task_id"), SRC_AI); ok() },
         Action("set_task_due", "Set a task's due date (YYYY-MM-DD, in the phone's time zone), or clear it with an empty date. The phone reminds the user each morning about tasks due that day or overdue.",
             listOf(s("task_id", "Task id", true), s("date", "YYYY-MM-DD, or empty to clear", true)), true) { a ->
             val date = a.str("date").trim()
@@ -409,7 +409,7 @@ class Actions(private val app: FocusApp) {
             val next = n.copy(title = a.strOrNull("title") ?: n.title, body = a.strOrNull("append")?.let { body.trimEnd() + "\n\n" + it } ?: body, pinned = a.boolOrNull("pinned") ?: n.pinned)
             repo.saveNote(next, SRC_AI); enc(next)
         },
-        Action("delete_note", "Delete a note (kept in the trash for 30 days).", listOf(s("note_id", "Note id", true)), true) { a -> repo.deleteNote(a.str("note_id"), SRC_AI); ok() },
+        Action("delete_note", "Delete a note (kept in the recycle bin for ever).", listOf(s("note_id", "Note id", true)), true) { a -> repo.deleteNote(a.str("note_id"), SRC_AI); ok() },
         Action("create_deck", "Create a flashcard deck in the active project.", listOf(s("name", "Name", true), s("description", "Description"), s("habit_id", "Belongs to this habit"), s("task_id", "Belongs to this task")), true) { a ->
             val projectId = dao.activeProject()?.id ?: throw IllegalArgumentException("No active project")
             enc(repo.createDeck(projectId, a.str("name"), a.strOrNull("description") ?: "", a.strOrNull("habit_id"), a.strOrNull("task_id"), SRC_AI))

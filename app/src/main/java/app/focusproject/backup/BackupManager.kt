@@ -228,7 +228,6 @@ class BackupWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
     override suspend fun doWork(): Result {
         val app = applicationContext as FocusApp
         app.backup.backup(BackupManager.KIND_AUTO)
-        app.repo.purgeTrash()
         runCatching { app.calendar.syncNow() }
         return Result.success()
     }

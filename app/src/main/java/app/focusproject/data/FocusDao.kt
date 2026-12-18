@@ -343,9 +343,6 @@ interface FocusDao {
     @Query("SELECT * FROM rewards WHERE projectId = :projectId AND deletedAt IS NULL ORDER BY createdAt") fun observeRewards(projectId: String): kotlinx.coroutines.flow.Flow<List<Reward>>
     @Query("SELECT * FROM rewards WHERE deletedAt IS NULL ORDER BY createdAt") fun observeAllRewards(): kotlinx.coroutines.flow.Flow<List<Reward>>
 
-    // ---------- trash purge (30 days) ----------
-    @Query("DELETE FROM notes WHERE deletedAt IS NOT NULL AND deletedAt < :before") suspend fun purgeNotes(before: Long)
-    @Query("DELETE FROM tasks WHERE deletedAt IS NOT NULL AND deletedAt < :before AND id NOT IN (SELECT taskId FROM sessions)") suspend fun purgeTasks(before: Long)
 
     // ----- subtasks (version 6) -----
     @Query("SELECT * FROM subtasks WHERE taskId = :taskId AND deletedAt IS NULL ORDER BY sortOrder, createdAt")
