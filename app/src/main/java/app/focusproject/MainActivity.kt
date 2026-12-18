@@ -35,11 +35,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handle(intent)
-        windowed.value = BuildConfig.STRICT && (isInMultiWindowMode || isInPictureInPictureMode)
+        windowed.value = app.focusproject.strict.StrictLock.of(this).active && (isInMultiWindowMode || isInPictureInPictureMode)
         setContent {
             FocusTheme {
-                // Daksh build: Focus is not used in a floating window or split screen (the manifest already
-                // refuses them; some phone skins still offer a pop-up view).
+                // During a focus lock, Focus is used full screen, not in a pop-up or split view.
                 if (windowed.value) Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("Focus opens full screen only", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
@@ -50,16 +49,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Daksh build: true while Focus is in a pop-up, split screen or picture in picture. */
+    /** True while a focus lock runs and Focus is in a pop-up, split screen or picture in picture. */
     private val windowed = mutableStateOf(false)
 
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
-        windowed.value = BuildConfig.STRICT && (isInMultiWindowMode || isInPictureInPictureMode)
+        windowed.value = app.focusproject.strict.StrictLock.of(this).active && (isInMultiWindowMode || isInPictureInPictureMode)
     }
 
     override fun onResume() {
         super.onResume()
+        windowed.value = app.focusproject.strict.StrictLock.of(this).active && (isInMultiWindowMode || isInPictureInPictureMode)
         // Coming back from the "draw over other apps" screen starts the bubble if it was asked for.
         if ((application as FocusApp).prefs.bubble) app.focusproject.bubble.BubbleService.start(this)
         runCatching { (application as FocusApp).cloud.onAppOpened() }

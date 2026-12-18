@@ -6,7 +6,7 @@ import android.os.SystemClock
 import android.provider.Settings
 
 /**
- * The distraction lock of the Daksh build: while it runs, only allowed apps can be used and other apps'
+ * The focus lock: while it runs, only allowed apps can be used and other apps'
  * notifications are held back. It is started with a session and cannot be turned off before its time is up,
  * not even by ending the session; it can only be made longer.
  *
@@ -92,13 +92,13 @@ class StrictLock(private val prefs: SharedPreferences, private val clock: Clock 
         }
 
     var defaultApps: Boolean
-        get() = prefs.getBoolean("defaultApps", true)
+        get() = prefs.getBoolean("defaultApps", false)
         set(v) { prefs.edit().putBoolean("defaultApps", v).apply() }
     var defaultNotifications: Boolean
-        get() = prefs.getBoolean("defaultNotifications", true)
+        get() = prefs.getBoolean("defaultNotifications", false)
         set(v) { prefs.edit().putBoolean("defaultNotifications", v).apply() }
     var defaultSilence: Boolean
-        get() = prefs.getBoolean("defaultSilence", true)
+        get() = prefs.getBoolean("defaultSilence", false)
         set(v) { prefs.edit().putBoolean("defaultSilence", v).apply() }
     var defaultMinutes: Int
         get() = prefs.getInt("defaultMinutes", 50)

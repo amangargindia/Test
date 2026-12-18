@@ -311,7 +311,7 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                 }
             }
 
-            if (BuildConfig.STRICT) {
+            run {
                 SectionTitle("Focus lock")
                 Card(Modifier.fillMaxWidth().clickable { nav.navigate("strict") }) {
                     Column(Modifier.padding(16.dp)) {

@@ -8,7 +8,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
 /**
- * Holds back notifications during a lock (Daksh build). Notifications of apps that are not allowed are snoozed
+ * Holds back notifications during a lock. Notifications of apps that are not allowed are snoozed
  * until the lock ends, so they come back afterwards and nothing is lost; ones already showing when the lock starts
  * are snoozed too. Calls, alarms, the system and Focus itself always come through.
  *

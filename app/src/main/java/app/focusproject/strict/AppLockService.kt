@@ -23,7 +23,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * Enforces the app lock (Daksh build). It looks at every app window on screen whenever windows change, and once
+ * Enforces the app lock. It looks at every app window on screen whenever windows change, and once
  * a second while a lock runs:
  *  - a blocked app filling the screen is covered at once and sent to the home screen;
  *  - a blocked app in split screen, a floating window or picture in picture is covered where it is, and its sound

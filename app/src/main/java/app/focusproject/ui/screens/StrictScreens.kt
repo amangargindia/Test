@@ -54,7 +54,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavHostController
-import app.focusproject.BuildConfig
 import app.focusproject.strict.AppLockService
 import app.focusproject.strict.LockPolicy
 import app.focusproject.strict.StrictLock
@@ -240,7 +239,7 @@ private fun SwitchRow(text: String, on: Boolean, onChange: (Boolean) -> Unit) {
 class StrictChoice(val apps: Boolean, val notifications: Boolean, val silence: Boolean, val minutes: Int) {
     val any get() = apps || notifications
     fun start(ctx: Context) {
-        if (!BuildConfig.STRICT || !any) return
+        if (!any) return
         val lock = StrictLock.of(ctx)
         if (!lock.active) lock.clearHeld()
         lock.start(minutes * 60_000L, apps, notifications, silence && notifications)
@@ -248,12 +247,11 @@ class StrictChoice(val apps: Boolean, val notifications: Boolean, val silence: B
 }
 
 /**
- * Daksh build: switches for this session's lock. Returns the choice, or null when the lock is wanted but the phone
+ * Switches for this session's lock. Returns the choice, or null when the lock is wanted but the phone
  * is not set up (the Start button then waits).
  */
 @Composable
 fun StrictSessionSection(nav: NavHostController, suggestedMinutes: Int?, onChoice: (StrictChoice?) -> Unit) {
-    if (!BuildConfig.STRICT) { LaunchedEffect(Unit) { onChoice(StrictChoice(false, false, false, 0)) }; return }
     val ctx = LocalContext.current
     val lock = remember { StrictLock.of(ctx) }
     val status = rememberStrictStatus()
@@ -295,10 +293,9 @@ fun StrictSessionSection(nav: NavHostController, suggestedMinutes: Int?, onChoic
 
 // ======================= Banner =======================
 
-/** Daksh build: shows a running lock, with a way to make it longer. Nothing in the normal app. */
+/** Shows a running lock, with a way to make it longer. */
 @Composable
 fun LockBanner(modifier: Modifier = Modifier) {
-    if (!BuildConfig.STRICT) return
     val ctx = LocalContext.current
     val lock = remember { StrictLock.of(ctx) }
     val now = rememberNow(1000)
@@ -322,7 +319,6 @@ fun LockBanner(modifier: Modifier = Modifier) {
 /** After a lock: which apps' notifications were held back (they come back by themselves). */
 @Composable
 fun HeldSummary() {
-    if (!BuildConfig.STRICT) return
     val ctx = LocalContext.current
     val lock = remember { StrictLock.of(ctx) }
     val now = rememberNow(5000)

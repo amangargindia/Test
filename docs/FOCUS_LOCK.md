@@ -1,16 +1,13 @@
-# Focus Daksh build
+# Focus lock
 
-A second build of Focus with a strict focus lock, made for a OnePlus Nord CE 4 (OxygenOS 14/15, Android 14/15).
-It installs next to the normal app (package `app.focusproject.daksh`, name "Focus Daksh") and has its own data.
-
-Build: `./gradlew assembleDakshRelease` (normal app: `assembleStandardRelease`). The code is in
-`app/src/main/java/app/focusproject/strict/` and runs only when `BuildConfig.STRICT` is true; the services are
-declared only in `app/src/daksh/AndroidManifest.xml`.
+An optional strict lock for study sessions, part of the normal app. It is off until it is set up in Settings >
+Focus lock and switched on for a session. The code is in `app/src/main/java/app/focusproject/strict/` and
+`ui/screens/StrictScreens.kt`; tests in `StrictLockTest.kt`.
 
 ## What it does
 
 - **Per session.** The start screen has "Focus lock for this session": lock apps, block notifications, silence the
-  phone (Do Not Disturb), and the lock length (5 to 240 min, defaults to the pomodoro length). All can be off.
+  phone (Do Not Disturb), and the lock length (5 to 240 min, defaults to the pomodoro length). All are off by default; the defaults can be changed in Settings > Focus lock.
 - **App lock.** While a lock runs, only allowed apps open. Everything else is covered at once and sent to the home
   screen. Split screen, floating windows and picture in picture are covered where they are, and their sound is
   paused. Always usable: Focus, the home screen, calls, dialer, contacts, keyboards, permission prompts.
@@ -21,11 +18,11 @@ declared only in `app/src/daksh/AndroidManifest.xml`.
 - **Can't be cut short.** Ending the session does not end the lock. It can only be extended ("+15 min"). Time is
   counted on the uptime clock, so changing the date or time does nothing. A restart continues with the time that
   was left.
-- **Full screen only.** Focus Daksh refuses split screen, pop-up view and picture in picture.
+- **Full screen only.** During a lock Focus does not work in split screen, a pop-up view or picture in picture.
 
 ## Setup on the phone (once)
 
-1. Install the APK. Open Settings > Focus lock in the app.
+1. Open Settings > Focus lock in the app. Each step shows a tick once done.
 2. Android 13 and newer block accessibility for sideloaded apps at first. Open App info, tap the three dots at the
    top right, and choose "Allow restricted settings".
 3. Settings > Accessibility > Downloaded apps > Focus app lock > On.
