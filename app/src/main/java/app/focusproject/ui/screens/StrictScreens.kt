@@ -55,6 +55,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavHostController
 import app.focusproject.strict.AppLockService
+import app.focusproject.strict.Hardening
+import app.focusproject.strict.LockControl
 import app.focusproject.strict.LockPolicy
 import app.focusproject.strict.StrictLock
 import app.focusproject.ui.AppViewModel
@@ -73,8 +75,22 @@ data class StrictStatus(
     val battery: Boolean,
     /** The app lock is on an accessibility shortcut (volume keys, button, quick settings): it could be switched off. */
     val onShortcut: Boolean,
+    /** Focus is a phone administrator: it cannot be uninstalled or force-stopped during a lock. */
+    val admin: Boolean = false,
+    /** Focus is the phone's owner: safe mode, USB debugging, other users and uninstalling are blocked during a lock. */
+    val owner: Boolean = false,
+    /** USB debugging is on: a computer could switch the lock off. Fine when Focus is the owner (it blocks it). */
+    val adb: Boolean = false,
+    /** Other users or guest mode can be switched to: they are not locked. Fine when Focus is the owner. */
+    val users: Boolean = false,
 ) {
-    val ready get() = accessibility && notifications && battery && !onShortcut
+    val adbOk get() = !adb || owner
+    val usersOk get() = !users || owner
+    /** What the app lock needs. */
+    val appsReady get() = accessibility && !onShortcut && battery && admin && adbOk && usersOk
+    /** What the notification block needs. */
+    val notificationsReady get() = notifications && battery && admin && adbOk
+    val ready get() = appsReady && notificationsReady
 
     companion object {
         fun read(ctx: Context): StrictStatus {
@@ -86,7 +102,13 @@ data class StrictStatus(
                 "accessibility_gesture_targets").any { k -> secure(k).split(':').any { it in names } }
             val listener = ctx.packageName in NotificationManagerCompat.getEnabledListenerPackages(ctx)
             val battery = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
-            return StrictStatus(enabled, listener, battery, shortcut)
+            val dpm = ctx.getSystemService(android.app.admin.DevicePolicyManager::class.java)
+            val admin = runCatching { dpm.isAdminActive(app.focusproject.strict.LockAdmin.component(ctx)) }.getOrDefault(false)
+            val owner = runCatching { dpm.isDeviceOwnerApp(ctx.packageName) }.getOrDefault(false)
+            fun global(key: String) = runCatching { Settings.Global.getInt(ctx.contentResolver, key, 0) }.getOrDefault(0)
+            val adb = global(Settings.Global.ADB_ENABLED) == 1 || global("adb_wifi_enabled") == 1
+            val users = global("user_switcher_enabled") == 1
+            return StrictStatus(enabled, listener, battery, shortcut, admin, owner, adb, users)
         }
     }
 }
@@ -161,10 +183,27 @@ fun StrictSetupScreen(vm: AppViewModel, nav: NavHostController) {
                 StepRow("Not on a shortcut", !status.onShortcut,
                     "The app lock must not be on the accessibility shortcut (volume keys or button), or it could be switched off with it. Remove it there.",
                     "Open Accessibility") { open(ctx, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                StepRow("Phone admin", status.admin,
+                    "Lets Focus stay installed and running during a lock: it cannot be uninstalled or force-stopped until the lock ends.",
+                    "Switch on") {
+                    open(ctx, Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                        .putExtra(android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN, app.focusproject.strict.LockAdmin.component(ctx))
+                        .putExtra(android.app.admin.DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                            "Keeps Focus installed and running while a focus lock you started is running."))
+                }
+                StepRow("USB debugging off", status.adbOk,
+                    "With USB or wireless debugging on, a computer could switch the lock off. Turn it off in Developer options (or make Focus the phone owner below, which blocks it during a lock).",
+                    "Open Developer options") { open(ctx, Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS), Intent(Settings.ACTION_SETTINGS)) }
+                StepRow("Multiple users off", status.usersOk,
+                    "Another user or guest mode is not locked. Turn off Settings > System > Multiple users (or make Focus the phone owner below, which blocks switching during a lock).",
+                    "Open Settings") { open(ctx, Intent("android.settings.USER_SETTINGS"), Intent(Settings.ACTION_SETTINGS)) }
                 Text("OnePlus: also open App info > Battery and turn on \"Allow auto launch\" and \"Allow background activity\", " +
                     "and in Recents pull Focus down (or use its menu) to lock it, so cleaning Recents does not close it.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = { open(ctx, appDetails(ctx)) }) { Text("Open App info") }
+
+                SectionTitle("Phone owner (optional, strongest)")
+                OwnerSection(status, active)
 
                 SectionTitle("Defaults for new sessions")
                 var dApps by remember { mutableStateOf(lock.defaultApps) }
@@ -240,9 +279,7 @@ class StrictChoice(val apps: Boolean, val notifications: Boolean, val silence: B
     val any get() = apps || notifications
     fun start(ctx: Context) {
         if (!any) return
-        val lock = StrictLock.of(ctx)
-        if (!lock.active) lock.clearHeld()
-        lock.start(minutes * 60_000L, apps, notifications, silence && notifications)
+        LockControl.start(ctx, minutes, apps, notifications, silence)
     }
 }
 
@@ -261,7 +298,7 @@ fun StrictSessionSection(nav: NavHostController, suggestedMinutes: Int?, onChoic
     var minutes by remember { mutableIntStateOf(suggestedMinutes ?: lock.defaultMinutes) }
     var touched by remember { mutableStateOf(false) }
     LaunchedEffect(suggestedMinutes) { if (!touched && suggestedMinutes != null) minutes = suggestedMinutes }
-    val needsSetup = (apps && (!status.accessibility || status.onShortcut)) || (notifs && !status.notifications) || ((apps || notifs) && !status.battery)
+    val needsSetup = (apps && !status.appsReady) || (notifs && !status.notificationsReady)
     LaunchedEffect(apps, notifs, silence, minutes, needsSetup) {
         onChoice(if (needsSetup) null else StrictChoice(apps, notifs, silence, minutes))
     }
@@ -272,6 +309,9 @@ fun StrictSessionSection(nav: NavHostController, suggestedMinutes: Int?, onChoic
                 Icon(Icons.Outlined.Lock, null); HGap()
                 Text("Focus lock for this session", style = MaterialTheme.typography.titleSmall)
             }
+            val running = remember(rememberNow(5000)) { lock.remainingMs() }
+            if (running > 0) Text("A lock is already running (${(running + 59_999) / 60_000} min left). This session can make it longer or stricter, never shorter.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
             SwitchRow("Lock apps (only allowed apps open)", apps) { apps = it }
             SwitchRow("Block notifications", notifs) { notifs = it }
             if (notifs) SwitchRow("Silence the phone (Do Not Disturb)", silence) { silence = it }
@@ -302,6 +342,7 @@ fun LockBanner(modifier: Modifier = Modifier) {
     val left = remember(now) { lock.remainingMs() }
     if (left <= 0) return
     val apps = lock.appsLocked; val notifs = lock.notificationsBlocked
+    var extending by remember { mutableStateOf(false) }
     Card(modifier.fillMaxWidth().padding(bottom = 12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Lock, null); HGap(12)
@@ -311,8 +352,71 @@ fun LockBanner(modifier: Modifier = Modifier) {
                 Text(listOfNotNull("apps locked".takeIf { apps }, "notifications held".takeIf { notifs }).joinToString(", "),
                     style = MaterialTheme.typography.bodySmall)
             }
-            FilledTonalButton(onClick = { lock.extend(15 * 60_000L) }) { Text("+15 min") }
+            FilledTonalButton(onClick = { extending = true }) { Text("Extend") }
         }
+    }
+    if (extending) {
+        var add by remember { mutableIntStateOf(15) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { extending = false },
+            title = { Text("Make the lock longer") },
+            text = {
+                Column {
+                    Text("Add $add min. The lock then ends at ${endTime(lock.remainingMs() + add * 60_000L)}.")
+                    Slider(add.toFloat(), { add = (it / 5).toInt().coerceAtLeast(1) * 5 }, valueRange = 5f..240f, steps = 46)
+                    Text("A lock can be made longer, never shorter (at most 24 hours in all).",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = { TextButton(onClick = { LockControl.extend(ctx, add); extending = false }) { Text("Extend") } },
+            dismissButton = { TextButton(onClick = { extending = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+private fun endTime(leftMs: Long): String =
+    java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(System.currentTimeMillis() + leftMs.coerceAtMost(StrictLock.MAX_MS)))
+
+@Composable
+private fun OwnerSection(status: StrictStatus, active: Boolean) {
+    val ctx = LocalContext.current
+    val dpm = ctx.getSystemService(android.app.admin.DevicePolicyManager::class.java)
+    var confirm by remember { mutableStateOf<String?>(null) }
+    if (status.owner) {
+        Text("Focus is the owner of this phone. During a lock, safe mode, USB debugging, other users and guest mode, " +
+            "uninstalling apps and the app controls in Settings are blocked. They are lifted when the lock ends.",
+            style = MaterialTheme.typography.bodySmall)
+        TextButton(enabled = !active, onClick = { confirm = "owner" }) { Text(if (active) "Remove owner status (after the lock)" else "Remove owner status") }
+    } else {
+        Text("Makes the lock as strong as Android allows: during a lock it also blocks safe mode, USB debugging, other " +
+            "users, guest mode and uninstalling apps. It is set once from a computer:\n" +
+            "1. Sign out of every account on the phone (Settings > Accounts: Google, OnePlus or Nothing, and others). Your data stays.\n" +
+            "2. Turn on USB debugging and connect the phone.\n" +
+            "3. Run: adb shell dpm set-device-owner ${ctx.packageName}/app.focusproject.strict.LockAdmin\n" +
+            "4. Sign back in to your accounts, and turn USB debugging off.\n" +
+            "To undo it later, use \"Remove owner status\" here when no lock is running.",
+            style = MaterialTheme.typography.bodySmall)
+    }
+    if (status.admin && !status.owner) {
+        TextButton(enabled = !active, onClick = { confirm = "admin" }) { Text(if (active) "Switch off phone admin (after the lock)" else "Switch off phone admin") }
+    }
+    confirm?.let { what ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text(if (what == "owner") "Remove owner status?" else "Switch off phone admin?") },
+            text = { Text("Focus can then be uninstalled, and the lock is weaker until you set this up again.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = null
+                    if (StrictLock.of(ctx).active) return@TextButton
+                    runCatching {
+                        if (what == "owner") { Hardening.sync(false, Hardening.owner(ctx)); @Suppress("DEPRECATION") dpm.clearDeviceOwnerApp(ctx.packageName) }
+                        else dpm.removeActiveAdmin(app.focusproject.strict.LockAdmin.component(ctx))
+                    }
+                }) { Text(if (what == "owner") "Remove" else "Switch off") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+        )
     }
 }
 

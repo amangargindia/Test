@@ -61,7 +61,7 @@ class StrictLock(private val prefs: SharedPreferences, private val clock: Clock 
         require(durationMs > 0) { "The lock needs a length" }
         if (!apps && !notifications) return
         val running = active
-        val left = maxOf(remainingMs(), durationMs)
+        val left = maxOf(remainingMs(), durationMs.coerceAtMost(MAX_MS))
         prefs.edit()
             .putBoolean(ACTIVE, true).putLong(REMAINING, left).putLong(ANCHOR, clock.elapsed()).putInt(BOOT, clock.boot())
             .putBoolean(APPS, apps || (running && prefs.getBoolean(APPS, false)))
@@ -72,8 +72,15 @@ class StrictLock(private val prefs: SharedPreferences, private val clock: Clock 
 
     @Synchronized fun extend(ms: Long) {
         if (!active) return
-        prefs.edit().putLong(REMAINING, remainingMs() + ms).putLong(ANCHOR, clock.elapsed()).putInt(BOOT, clock.boot()).apply()
+        require(ms > 0) { "A lock can only be made longer" }
+        val left = maxOf(remainingMs(), (remainingMs() + ms).coerceAtMost(MAX_MS))
+        prefs.edit().putLong(REMAINING, left).putLong(ANCHOR, clock.elapsed()).putInt(BOOT, clock.boot()).apply()
     }
+
+    /** Launchers and keyboards in use when the lock started: they stay usable (others installed later do not). */
+    var homeAtStart: Set<String>
+        get() = prefs.getStringSet(HOME, emptySet())!!
+        set(v) { prefs.edit().putStringSet(HOME, v).apply() }
 
     private fun clear() {
         prefs.edit().putBoolean(ACTIVE, false).putLong(REMAINING, 0).putBoolean(APPS, false).putBoolean(NOTIFS, false).putBoolean(DND, false).apply()
@@ -83,12 +90,12 @@ class StrictLock(private val prefs: SharedPreferences, private val clock: Clock 
 
     /** Apps the person chose to keep usable during a lock. Settings-like apps are never in it (see [LockPolicy]). */
     var allowed: Set<String>
-        get() = prefs.getStringSet(ALLOWED, emptySet())!!.filterNot { it in LockPolicy.neverAllowable }.toSet()
+        get() = prefs.getStringSet(ALLOWED, emptySet())!!.filterNot { LockPolicy.isNeverAllowable(it) }.toSet()
         set(v) {
             // During a lock the list can only get shorter: adding an app then would be a way out.
             val now = allowed
             val next = if (active) v.intersect(now) else v
-            prefs.edit().putStringSet(ALLOWED, next.filterNot { it in LockPolicy.neverAllowable }.toSet()).apply()
+            prefs.edit().putStringSet(ALLOWED, next.filterNot { LockPolicy.isNeverAllowable(it) }.toSet()).apply()
         }
 
     var defaultApps: Boolean
@@ -122,8 +129,13 @@ class StrictLock(private val prefs: SharedPreferences, private val clock: Clock 
         private const val ACTIVE = "active"; private const val REMAINING = "remaining"; private const val ANCHOR = "anchor"
         private const val BOOT = "boot"; private const val APPS = "apps"; private const val NOTIFS = "notifications"
         private const val DND = "dnd"; private const val ALLOWED = "allowed"; private const val HELD = "held"
+        private const val HOME = "home"
+        /** Longest lock: a day, so a mistake (or many extensions) cannot keep the phone locked for longer. */
+        const val MAX_MS = 24 * 3_600_000L
 
         @Volatile private var instance: StrictLock? = null
+        /** Tests only: each test has a fresh app, so the shared lock must be read again. */
+        @androidx.annotation.VisibleForTesting fun resetForTests() { instance = null }
         fun of(context: Context): StrictLock = instance ?: synchronized(this) {
             instance ?: StrictLock(context.applicationContext.getSharedPreferences("strict", Context.MODE_PRIVATE), DeviceClock(context.applicationContext)).also { instance = it }
         }
@@ -160,14 +172,19 @@ object LockPolicy {
     )
 
     fun allowed(pkg: String, own: String, home: Set<String>, keyboards: Set<String>, chosen: Set<String>): Boolean =
-        pkg == own || pkg in alwaysAllowed || pkg in home || pkg in keyboards || (pkg in chosen && pkg !in neverAllowable)
+        pkg == own || pkg in alwaysAllowed || (!isNeverAllowable(pkg) && (pkg in home || pkg in keyboards || pkg in chosen))
+
+    /** Settings-like apps, including phone makers' own settings apps under other names. */
+    fun isNeverAllowable(pkg: String): Boolean =
+        pkg in neverAllowable || pkg.endsWith(".settings") || pkg.contains(".settings.") || pkg.endsWith(".packageinstaller")
 
     /** Notifications that are never held back: Focus's own, calls, alarms and the system's. */
     fun keepNotification(pkg: String, own: String, category: String?, chosen: Set<String>): Boolean =
         pkg == own || pkg in alwaysAllowed || category == android.app.Notification.CATEGORY_CALL ||
-            category == android.app.Notification.CATEGORY_ALARM || (pkg in chosen && pkg !in neverAllowable)
+            category == android.app.Notification.CATEGORY_ALARM || (pkg in chosen && !isNeverAllowable(pkg))
 
-    data class Win(val pkg: String?, val left: Int, val top: Int, val right: Int, val bottom: Int) {
+    /** A window on screen. [overlay]: drawn over other apps (chat heads, floating players), not an app screen. */
+    data class Win(val pkg: String?, val left: Int, val top: Int, val right: Int, val bottom: Int, val overlay: Boolean = false) {
         val area: Long get() = (right - left).coerceAtLeast(0).toLong() * (bottom - top).coerceAtLeast(0)
     }
 
@@ -183,7 +200,8 @@ object LockPolicy {
         val blocked = windows.filter { w -> w.pkg != null && !allowed(w.pkg) && w.area > 0 }
         if (blocked.isEmpty()) return Plan(false, emptyList())
         val screen = screenW.toLong() * screenH
-        val big = blocked.any { it.area * 10 >= screen * 6 }
+        // Going home only helps for an app screen; an overlay stays over the home screen, so it is covered instead.
+        val big = blocked.any { !it.overlay && it.area * 10 >= screen * 6 }
         return if (big) Plan(true, listOf(Win(null, 0, 0, screenW, screenH))) else Plan(false, blocked)
     }
 }

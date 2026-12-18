@@ -92,6 +92,27 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/app_lock_service" />
         </service>
+        <receiver
+            android:name=".strict.LockAdmin"
+            android:exported="true"
+            android:label="Focus lock"
+            android:description="@string/lock_admin_description"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/lock_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".strict.LockEndReceiver" android:exported="false" />
+        <receiver android:name=".strict.LockBootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.USER_UNLOCKED" />
+            </intent-filter>
+        </receiver>
         <service
             android:name=".strict.NotificationBlocker"
             android:exported="true"

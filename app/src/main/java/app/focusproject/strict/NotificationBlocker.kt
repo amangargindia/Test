@@ -33,7 +33,7 @@ class NotificationBlocker : NotificationListenerService() {
     private val tick = object : Runnable {
         override fun run() {
             lock.checkpoint()
-            apply()
+            runCatching { apply() }
             if (lock.notificationsBlocked) main.postDelayed(this, 5000)
         }
     }
@@ -55,7 +55,7 @@ class NotificationBlocker : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn ?: return
-        if (lock.notificationsBlocked) hold(sbn)
+        if (lock.notificationsBlocked) runCatching { hold(sbn) }
     }
 
     private fun apply() {

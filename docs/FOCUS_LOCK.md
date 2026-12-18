@@ -20,6 +20,33 @@ Focus lock and switched on for a session. The code is in `app/src/main/java/app/
   was left.
 - **Full screen only.** During a lock Focus does not work in split screen, a pop-up view or picture in picture.
 
+## Phone admin and phone owner
+
+- **Phone admin** is a step in the setup and is needed for a lock. While it's on, Focus can't be uninstalled or
+  force-stopped. Switching it off is only possible in Settings, which is blocked during a lock. It can be switched
+  off from Focus when no lock is running.
+- **Phone owner** is optional and the strongest setting. It's set once from a computer: sign out of every account
+  on the phone, turn on USB debugging, run
+  `adb shell dpm set-device-owner app.focusproject/app.focusproject.strict.LockAdmin`, then sign back in and turn
+  USB debugging off. During a lock it also blocks:
+  - safe mode
+  - USB and wireless debugging
+  - adding users, switching users and guest mode
+  - uninstalling any app
+  - the app controls in Settings
+
+  All of this is lifted when the lock ends. Only Focus can remove owner status ("Remove owner status" in Settings >
+  Focus lock), and only when no lock is running.
+
+## Lock length
+
+- A lock can be made longer at any time: "Extend" on the lock banner adds 5 to 240 min past the current end. A new
+  session's lock also extends a running one. A lock is never shortened.
+- A lock is at most 24 hours in all, so a mistake can't lock the phone for days.
+- Time is counted on the uptime clock. Changing the date or time does nothing. After a restart the lock continues
+  with the time that was left (time the phone is off doesn't count), and it comes back on its own at unlock.
+- An alarm at the end time lifts the owner restrictions even if Focus isn't open.
+
 ## Setup on the phone (once)
 
 1. Open Settings > Focus lock in the app. Each step shows a tick once done.
@@ -29,13 +56,22 @@ Focus lock and switched on for a session. The code is in `app/src/main/java/app/
 4. Allow notification access for "Focus notification block".
 5. Battery: Unrestricted. Also, in App info > Battery, turn on "Allow auto launch" and "Allow background activity".
 6. In Recents, lock the Focus card so "Clear all" doesn't close it.
-7. Keep "Focus app lock" off the accessibility shortcut (volume keys or button). Focus won't start a lock while it
+7. Switch on Phone admin, turn off USB debugging and Multiple users (not needed when Focus is the phone owner).
+8. Keep "Focus app lock" off the accessibility shortcut (volume keys or button). Focus won't start a lock while it
    is on one.
-8. Choose the allowed apps.
+9. Choose the allowed apps.
 
 ## Known limits
 
-- Safe mode (holding power off) starts the phone without any downloaded app, Focus included. When the phone
-  restarts normally, the lock continues with the time that was left.
+- Without phone owner, safe mode (hold power off) starts the phone without downloaded apps, Focus included, until
+  the next normal restart; the lock then continues with the time that was left. As phone owner, safe mode is blocked
+  during a lock.
+- A factory reset from the recovery menu (hardware buttons at power-on) always works. It erases the phone, and no
+  app can block it.
+- Blocking is tested with simulations (`StrictLockTest`, `StrictLockSimulationTest`): thousands of random days with
+  restarts, power cuts, clock changes and extensions, plus the app lock service fed with full-screen, split, floating,
+  picture-in-picture and overlay windows. It has not been run on an emulator or a real phone by the tests.
+- Other apps' windows drawn over everything (chat heads, floating players) are covered too. The phone's own
+  overlays (status bar, navigation, screenshots) are left alone.
 - Ongoing notifications (music players, downloads) can't be snoozed. Their apps are still locked.
 - A factory reset or a computer with ADB removes anything. Developer options are inside Settings, which is locked.

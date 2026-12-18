@@ -12,12 +12,12 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
-import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -48,11 +48,16 @@ class AppLockService : AccessibilityService() {
             .setOnAudioFocusChangeListener { }.build()
     }
 
+    private var wasLocked = false
     private val tick = object : Runnable {
         override fun run() {
             lock.checkpoint()
             evaluate()
-            if (lock.appsLocked) main.postDelayed(this, 1000)
+            val locked = lock.appsLocked
+            // The lock just ended: lift the owner restrictions now, not only when the alarm fires.
+            if (wasLocked && !locked) runCatching { LockControl.sync(this@AppLockService) }
+            wasLocked = locked
+            if (locked) main.postDelayed(this, 1000)
         }
     }
     private val changed = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> main.post { restartTick() } }
@@ -61,6 +66,7 @@ class AppLockService : AccessibilityService() {
         super.onServiceConnected()
         alive = true
         lock.listen(changed)
+        runCatching { LockControl.sync(this) }
         restartTick()
     }
 
@@ -69,7 +75,19 @@ class AppLockService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) event.packageName?.toString()?.let { lastEventPkg = it }
-        if (lock.appsLocked) evaluate()
+        // Also when covers are still up: the lock may just have ended.
+        if (lock.appsLocked || covers.isNotEmpty()) evaluate()
+    }
+
+    private var known: Pair<Set<String>, Set<String>>? = null
+    private var knownAt = 0L
+    /** Launchers and keyboards that stay usable; read at most every 5 s. */
+    private fun homeAndKeyboards(): Pair<Set<String>, Set<String>> {
+        val now = SystemClock.elapsedRealtime()
+        known?.takeIf { now - knownAt < 5000 }?.let { return it }
+        // Snapshot from the start of the lock (launcher and keyboards then); a lock from before it existed reads them now.
+        val trusted = lock.homeAtStart.ifEmpty { LockControl.defaultHome(this) + LockControl.keyboards(this) }
+        return (trusted to emptySet<String>()).also { known = it; knownAt = now }
     }
 
     override fun onInterrupt() {}
@@ -82,10 +100,15 @@ class AppLockService : AccessibilityService() {
         super.onDestroy()
     }
 
+    /** Never lets an error through: a crashing accessibility service is switched off by Android. */
     private fun evaluate() {
+        try { evaluateNow() } catch (t: Throwable) { android.util.Log.w("AppLock", "evaluate", t) }
+    }
+
+    private fun evaluateNow() {
         if (!lock.appsLocked) { removeCovers(); releaseAudio(); return }
         val chosen = lock.allowed
-        val home = homePackages(); val keyboards = keyboardPackages()
+        val (home, keyboards) = homeAndKeyboards()
         val allowed = { pkg: String -> LockPolicy.allowed(pkg, packageName, home, keyboards, chosen) }
         val screen = screenSize()
         val wins = appWindows()
@@ -103,22 +126,21 @@ class AppLockService : AccessibilityService() {
             if (Build.VERSION.SDK_INT >= 30) windowsOnAllDisplays.let { m -> (0 until m.size()).flatMap { m.valueAt(it) } } else windows
         }.getOrDefault(emptyList())
         val r = Rect()
-        return list.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.map { w ->
+        return list.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION || it.type == AccessibilityWindowInfo.TYPE_SYSTEM }.mapNotNull { w ->
             w.getBoundsInScreen(r)
+            val overlay = w.type == AccessibilityWindowInfo.TYPE_SYSTEM
             // A window whose content cannot be read is the active app's when it is the active one.
-            val pkg = runCatching { w.root?.packageName?.toString() }.getOrNull() ?: if (w.isActive) lastEventPkg else null
-            LockPolicy.Win(pkg, r.left, r.top, r.right, r.bottom)
+            val pkg = runCatching { w.root?.packageName?.toString() }.getOrNull() ?: if (!overlay && w.isActive) lastEventPkg else null
+            // Overlays of the phone itself (status bar, navigation, screenshots) are left alone; other apps' are not.
+            if (overlay && (pkg == null || isSystemApp(pkg))) return@mapNotNull null
+            LockPolicy.Win(pkg, r.left, r.top, r.right, r.bottom, overlay)
         }
     }
 
-    private fun homePackages(): Set<String> = runCatching {
-        packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
-            .map { it.activityInfo.packageName }.toSet()
-    }.getOrDefault(emptySet()) - LockPolicy.neverAllowable
-
-    private fun keyboardPackages(): Set<String> = runCatching {
-        getSystemService(InputMethodManager::class.java).enabledInputMethodList.map { it.packageName }.toSet()
-    }.getOrDefault(emptySet())
+    private val systemApps = HashMap<String, Boolean>()
+    private fun isSystemApp(pkg: String): Boolean = systemApps.getOrPut(pkg) {
+        runCatching { packageManager.getApplicationInfo(pkg, 0).flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0 }.getOrDefault(false)
+    }
 
     private fun screenSize(): android.graphics.Point {
         val p = android.graphics.Point()

@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         windowed.value = app.focusproject.strict.StrictLock.of(this).active && (isInMultiWindowMode || isInPictureInPictureMode)
+        runCatching { app.focusproject.strict.LockControl.sync(this) }
         // Coming back from the "draw over other apps" screen starts the bubble if it was asked for.
         if ((application as FocusApp).prefs.bubble) app.focusproject.bubble.BubbleService.start(this)
         runCatching { (application as FocusApp).cloud.onAppOpened() }
