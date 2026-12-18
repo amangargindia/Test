@@ -224,11 +224,15 @@ object Markdown {
     fun tags(text: String): Set<String> = Regex("(?:^|\\s)#([\\p{L}\\p{N}_][\\p{L}\\p{N}_/-]*)").findAll(text)
         .map { it.groupValues[1] }.filter { t -> t.any { it.isLetter() } }.toSet()
 
-    /** Plain text for previews and search snippets. */
-    /** The note as sentences to read aloud: lines kept (so headings are their own sentence), pictures and markup left out. */
-    fun speakable(text: String): String = text.lines().filterNot { image.matches(it) || it.trimStart().startsWith("```") }
-        .joinToString("\n") { plainText(it) }.replace(Regex("\n{2,}"), "\n").trim()
+    /** The note as sentences to read aloud: lines kept (so headings are their own sentence); pictures, code and markup left out. */
+    fun speakable(text: String): String {
+        var inCode = false
+        return text.lines().filter { l ->
+            if (l.trimStart().startsWith("```")) { inCode = !inCode; false } else !inCode && !image.matches(l)
+        }.joinToString("\n") { plainText(it) }.replace(Regex("\n{2,}"), "\n").trim()
+    }
 
+    /** Plain text for previews and search snippets. */
     fun plainText(text: String): String = text.lines().joinToString(" ") { l ->
         l.replace(Regex("^\\s*(#{1,6}|>|[-*+]\\s+\\[[ xX]]|[-*+]|\\d+[.)])\\s*"), "")
     }.replace(Regex("\\[\\[([^]]+)]]"), "$1")

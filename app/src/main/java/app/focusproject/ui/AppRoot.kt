@@ -195,7 +195,14 @@ fun AppRoot(activity: MainActivity) {
             }
         },
     ) { pad ->
-        NavHost(nav, startDestination = startDestination, modifier = Modifier.padding(bottom = if (showBar) pad.calculateBottomPadding() else 0.dp)) {
+        // Screen changes: a short fade, its length set in Settings (Navigation's own default is 700 ms).
+        val ms = (vm.app.prefs.animationScale * 400).toInt()
+        NavHost(nav, startDestination = startDestination, modifier = Modifier.padding(bottom = if (showBar) pad.calculateBottomPadding() else 0.dp),
+            enterTransition = { if (ms == 0) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(ms)) },
+            exitTransition = { if (ms == 0) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(ms / 2)) },
+            popEnterTransition = { if (ms == 0) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(ms)) },
+            popExitTransition = { if (ms == 0) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(ms / 2)) },
+        ) {
             composable(Routes.ONBOARDING) { OnboardingScreen(vm) { nav.navigate(Routes.HOME) { popUpTo(0) } } }
             composable(Routes.HOME) { HomeScreen(vm, nav) }
             composable(Routes.PLAN) { PlanScreen(vm, nav) }

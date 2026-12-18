@@ -28,7 +28,20 @@ class Speaker(private val context: Context, private val prefs: Prefs, private va
     private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(attrs).build()
 
-    private val natural by lazy { NaturalSpeaker(attrs) { audio.abandonAudioFocusRequest(focusRequest) } }
+    private val natural by lazy {
+        NaturalSpeaker(attrs, onIdle = { audio.abandonAudioFocusRequest(focusRequest) }, fallback = { text -> phoneSay(text) })
+    }
+
+    private fun phoneSay(text: String) = synchronized(this) {
+        ensure()
+        if (ready) speakNow(text) else queue += text
+    }
+
+    /** True while the natural voice is loading into memory. */
+    val naturalLoading get() = naturalChoice() != null && natural.loading
+
+    /** Loads the chosen natural voice in the background, so speaking starts sooner. */
+    fun warmUp() { naturalChoice()?.let { (v, f, p) -> natural.warm(v, f, p) } }
 
     /** The downloaded voice to use, or null to use the phone's engine. */
     private fun naturalChoice(): Triple<NaturalVoice, java.io.File, Persona>? {
@@ -88,10 +101,7 @@ class Speaker(private val context: Context, private val prefs: Prefs, private va
                 return
             }
         }
-        synchronized(this) {
-            ensure()
-            if (ready) speakNow(text) else queue += text
-        }
+        phoneSay(text)
     }
 
     private fun speakNow(text: String) {
@@ -117,6 +127,7 @@ class Speaker(private val context: Context, private val prefs: Prefs, private va
         tts?.shutdown(); tts = null; ready = false
         if (voices != null) { natural.stop(); natural.clearError() }
         ensure()
+        warmUp()
     }
 
     data class VoiceOption(val name: String, val label: String)

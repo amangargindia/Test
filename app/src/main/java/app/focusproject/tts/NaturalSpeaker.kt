@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * background thread and played as soon as it is ready, so long text starts quickly. One voice is
  * kept loaded; changing the voice or speaker loads the new one on the next sentence.
  */
-class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () -> Unit) {
+class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () -> Unit, private val fallback: (String) -> Unit = {}) {
     private data class Job(val text: String, val voice: NaturalVoice, val folder: File, val persona: Persona, val speed: Float, val generation: Int)
 
     private val queue = LinkedBlockingQueue<Job>()
@@ -34,6 +34,14 @@ class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () 
     val speaking get() = busy || queue.isNotEmpty()
     /** True only while sound comes out (not while the next sentence is being made). */
     @Volatile var playing = false; private set
+    /** True while a voice model is being loaded into memory (Kokoro can take several seconds). */
+    @Volatile var loading = false; private set
+
+    /** Loads the voice in the background so the first sentence starts sooner. */
+    fun warm(voice: NaturalVoice, folder: File, persona: Persona) {
+        queue.put(Job("", voice, folder, persona, 1f, generation.get()))
+        ensureWorker()
+    }
 
     fun clearError() { lastError = null }
 
@@ -65,14 +73,19 @@ class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () 
         while (true) {
             val job = queue.poll(30, java.util.concurrent.TimeUnit.SECONDS) ?: break
             if (job.generation != generation.get()) continue
-            busy = true
+            busy = job.text.isNotEmpty()
             try {
-                val engine = engineFor(job) ?: continue
+                val engine = engineFor(job)
+                if (engine == null) { if (job.text.isNotEmpty()) fallback(job.text); continue }
+                if (job.text.isEmpty()) continue
                 val audio = engine.generate(job.text, job.persona.id, job.speed.coerceIn(0.5f, 2f))
+                if (audio.samples.isEmpty()) error("The voice made no sound")
                 if (job.generation == generation.get()) try { playing = true; play(audio.samples, audio.sampleRate) } finally { playing = false }
             } catch (t: Throwable) {
                 lastError = t.message ?: t.javaClass.simpleName
                 android.util.Log.w("Focus", "Natural voice failed", t)
+                // Say it with the phone's voice rather than staying silent.
+                if (job.text.isNotEmpty() && job.generation == generation.get()) fallback(job.text)
             } finally {
                 busy = false
                 if (queue.isEmpty()) onIdle()
@@ -87,6 +100,10 @@ class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () 
         if (key == loadedKey && tts != null) return tts
         tts?.release(); tts = null; loadedKey = null
         return try {
+            listOf(job.voice.modelFile, "tokens.txt", "espeak-ng-data").map { File(job.folder, it) }.firstOrNull { !it.exists() }?.let {
+                error("The voice is missing ${it.name}; delete it in settings and download it again")
+            }
+            loading = true
             tts = OfflineTts(null, config(job.voice, job.folder, job.persona.lang))
             loadedKey = key
             lastError = null
@@ -95,7 +112,7 @@ class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () 
             lastError = if (t is UnsatisfiedLinkError) "Natural voices are not available on this phone's processor" else (t.message ?: "The voice could not be loaded")
             android.util.Log.w("Focus", "Natural voice load failed", t)
             null
-        }
+        } finally { loading = false }
     }
 
     private fun play(samples: FloatArray, rate: Int) {

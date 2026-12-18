@@ -59,7 +59,13 @@ fun NaturalVoiceSection(app: FocusApp) {
         if (prefs.ttsNatural) {
             if (current == null) Text("Download a voice below. Until then the phone's own voice speaks.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            app.speaker.naturalError?.let { Text("The natural voice did not work, so the phone's voice is used: $it",
+            // The speaker works on its own thread; look at it twice a second.
+            val status by androidx.compose.runtime.produceState(app.speaker.naturalLoading to app.speaker.naturalError) {
+                while (true) { value = app.speaker.naturalLoading to app.speaker.naturalError; kotlinx.coroutines.delay(500) }
+            }
+            if (status.first) Text("Loading the voice into memory. The first sentence after this can take a few seconds.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            status.second?.let { Text("The natural voice did not work, so the phone's voice is used: $it",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             NaturalVoices.all.forEach { v ->
                 val installed = app.voices.installed(v)

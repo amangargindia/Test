@@ -35,6 +35,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -168,6 +169,13 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                 Column(Modifier.padding(16.dp)) {
                     ToggleRow("App colour follows the project colour", prefs.useProjectColor) { prefs.useProjectColor = it }
                     ToggleRow("Show previews for links in notes", prefs.linkPreviews) { prefs.linkPreviews = it }
+                    var anim by remember { mutableStateOf(prefs.animationScale) }
+                    Text("Screen animations", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Off" to 0f, "Fast" to 0.5f, "Normal" to 1f).forEach { (label, v) ->
+                            androidx.compose.material3.FilterChip(anim == v, { anim = v; prefs.animationScale = v }, label = { Text(label) })
+                        }
+                    }
                 }
             }
 
