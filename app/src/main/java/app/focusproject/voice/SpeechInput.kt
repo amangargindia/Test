@@ -55,14 +55,20 @@ class WhisperInput(
     private val mute: () -> Boolean = { false },
     /** Where to keep a recording of everything heard (null: no recording). Asked at each start. */
     private val recordTo: (() -> java.io.File?)? = null,
+    /** False: only record (no Whisper model yet); the recording is written out later. */
+    private val liveText: Boolean = true,
 ) : SpeechInput {
     private var scope: CoroutineScope? = null
     @Volatile private var running = false
+    /** Whisper failed during this run. With a recording, listening goes on so nothing said is lost. */
+    @Volatile var transcriptionFailed = false
+        private set
 
     @SuppressLint("MissingPermission") // checked by the caller before start()
     override fun start() {
         if (running) return
         running = true
+        transcriptionFailed = false
         val cfg = config()
         val s = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         scope = s
@@ -70,10 +76,11 @@ class WhisperInput(
         var pending = 0
         listener.onStatus("listening")
 
-        s.launch(Dispatchers.IO) { engine.warmUp(cfg) }
+        if (liveText) s.launch(Dispatchers.IO) { runCatching { engine.warmUp(cfg) } }
         // Transcriber: one phrase at a time, in order.
         s.launch {
             for (audio in phrases) {
+                if (transcriptionFailed) continue
                 pending++
                 listener.onStatus("writing")
                 val audioMs = audio.size * 1000L / RATE
@@ -86,7 +93,12 @@ class WhisperInput(
                     val junk = text.isNotBlank() && Hallucinations.isJunk(text, audioMs, cfg.prompt)
                     listener.onPhrase(PhraseInfo(text, audioMs, writeMs, when { text.isBlank() -> "no speech"; junk -> "looked made up"; else -> null }))
                     if (text.isNotBlank() && !junk) listener.onFinal(text)
-                }.onFailure { listener.onError(it.message ?: "Whisper failed"); stop(); return@launch }
+                }.onFailure {
+                    transcriptionFailed = true
+                    if (recordTo == null) { listener.onError(it.message ?: "Whisper failed"); stop(); return@launch }
+                    // Keep recording: what is said is in the file and can be written out later.
+                    listener.onError((it.message ?: "Whisper failed") + ". Still recording; it will be written out later.")
+                }
                 if (pending == 0) listener.onStatus(if (running) "listening" else "")
             }
             listener.onStatus("")
@@ -120,14 +132,14 @@ class WhisperInput(
                     val t = System.currentTimeMillis()
                     if (echo && mute()) mutedUntil = t + 250 // and a little after, for the echo
                     // Words already being said when the app starts talking are written, not thrown away.
-                    if (t < mutedUntil) { ep.flush()?.let { phrases.trySend(it) }; continue }
-                    ep.feed(buf)?.let { phrases.trySend(it) }
+                    if (t < mutedUntil) { ep.flush()?.let { if (liveText && !transcriptionFailed) phrases.trySend(it) }; continue }
+                    ep.feed(buf)?.let { if (liveText && !transcriptionFailed) phrases.trySend(it) }
                     if (++tick % 3 == 0) { val l = ep.level; withContext(Dispatchers.Main) { listener.onLevel(l) } }
                 }
             } finally {
                 wav?.close()
                 mic.close()
-                ep.flush()?.let { phrases.trySend(it) }
+                ep.flush()?.let { if (liveText && !transcriptionFailed) phrases.trySend(it) }
                 phrases.close()
             }
         }

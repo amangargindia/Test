@@ -109,8 +109,8 @@ object Recordings {
      * Writes out a recording with Whisper, phrase by phrase, the same way live dictation does.
      * [onPhrase] gets each piece of text; [progress] goes from 0 to 1.
      */
-    suspend fun transcribe(app: FocusApp, f: File, progress: (Float) -> Unit = {}, onPhrase: (String) -> Unit) = withContext(Dispatchers.Default) {
-        val cfg = VoiceConfig.load(app.prefs)
+    suspend fun transcribe(app: FocusApp, f: File, progress: (Float) -> Unit = {}, cfg: VoiceConfig = VoiceConfig.load(app.prefs),
+                           onPhrase: (String) -> Unit) = withContext(Dispatchers.Default) {
         val audio = read(f)
         val ep = Endpointer(16_000, cfg.pauseMs, cfg.maxPhraseSeconds * 1000, cfg.sensitivityDb)
         val frame = 480

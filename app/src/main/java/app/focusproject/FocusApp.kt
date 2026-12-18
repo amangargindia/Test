@@ -79,6 +79,10 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
             calendar.requestSync()
             if (prefs.apiEnabled) app.focusproject.api.ApiService.sync(this@FocusApp)
         }
+        // Voice-note recordings that could not be written out yet: try now, and again whenever a Whisper model arrives.
+        appScope.launch {
+            models.changed.collect { runCatching { app.focusproject.notes.PendingTranscripts.run(this@FocusApp) } }
+        }
         if (prefs.bubble) app.focusproject.bubble.BubbleService.start(this)
     }
 

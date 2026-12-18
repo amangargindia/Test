@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Voice notes recorded from the floating bubble keep recording while it is minimised. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- Downloading Whisper voice models in the background. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -45,6 +47,15 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Focus">
 
+        <!-- Invisible: asks for the microphone and starts recording for the floating bubble. -->
+        <activity
+            android:name=".bubble.BubbleMicActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Focus.Invisible" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -72,7 +83,7 @@
         <service
             android:name=".bubble.BubbleService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse|microphone">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Floating bubble the user turns on to see their timer and add flashcards or notes over other apps" />

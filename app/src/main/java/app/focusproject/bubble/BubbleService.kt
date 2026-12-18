@@ -85,12 +85,37 @@ import app.focusproject.data.SessionState
 import app.focusproject.data.TaskItem
 import app.focusproject.data.TaskStatus
 import app.focusproject.ui.theme.FocusTheme
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.core.content.ContextCompat
+import app.focusproject.data.SessionMode
+import app.focusproject.data.newId
+import app.focusproject.notes.PendingTranscripts
+import app.focusproject.notes.Recordings
+import app.focusproject.notes.insertPhrase
+import app.focusproject.voice.PhraseInfo
+import app.focusproject.voice.SpeechListener
+import app.focusproject.voice.WhisperInput
+import app.focusproject.voice.VoiceConfig
+import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * A small floating bubble over other apps: it shows the running timer, and a tap opens a panel to
- * take a break or resume, add a flashcard, or jot a note without leaving what you are reading.
+ * A floating bubble over other apps that stays on while it is turned on in Settings. It shows the
+ * running timer; a tap opens a panel to start or pause the timer and to add a flashcard or a note,
+ * typed or spoken. Dictation lives in the service, not the panel, so it keeps recording when the
+ * panel is minimised. A spoken note is also saved as a recording in the note, and written out later
+ * if Whisper could not do it at the time.
  */
 class BubbleService : LifecycleService(), SavedStateRegistryOwner {
     private val saved = SavedStateRegistryController.create(this)
@@ -100,20 +125,67 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
     private var view: ComposeView? = null
     private lateinit var params: WindowManager.LayoutParams
 
+    // The panel's contents live here so they survive minimising.
+    private var open by mutableStateOf(false)
+    private var tab by mutableStateOf(0)
+    private var front by mutableStateOf("")
+    private var back by mutableStateOf("")
+    private var note by mutableStateOf("")
+    private var target by mutableStateOf<String?>(null)
+    private var msg by mutableStateOf<Pair<Boolean, String>?>(null)
+
+    // Dictation.
+    private var input: WhisperInput? = null
+    private var listening by mutableStateOf(false)
+    private var writing by mutableStateOf(false)
+    private var level by mutableFloatStateOf(0f)
+    private var recordStart by mutableStateOf(0L)
+    /** Field the words go into: 0 question, 1 answer, 2 note. */
+    private var field by mutableStateOf(0)
+    private var lastCardField = 0
+    /** The note being drafted: its id is fixed so recordings made for it are kept with it. */
+    private var draftNoteId = newId()
+    /** Recordings made for the draft note, and whether their words are all in the draft. */
+    private val draftRecordings = LinkedHashMap<File, Boolean>()
+    private var recordingNow: File? = null
+    private var draftRecordingCount by mutableStateOf(0)
+
     override fun onCreate() {
         saved.performAttach()
         saved.performRestore(null)
         super.onCreate()
         wm = getSystemService(WindowManager::class.java)
+        tab = if (app.prefs.bubbleTab == "note") 1 else 0
+        target = app.prefs.bubbleTaskId
+        // Anything recorded before the phone stopped is written out now if Whisper is ready.
+        lifecycleScope.launch { runCatching { PendingTranscripts.run(app) } }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        if (intent?.action == ACTION_STOP || !Settings.canDrawOverlays(this)) { app.prefs.bubble = false; stopSelf(); return START_NOT_STICKY }
-        val n = notification()
-        if (Build.VERSION.SDK_INT >= 34) startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(NOTE_ID, n)
-        if (view == null) show()
+        if (intent?.action == ACTION_STOP || !Settings.canDrawOverlays(this)) { stopRecording(); app.prefs.bubble = false; stopSelf(); return START_NOT_STICKY }
+        when (intent?.action) {
+            ACTION_MIC -> { foreground(mic = true); if (view == null) show(); beginRecording() }
+            ACTION_MIC_DENIED -> { foreground(mic = false); msg = false to "Allow the microphone for Focus to dictate" }
+            else -> { foreground(mic = listening); if (view == null) show() }
+        }
         return START_STICKY
+    }
+
+    /** Runs in the foreground; with [mic] also as a microphone service so recording goes on in the background. */
+    private fun foreground(mic: Boolean) {
+        val n = notification(mic)
+        val micType = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+        val ok = runCatching {
+            when {
+                Build.VERSION.SDK_INT >= 34 -> startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or (if (mic) micType else 0))
+                Build.VERSION.SDK_INT >= 30 && mic -> startForeground(NOTE_ID, n, micType)
+                else -> startForeground(NOTE_ID, n)
+            }
+        }.isSuccess
+        if (!ok) runCatching {
+            if (Build.VERSION.SDK_INT >= 34) startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(NOTE_ID, n)
+        }
     }
 
     private fun show() {
@@ -130,6 +202,7 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
         }
         view = v
         wm.addView(v, params)
+        if (open) showPanel(true)
     }
 
     /**
@@ -137,9 +210,10 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
      * Open: a full-width panel near the top of the screen (so it is never cut off at an edge and the
      * keyboard does not cover it), which takes the keyboard so the fields can be typed in.
      */
-    private fun setOpen(open: Boolean) {
+    private fun showPanel(value: Boolean) {
+        open = value
         val v = view ?: return
-        if (open) {
+        if (value) {
             params.flags = WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
             params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             params.width = WindowManager.LayoutParams.MATCH_PARENT
@@ -165,11 +239,131 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
         runCatching { wm.updateViewLayout(v, params) }
     }
 
+    // =================== Dictation ===================
+
+    /** The mic was tapped: stop, or ask the invisible screen to get the permission and start recording. */
+    private fun toggleMic() {
+        if (listening) { stopRecording(); return }
+        field = if (tab == 1) 2 else lastCardField
+        if (tab == 0 && PendingTranscripts.whisperConfig(app) == null) {
+            msg = false to (app.whisper.unsupportedReason ?: "Download a Whisper model first: Focus, Settings, Voice typing")
+            return
+        }
+        // The permission question would appear under the open panel, so make room for it.
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) showPanel(false)
+        runCatching { startActivity(Intent(this, BubbleMicActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)) }
+            .onFailure { msg = false to "The microphone could not be started" }
+    }
+
+    /** Starts recording. Called once the invisible screen has made sure the microphone is allowed. */
+    private fun beginRecording() {
+        if (listening) return
+        val cfg = PendingTranscripts.whisperConfig(app)
+        val forNote = field == 2
+        if (!forNote && cfg == null) { msg = false to "Download a Whisper model first: Focus, Settings, Voice typing"; foreground(mic = false); return }
+        val noteId = draftNoteId
+        lifecycleScope.launch {
+            // Where a spoken note goes, kept with the recording in case the words have to be written out later.
+            val file = if (forNote) runCatching {
+                val p = app.repo.dao.activeProject() ?: error("No project")
+                val task = target?.let { app.repo.dao.task(it) }
+                Recordings.newFile(app, noteId).also { f ->
+                    PendingTranscripts.mark(f, PendingTranscripts.Target(noteId, p.id, task?.id, task?.habitId, task?.phaseId ?: p.selectedPhaseId))
+                    PendingTranscripts.hold(f)
+                    draftRecordings[f] = false
+                    draftRecordingCount = draftRecordings.size
+                }
+            }.getOrNull() else null
+            if (forNote && file == null) { msg = false to "Open a project in Focus first"; foreground(mic = false); return@launch }
+            recordingNow = file
+            val live = cfg != null
+            recordingLive = live
+            val w = WhisperInput(this@BubbleService, app.whisper, { cfg ?: VoiceConfig.load(app.prefs) }, object : SpeechListener {
+                override fun onStatus(status: String) {
+                    writing = status == "writing"
+                    if (status.isEmpty()) finished()
+                }
+                override fun onLevel(level: Float) { this@BubbleService.level = level }
+                override fun onPhrase(info: PhraseInfo) {}
+                override fun onFinal(text: String) { addWords(text) }
+                override fun onError(message: String) { msg = false to message }
+            }, recordTo = if (file != null) ({ file }) else null, liveText = live)
+            input = w
+            listening = true
+            recordStart = System.currentTimeMillis()
+            if (!live) msg = true to "Recording. No Whisper model yet, so it will be written out into the note once one is downloaded."
+            w.start()
+        }
+    }
+
+    private fun addWords(text: String) {
+        when (field) {
+            0 -> front = insertPhrase(front, front.length, text).first
+            1 -> back = insertPhrase(back, back.length, text).first
+            else -> note = insertPhrase(note, note.length, text).first
+        }
+    }
+
+    private fun stopRecording() {
+        if (!listening) return
+        listening = false
+        input?.stop()
+    }
+
+    /** Recording and writing have both ended. */
+    private fun finished() {
+        val w = input ?: return
+        listening = false
+        writing = false
+        input = null
+        recordingNow?.let { f -> draftRecordings[f] = recordingLive && !w.transcriptionFailed }
+        recordingNow = null
+        foreground(mic = false)
+    }
+
+    /** The current recording is being written out as it goes (a Whisper model is ready). */
+    private var recordingLive = true
+
+    private suspend fun saveNote(): Pair<Boolean, String> {
+        // Stop and let the last words be written before saving.
+        if (listening) stopRecording()
+        val until = System.currentTimeMillis() + 30_000
+        while (input != null && System.currentTimeMillis() < until) delay(200)
+        return runCatching {
+            val p = app.repo.dao.activeProject() ?: error("No project")
+            val task = target?.let { app.repo.dao.task(it) }
+            val text = note.trim()
+            val title = text.lineSequence().firstOrNull()?.trim()?.removePrefix("#")?.trim().orEmpty()
+                .ifBlank { "Voice note, " + java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date()) }
+            app.repo.saveNote(Note(id = draftNoteId, projectId = p.id, title = title.take(60), body = text,
+                taskId = task?.id, habitId = task?.habitId, phaseId = task?.phaseId ?: p.selectedPhaseId))
+            task?.id?.let { app.prefs.bubbleTaskId = it }
+            // Recordings whose words are all in the note are done; the rest are written out later.
+            for ((f, complete) in draftRecordings) {
+                if (complete) PendingTranscripts.done(f)
+                PendingTranscripts.release(f)
+            }
+            val later = draftRecordings.keys.count { PendingTranscripts.isPending(it) }
+            val n = draftRecordings.size
+            draftRecordings.clear(); draftRecordingCount = 0
+            draftNoteId = newId()
+            note = ""
+            app.appScope.launch { runCatching { PendingTranscripts.run(app) } }
+            val where = task?.title?.let { " to $it" } ?: ""
+            "Note saved$where" + when {
+                later > 0 -> ". The recording is kept in the note and will be written out when Whisper can."
+                n > 0 -> ", with its recording"
+                else -> ""
+            }
+        }.fold({ true to it }, { false to (it.message ?: "Not saved") })
+    }
+
+    // =================== Panel ===================
+
     private data class TimerLine(val title: String, val focusMs: Long, val onBreak: Boolean, val taskId: String)
 
     @Composable
     private fun Bubble() {
-        var open by remember { mutableStateOf(false) }
         var timer by remember { mutableStateOf<TimerLine?>(null) }
         LaunchedEffect(Unit) {
             while (true) {
@@ -184,42 +378,50 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
             }
         }
         if (!open) {
+            val rec = listening
             Surface(
-                shape = CircleShape, color = MaterialTheme.colorScheme.primary, shadowElevation = 6.dp,
-                modifier = Modifier.padding(4.dp).size(if (timer != null) 64.dp else 52.dp)
+                shape = CircleShape, color = if (rec) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, shadowElevation = 6.dp,
+                modifier = Modifier.padding(4.dp).size(if (timer != null || rec) 64.dp else 52.dp)
                     .pointerInput(Unit) {
                         detectDragGestures(onDragEnd = { app.prefs.bubbleX = params.x; app.prefs.bubbleY = params.y }) { change, d ->
                             change.consume(); moveBy(d.x, d.y)
                         }
                     },
-                onClick = { open = true; setOpen(true) },
+                onClick = { showPanel(true) },
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     val t = timer
-                    if (t == null) Icon(Icons.Outlined.Style, "Open quick add", tint = MaterialTheme.colorScheme.onPrimary)
-                    else Text(if (t.onBreak) "Break" else clock(t.focusMs), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge)
+                    val on = if (rec) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
+                    when {
+                        rec -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Outlined.Mic, "Recording, tap to open", Modifier.size(22.dp), tint = on)
+                            RecClock(on)
+                        }
+                        t == null -> Icon(Icons.Outlined.Style, "Open quick add", tint = on)
+                        else -> Text(if (t.onBreak) "Break" else clock(t.focusMs), color = on, style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
         } else {
-            Panel(timer) { open = false; setOpen(false) }
+            Panel(timer) { showPanel(false) }
         }
+    }
+
+    @Composable
+    private fun RecClock(color: androidx.compose.ui.graphics.Color) {
+        var now by remember { mutableStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+        Text(clock(now - recordStart), color = color, style = MaterialTheme.typography.labelSmall)
     }
 
     @Composable
     private fun Panel(timer: TimerLine?, onClose: () -> Unit) {
         val scope = rememberCoroutineScope()
-        var tab by remember { mutableStateOf(if (app.prefs.bubbleTab == "note") 1 else 0) }
-        var front by remember { mutableStateOf("") }
-        var back by remember { mutableStateOf("") }
-        var note by remember { mutableStateOf("") }
-        var msg by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
-        var saved by remember { mutableStateOf(0) }
         var tasks by remember { mutableStateOf<List<TaskItem>>(emptyList()) }
         var habits by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-        // Cards and notes go to the running task unless another is chosen.
-        var target by remember { mutableStateOf(timer?.taskId ?: app.prefs.bubbleTaskId) }
         var choosing by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) {
+        var saving by remember { mutableStateOf(false) }
+        LaunchedEffect(timer?.taskId) {
             val p = app.repo.dao.activeProject()
             val locks = p?.let { app.repo.currentLocks(it.id).keys }.orEmpty()
             val all = p?.let { app.repo.dao.allTasksOfProject(it.id) }.orEmpty().filter { it.deletedAt == null }
@@ -227,40 +429,54 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
             // The running task always counts, even if it is in another phase or locked.
             tasks = all.filter { it.id == timer?.taskId || (it.status != TaskStatus.DONE && it.id !in locks && it.phaseId == p?.selectedPhaseId) }
                 .sortedBy { it.id != timer?.taskId }
+            // Cards and notes go to the running task unless another is chosen.
+            if (timer != null && !listening) target = timer.taskId
             if (target == null || tasks.none { it.id == target }) target = timer?.taskId ?: tasks.firstOrNull()?.id
         }
-        LaunchedEffect(msg) { if (msg != null) { delay(2500); msg = null } }
+        LaunchedEffect(msg) { if (msg != null) { delay(4000); msg = null } }
         val maxH = (resources.displayMetrics.heightPixels / resources.displayMetrics.density * 0.5f).dp
         val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-        LaunchedEffect(tab) { runCatching { delay(150); focus.requestFocus() } }
+        LaunchedEffect(tab) { if (!listening) runCatching { delay(150); focus.requestFocus() } }
         Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp), elevation = androidx.compose.material3.CardDefaults.cardElevation(8.dp)) {
             Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 10.dp)) {
-                // Header: the timer and break / resume.
+                // Header: the timer with start, pause and resume.
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         if (timer != null) {
-                            Text(if (timer.onBreak) "On break" else clock(timer.focusMs), style = MaterialTheme.typography.titleLarge)
+                            Text(if (timer.onBreak) "Paused" else clock(timer.focusMs), style = MaterialTheme.typography.titleLarge)
                             Text(timer.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        } else Text("Quick add", style = MaterialTheme.typography.titleLarge)
+                        } else {
+                            Text("Quick add", style = MaterialTheme.typography.titleLarge)
+                            Text("Timer not running", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                    if (timer != null) {
-                        if (timer.onBreak) IconButton(onClick = { scope.launch { runCatching { app.timer.resume(BreakReason.REST, "") } } }) {
-                            Icon(Icons.Outlined.PlayArrow, "Resume")
-                        } else IconButton(onClick = { scope.launch { runCatching { app.timer.startBreak(BreakReason.REST) } } }) {
-                            Icon(Icons.Outlined.Coffee, "Take a break")
+                    when {
+                        timer == null -> IconButton(enabled = target != null, onClick = {
+                            val id = target ?: return@IconButton
+                            scope.launch {
+                                msg = runCatching { app.timer.start(id, SessionMode.STOPWATCH, "", null, null) }
+                                    .fold({ true to "Timer started" + (tasks.firstOrNull { it.id == id }?.let { " on ${it.title}" } ?: "") },
+                                        { false to (it.message ?: "The timer could not start") })
+                            }
+                        }) { Icon(Icons.Outlined.PlayArrow, "Start the timer on the chosen task") }
+                        timer.onBreak -> IconButton(onClick = { scope.launch { runCatching { app.timer.resume(BreakReason.REST, "") } } }) {
+                            Icon(Icons.Outlined.PlayArrow, "Resume the timer")
+                        }
+                        else -> IconButton(onClick = { scope.launch { runCatching { app.timer.startBreak(BreakReason.REST) } } }) {
+                            Icon(Icons.Outlined.Pause, "Pause the timer")
                         }
                     }
                     IconButton(onClick = { onClose(); startActivity(Intent(this@BubbleService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) {
                         Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Open Focus")
                     }
-                    IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close") }
+                    IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, if (listening) "Minimise, recording goes on" else "Minimise") }
                 }
                 Column(Modifier.padding(end = 8.dp).heightIn(max = maxH).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                         listOf("Flashcard" to Icons.Outlined.Style, "Note" to Icons.Outlined.EditNote).forEachIndexed { i, (label, icon) ->
-                            SegmentedButton(tab == i, { tab = i; app.prefs.bubbleTab = if (i == 1) "note" else "card" },
-                                SegmentedButtonDefaults.itemShape(i, 2), icon = { Icon(icon, null, Modifier.size(18.dp)) }) { Text(label) }
+                            SegmentedButton(tab == i, { if (!listening) { tab = i; app.prefs.bubbleTab = if (i == 1) "note" else "card" } },
+                                SegmentedButtonDefaults.itemShape(i, 2), icon = { Icon(icon, null, Modifier.size(18.dp)) }, enabled = !listening || tab == i) { Text(label) }
                         }
                     }
                     // Where it goes: the running task by default.
@@ -289,33 +505,36 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
                             }
                         }
                     }
+                    if (listening || writing) MicStatus()
                     if (tab == 0) {
-                        OutlinedTextField(front, { front = it }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text("Question") }, maxLines = 4)
-                        OutlinedTextField(back, { back = it }, Modifier.fillMaxWidth(), label = { Text("Answer") }, maxLines = 6)
-                        Button(enabled = front.isNotBlank() && target != null, onClick = {
+                        OutlinedTextField(front, { front = it }, Modifier.fillMaxWidth().focusRequester(focus)
+                            .onFocusChanged { if (it.isFocused) { lastCardField = 0; if (!listening) field = 0 } },
+                            label = { Text("Question") }, maxLines = 4, trailingIcon = { if (!listening) MicButton(0) })
+                        OutlinedTextField(back, { back = it }, Modifier.fillMaxWidth()
+                            .onFocusChanged { if (it.isFocused) { lastCardField = 1; if (!listening) field = 1 } },
+                            label = { Text("Answer") }, maxLines = 6, trailingIcon = { if (!listening) MicButton(1) })
+                        if (listening) Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Speaking into the ${if (field == 0) "question" else "answer"}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { field = 1 - field }) { Text(if (field == 0) "Switch to answer" else "Switch to question") }
+                        }
+                        Button(enabled = front.isNotBlank() && target != null && !writing, onClick = {
                             val id = target ?: return@Button
                             scope.launch {
                                 msg = runCatching { app.repo.createCard(null, front.trim(), back.trim(), taskId = id) }
-                                    .fold({ app.prefs.bubbleTaskId = id; front = ""; back = ""; saved++; focus.requestFocus(); true to "Card saved. Write the next one." },
+                                    .fold({ app.prefs.bubbleTaskId = id; front = ""; back = ""; field = 0; if (!listening) focus.requestFocus(); true to "Card saved. Write the next one." },
                                         { false to (it.message ?: "Not saved") })
                             }
                         }, modifier = Modifier.fillMaxWidth()) { Text("Save card") }
                     } else {
                         OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text("Note") },
-                            placeholder = { Text("The first line becomes the title") }, minLines = 4, maxLines = 10)
-                        Button(enabled = note.isNotBlank(), onClick = {
-                            scope.launch {
-                                msg = runCatching {
-                                    val p = app.repo.dao.activeProject() ?: error("No project")
-                                    val task = target?.let { app.repo.dao.task(it) }
-                                    val first = note.lineSequence().first().trim().removePrefix("#").trim()
-                                    app.repo.saveNote(Note(projectId = p.id, title = first.take(60), body = note.trim(),
-                                        taskId = task?.id, habitId = task?.habitId, phaseId = task?.phaseId ?: p.selectedPhaseId))
-                                    task?.id?.let { app.prefs.bubbleTaskId = it }
-                                }.fold({ note = ""; true to "Note saved" + (target?.let { id -> tasks.firstOrNull { it.id == id }?.let { " to ${it.title}" } } ?: "") },
-                                    { false to (it.message ?: "Not saved") })
-                            }
-                        }, modifier = Modifier.fillMaxWidth()) { Text("Save note") }
+                            placeholder = { Text("The first line becomes the title") }, minLines = 4, maxLines = 10,
+                            trailingIcon = { if (!listening) MicButton(2) })
+                        if (draftRecordingCount > 0) Text("$draftRecordingCount recording${if (draftRecordingCount == 1) "" else "s"} will be kept with this note",
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(enabled = (note.isNotBlank() || draftRecordingCount > 0) && !saving, onClick = {
+                            saving = true
+                            scope.launch { msg = saveNote(); saving = false }
+                        }, modifier = Modifier.fillMaxWidth()) { Text(if (saving) "Saving..." else if (listening) "Stop and save note" else "Save note") }
                     }
                     msg?.let { (ok, text) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -324,31 +543,68 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
                             Text("  $text", style = MaterialTheme.typography.bodySmall, color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                         }
                     }
-                    TextButton(onClick = { app.prefs.bubble = false; stopSelf() }) { Text("Hide the bubble") }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun MicButton(forField: Int) {
+        IconButton(onClick = { field = forField; if (forField < 2) lastCardField = forField; toggleMic() }) {
+            Icon(Icons.Outlined.Mic, when (forField) { 0 -> "Speak the question"; 1 -> "Speak the answer"; else -> "Speak the note" })
+        }
+    }
+
+    /** While recording: time, level, and a big stop button. */
+    @Composable
+    private fun MicStatus() {
+        Surface(color = MaterialTheme.colorScheme.errorContainer, shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Mic, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
+                        Text(if (listening) "  Recording  " else "  Writing out the last words...", style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onErrorContainer)
+                        if (listening) RecClock(MaterialTheme.colorScheme.onErrorContainer)
+                    }
+                    if (listening) {
+                        Spacer(Modifier.size(4.dp))
+                        LinearProgressIndicator(progress = { level.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.error, trackColor = MaterialTheme.colorScheme.surface)
+                        Text("Keeps recording if you minimise the bubble", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer)
+                    }
+                }
+                if (listening) FilledTonalIconButton(onClick = { stopRecording() },
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = MaterialTheme.colorScheme.error)) {
+                    Icon(Icons.Outlined.Stop, "Stop recording", tint = MaterialTheme.colorScheme.onError)
                 }
             }
         }
     }
 
     private fun clock(ms: Long): String {
-        val s = ms / 1000
+        val s = (ms / 1000).coerceAtLeast(0)
         return if (s >= 3600) "%d:%02d".format(s / 3600, (s / 60) % 60) else "%d:%02d".format(s / 60, s % 60)
     }
 
-    private fun notification(): Notification {
+    private fun notification(mic: Boolean = false): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Floating bubble", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
-        val stop = PendingIntent.getService(this, 1, Intent(this, BubbleService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
+        val openApp = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_timer)
-            .setContentTitle("Focus bubble is on")
-            .setContentText("Drag it anywhere. Tap it to add a card or a note.")
+            .setContentTitle(if (mic) "Recording from the bubble" else "Focus bubble")
+            .setContentText(if (mic) "Tap the bubble to stop or to see the words." else "Tap the bubble to time, add a card or a note.")
+            .setContentIntent(openApp)
             .setOngoing(true).setSilent(true)
-            .addAction(0, "Hide bubble", stop)
             .build()
     }
 
     override fun onDestroy() {
+        // A recording in progress is closed and stays waiting to be written out into its note.
+        runCatching { input?.stop() }
+        draftRecordings.keys.forEach { PendingTranscripts.release(it) }
         view?.let { runCatching { wm.removeView(it) } }
         view = null
         super.onDestroy()
@@ -358,6 +614,8 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
         private const val CHANNEL = "bubble"
         private const val NOTE_ID = 4411
         private const val ACTION_STOP = "app.focusproject.BUBBLE_STOP"
+        const val ACTION_MIC = "app.focusproject.BUBBLE_MIC"
+        const val ACTION_MIC_DENIED = "app.focusproject.BUBBLE_MIC_DENIED"
 
         fun canShow(context: Context) = Settings.canDrawOverlays(context)
 
@@ -370,6 +628,7 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
             runCatching { context.startForegroundService(Intent(context, BubbleService::class.java)) }
         }
 
+        /** Only from Settings: the bubble itself has no way to hide. */
         fun stop(context: Context) { context.stopService(Intent(context, BubbleService::class.java)) }
     }
 }
