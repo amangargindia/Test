@@ -43,12 +43,26 @@ object HabitExport {
         fun draw(s: String, paint: TextPaint, gap: Float) {
             val layout = StaticLayout.Builder.obtain(s.ifEmpty { " " }, 0, s.ifEmpty { " " }.length, paint, width)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL).build()
-            if (y + layout.height > h - margin && y > margin) {
-                doc.finishPage(page); pageNo++
-                page = doc.startPage(PdfDocument.PageInfo.Builder(w, h, pageNo).create()); y = margin.toFloat()
+            // Draw in page-sized slices so a paragraph taller than one page is split, not clipped.
+            val pageH = (h - 2 * margin).toFloat()
+            var offset = 0f
+            while (true) {
+                if (y >= h - margin) {
+                    doc.finishPage(page); pageNo++
+                    page = doc.startPage(PdfDocument.PageInfo.Builder(w, h, pageNo).create()); y = margin.toFloat()
+                }
+                val room = h - margin - y
+                val remaining = layout.height - offset
+                // A paragraph that fits on a fresh page moves there whole; a longer one is split.
+                if (remaining > room && y > margin && remaining <= pageH) { y = h.toFloat(); continue }
+                val slice = minOf(room, remaining)
+                page.canvas.save()
+                page.canvas.clipRect(margin.toFloat(), y, (margin + width).toFloat(), y + slice)
+                page.canvas.translate(margin.toFloat(), y - offset); layout.draw(page.canvas); page.canvas.restore()
+                offset += slice; y += slice
+                if (offset >= layout.height) break
             }
-            page.canvas.save(); page.canvas.translate(margin.toFloat(), y); layout.draw(page.canvas); page.canvas.restore()
-            y += layout.height + gap
+            y += gap
         }
         lines.forEachIndexed { i, l -> if (i == 0) draw(l, title, 8f) else draw(l, body, 2f) }
         doc.finishPage(page)
