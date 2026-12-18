@@ -75,7 +75,7 @@ fun ProjectsScreen(vm: AppViewModel, nav: NavHostController) {
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
             item {
-                Text("Only one project is active at a time. Its phases, habits and tasks appear across the app.",
+                Text("You can have many projects. The active one is shown across the app; switch from the Home title or here.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Gap(12)
             }

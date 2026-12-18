@@ -160,7 +160,7 @@ private fun ProjectStep(vm: AppViewModel, onNext: () -> Unit) {
     var description by remember { mutableStateOf("") }
     var phase by remember { mutableStateOf("Phase 1") }
     var color by remember { mutableStateOf(HabitPalette[7].second) }
-    StepHeader(Icons.Outlined.Flag, "Your project", "One project at a time. Inside it you will create phases, then habits in each phase, then tasks in each habit.")
+    StepHeader(Icons.Outlined.Flag, "Your project", "You can add more projects later and switch between them from Home. Inside it you will create phases, then habits in each phase, then tasks in each habit.")
     OutlinedTextField(name, { name = it }, label = { Text("Project name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     Gap()
     OutlinedTextField(description, { description = it }, label = { Text("What does finishing it look like? (optional)") }, modifier = Modifier.fillMaxWidth())

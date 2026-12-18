@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import app.focusproject.data.PhaseStatus
+import app.focusproject.data.ProjectStatus
 import app.focusproject.data.SessionState
 import app.focusproject.data.TaskStatus
 import app.focusproject.stats.Period
@@ -75,6 +76,8 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
     val everySession by vm.sessions.collectAsStateWithLifecycle()
     val sessions = remember(everySession, project?.id) { everySession.filter { it.projectId == project?.id } }
     val reviews by vm.reviews.collectAsStateWithLifecycle()
+    val allProjects by vm.projects.collectAsStateWithLifecycle()
+    var projectMenu by remember { mutableStateOf(false) }
 
     val now = rememberNow(30_000)
     val today = Stats.window(Period.DAY, LocalDate.now())
@@ -89,9 +92,24 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
         topBar = {
             TopAppBar(
                 title = {
-                    Column(Modifier.clickable { nav.navigate(Routes.PROJECTS) }) {
-                        Text(project?.name ?: "No active project", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("Tap to switch project", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Box {
+                        Row(Modifier.clickable { projectMenu = true }, verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f, fill = false)) {
+                                Text(project?.name ?: "No active project", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Switch project", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(Icons.Outlined.ArrowDropDown, "Choose project")
+                        }
+                        DropdownMenu(projectMenu, { projectMenu = false }) {
+                            allProjects.filter { it.status != ProjectStatus.COMPLETED || it.id == project?.id }.forEach { p ->
+                                DropdownMenuItem(
+                                    text = { Text(p.name + if (p.id == project?.id) " (current)" else "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    enabled = p.id == project?.id || running == null,
+                                    onClick = { projectMenu = false; if (p.id != project?.id) vm.run { vm.repo.activateProject(p.id) } },
+                                )
+                            }
+                            DropdownMenuItem(text = { Text("Manage projects") }, onClick = { projectMenu = false; nav.navigate(Routes.PROJECTS) })
+                        }
                     }
                 },
                 actions = {

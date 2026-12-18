@@ -121,6 +121,7 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
     var rewardSpot by remember { mutableStateOf<RewardSpot?>(null) }
 
     var editHabit by remember { mutableStateOf<Habit?>(null) }
+    var exportHabit by remember { mutableStateOf<Habit?>(null) }
     var newHabit by remember { mutableStateOf(false) }
     var editTask by remember { mutableStateOf<TaskItem?>(null) }
     var newTaskFor by remember { mutableStateOf<Habit?>(null) }
@@ -204,6 +205,7 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
                         h, tasks.filter { it.habitId == h.id }, times, locks, taskById, noteCounts, cardCounts,
                         runningTaskId = running?.taskId, canStart = running == null,
                         onEdit = { editHabit = h },
+                        onExport = { exportHabit = h },
                         onReward = { rewardSpot = RewardSpot(app.focusproject.data.RewardTarget.HABIT, h.id, h.name) },
                         onMove = { up -> vm.run { vm.repo.moveHabit(h.id, up) } },
                         isFirst = idx == 0, isLast = idx == habits.lastIndex,
@@ -222,6 +224,7 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
         }
     }
 
+    exportHabit?.let { h -> HabitExportDialog(h, tasks.filter { it.habitId == h.id }) { exportHabit = null } }
     if (newHabit || editHabit != null) HabitDialog(editHabit, onDismiss = { newHabit = false; editHabit = null }) { name, color, icon ->
         val e = editHabit
         vm.run { if (e == null) vm.repo.createHabit(phase!!.id, name, color, icon) else vm.repo.updateHabit(e.id, name, color, icon) }
@@ -266,6 +269,7 @@ private fun HabitCard(
     onEdit: () -> Unit, onReward: () -> Unit, onMove: (Boolean) -> Unit, onDelete: () -> Unit, onAddTask: () -> Unit, onAddSeries: () -> Unit,
     onToggle: (TaskItem) -> Unit, onTask: (TaskItem) -> Unit, onStart: (TaskItem) -> Unit, onNotes: (TaskItem) -> Unit, onCards: (TaskItem) -> Unit,
     onHabitBook: () -> Unit = {},
+    onExport: () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
     var showLocked by rememberSaveable(h.id) { mutableStateOf(false) }
@@ -295,6 +299,7 @@ private fun HabitCard(
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Habit options") }
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem(text = { Text("Notes and flashcards") }, onClick = { menu = false; onHabitBook() })
+                        DropdownMenuItem(text = { Text("Export (text / PDF)") }, onClick = { menu = false; onExport() })
                         DropdownMenuItem(text = { Text("Edit habit") }, onClick = { menu = false; onEdit() })
                         DropdownMenuItem(text = { Text("Reward for finishing it") }, onClick = { menu = false; onReward() })
                         DropdownMenuItem(text = { Text("Add a numbered series") }, onClick = { menu = false; onAddSeries() })
@@ -743,3 +748,35 @@ fun formatDueDate(ms: Long): String {
 /** Days from today to the due date: negative when overdue. */
 fun dueInDays(ms: Long): Long = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(),
     java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate())
+
+/** Shows one habit with all its tasks and descriptions as selectable text, with Copy and PDF sharing. */
+@Composable
+private fun HabitExportDialog(habit: Habit, tasks: List<TaskItem>, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val text = remember(habit, tasks) { app.focusproject.export.HabitExport.text(habit, tasks) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Export ${habit.name}") },
+        text = {
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(text, modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        confirmButton = {
+            Row {
+                TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(text)); android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show() }) { Text("Copy") }
+                TextButton(onClick = {
+                    runCatching {
+                        val f = app.focusproject.export.HabitExport.pdf(context, habit, text)
+                        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".exports", f)
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/pdf")
+                            .putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        context.startActivity(android.content.Intent.createChooser(send, "Share PDF"))
+                    }.onFailure { android.widget.Toast.makeText(context, "Could not make the PDF", android.widget.Toast.LENGTH_SHORT).show() }
+                }) { Text("PDF") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
