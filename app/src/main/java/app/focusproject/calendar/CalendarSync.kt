@@ -99,7 +99,8 @@ class CalendarSync(private val context: Context, private val repo: Repository, p
             val isFocus = seg.type == SegmentType.FOCUS
             val reason = BreakReason.of(seg.reasonCategory)
             val project = dao.project(session.projectId)
-            val title = if (isFocus) focusTitle(task?.title, habit?.name, project?.name)
+            val sub = session.subtaskId?.let { dao.subtask(it)?.title }
+            val title = if (isFocus) focusTitle(task?.title, habit?.name, project?.name, sub)
             else "Break · ${reason?.label ?: "Break"}${if (seg.reasonText.isNotBlank()) " (${seg.reasonText})" else ""}"
             val (start, end) = span(seg.startedAt, seg.endedAt ?: seg.startedAt)
             val desc = buildString {
@@ -153,9 +154,9 @@ class CalendarSync(private val context: Context, private val repo: Repository, p
     }
 
     companion object {
-        /** Task first, then habit, then project: "Chapter 2 · Physics · Class 11". */
-        fun focusTitle(task: String?, habit: String?, project: String?): String =
-            listOf(task, habit, project).mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.joinToString(" · ").ifEmpty { "Focus" }
+        /** Task first (after its subtask, if the session was for one), then habit, then project: "Chapter 2 · Physics · Class 11". */
+        fun focusTitle(task: String?, habit: String?, project: String?, subtask: String? = null): String =
+            listOf(subtask, task, habit, project).mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.joinToString(" · ").ifEmpty { "Focus" }
 
         /**
          * Event start and end, rounded to the minute so one segment ends exactly where the next begins and the

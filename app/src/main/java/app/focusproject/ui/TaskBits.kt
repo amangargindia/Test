@@ -26,6 +26,8 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -79,13 +81,19 @@ fun CollapseButton(collapsed: Boolean, name: String, onClick: () -> Unit) {
     }
 }
 
-/** "2 of 5 subtasks", which opens a checklist that can be ticked in place. */
+/**
+ * A task's subtasks, shown under it: tick one off (it gets the focus time since the last one was ticked, when a
+ * session of the task is running or just ended), see the time spent on each, and start a session for one.
+ * Open by default; "2 of 5 subtasks" folds them away.
+ */
 @Composable
-fun SubtaskChecklist(vm: AppViewModel, subs: List<Subtask>, startPadding: Int = 52) {
+fun SubtaskChecklist(vm: AppViewModel, subs: List<Subtask>, startPadding: Int = 52, onStart: ((Subtask) -> Unit)? = null) {
     if (subs.isEmpty()) return
-    var open by remember { mutableStateOf(false) }
+    val key = subs.first().taskId
+    var open by androidx.compose.runtime.saveable.rememberSaveable(key) { mutableStateOf(!vm.isSubtasksFolded(key)) }
+    val times by vm.subtaskTimes.collectAsState()
     Column(Modifier.padding(start = startPadding.dp, end = 8.dp)) {
-        Row(Modifier.clickable { open = !open }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.clickable { open = !open; vm.setSubtasksFolded(key, !open) }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${subs.count { it.done }} of ${subs.size} subtasks", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary)
             Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, if (open) "Hide subtasks" else "Show subtasks",
@@ -94,9 +102,14 @@ fun SubtaskChecklist(vm: AppViewModel, subs: List<Subtask>, startPadding: Int = 
         if (open) subs.forEach { s ->
             Row(Modifier.fillMaxWidth().clickable { vm.run { vm.repo.updateSubtask(s.id, done = !s.done) } }, verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(s.done, { vm.run { vm.repo.updateSubtask(s.id, done = it) } }, Modifier.size(36.dp))
-                Text(s.title, style = MaterialTheme.typography.bodyMedium,
+                Text(s.title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
                     textDecoration = if (s.done) TextDecoration.LineThrough else null,
                     color = if (s.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                val ms = s.spentMs + (times[s.id] ?: 0L)
+                if (ms >= 60_000) Text(formatDuration(ms), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (onStart != null && !s.done) IconButton(onClick = { onStart(s) }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Outlined.PlayArrow, "Start a session for ${s.title}", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                }
             }
         }
     }

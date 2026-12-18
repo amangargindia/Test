@@ -17,13 +17,17 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       - name: Unit and UI tests
-        run: ./gradlew testDebugUnitTest --stacktrace
-      - name: Build release APK
-        run: ./gradlew assembleRelease
+        run: ./gradlew testStandardDebugUnitTest --stacktrace
+      - name: Build release APKs (normal and Daksh)
+        run: ./gradlew assembleStandardRelease assembleDakshRelease
       - uses: actions/upload-artifact@v4
         with:
           name: focus-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          path: app/build/outputs/apk/standard/release/app-standard-release.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: focus-daksh-apk
+          path: app/build/outputs/apk/daksh/release/app-daksh-release.apk
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

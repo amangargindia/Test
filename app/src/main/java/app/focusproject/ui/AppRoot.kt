@@ -1,6 +1,7 @@
 package app.focusproject.ui
 
 import app.focusproject.data.Repository.EarnedReward
+import app.focusproject.ui.screens.StrictSetupScreen
 import app.focusproject.ui.screens.TrashScreen
 import app.focusproject.ui.screens.RewardEarnedDialog
 import app.focusproject.ui.screens.RoadmapScreen
@@ -78,7 +79,7 @@ import kotlinx.coroutines.delay
 object Routes {
     const val HOME = "home"; const val PLAN = "plan"; const val STATS = "stats"; const val LOGS = "logs"; const val NOTES = "notes"
     const val TIMER = "timer"; const val PROJECTS = "projects"; const val SETTINGS = "settings"; const val ONBOARDING = "onboarding"
-    fun start(taskId: String) = "start/$taskId"
+    fun start(taskId: String, subtaskId: String? = null) = "start/$taskId" + (subtaskId?.let { "?sub=$it" } ?: "")
     fun review(sessionId: String) = "review/$sessionId"
     fun note(noteId: String, taskId: String? = null, title: String? = null, voice: Boolean = false, ai: Boolean = false, habitId: String? = null) =
         "note/$noteId?taskId=${taskId ?: ""}&title=${android.net.Uri.encode(title ?: "")}&voice=${if (voice) "1" else ""}&ai=${if (ai) "1" else ""}&habitId=${habitId.orEmpty()}"
@@ -218,6 +219,7 @@ fun AppRoot(activity: MainActivity) {
                 ProjectsScreen(vm, nav, startCreating = e.arguments?.getString("create") == "1")
             }
             composable(Routes.SETTINGS) { SettingsScreen(vm, nav) }
+            composable("strict") { StrictSetupScreen(vm, nav) }
             composable(Routes.VOICE) { VoiceSettingsScreen(vm, nav) }
             composable(Routes.ROADMAP) { RoadmapScreen(vm, nav) }
             composable(Routes.TIMELINE) { TimelineScreen(vm, nav) }
@@ -225,7 +227,9 @@ fun AppRoot(activity: MainActivity) {
             composable(Routes.CARD_STATS) { CardStatsScreen(vm, nav) }
             composable(Routes.AI_CARDS) { AiCardsScreen(vm, nav) }
             composable(Routes.TRASH) { TrashScreen(vm, nav) }
-            composable("start/{taskId}") { e -> StartSessionScreen(vm, nav, e.arguments?.getString("taskId")!!) }
+            composable("start/{taskId}?sub={sub}", arguments = listOf(androidx.navigation.navArgument("sub") { nullable = true; defaultValue = null })) { e ->
+                StartSessionScreen(vm, nav, e.arguments?.getString("taskId")!!, e.arguments?.getString("sub"))
+            }
             composable("review/{sessionId}") { e -> ReviewScreen(vm, nav, e.arguments?.getString("sessionId")!!) }
             composable("note/{noteId}?taskId={taskId}&title={title}&voice={voice}&ai={ai}&habitId={habitId}",
                 arguments = listOf(navArgument("taskId") { defaultValue = "" }, navArgument("title") { defaultValue = "" },

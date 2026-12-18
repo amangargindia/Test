@@ -392,8 +392,34 @@ class Repository(private val db: AppDatabase) {
     suspend fun updateSubtask(id: String, title: String? = null, done: Boolean? = null, source: String = SRC_USER) =
         command("updateSubtask", source, mapOf("id" to id, "done" to done)) {
             val st = dao.subtask(id) ?: error("Subtask not found")
-            dao.upsertSubtask(st.copy(title = title?.trim()?.ifBlank { null } ?: st.title, done = done ?: st.done, updatedAt = now()))
+            val t = now()
+            val nowDone = done ?: st.done
+            val credit = if (nowDone && !st.done) creditSplit(st, t) else 0L
+            dao.upsertSubtask(st.copy(title = title?.trim()?.ifBlank { null } ?: st.title, done = nowDone,
+                spentMs = st.spentMs + credit, doneAt = if (nowDone) (if (st.done) st.doneAt else t) else null, updatedAt = t))
         }
+
+    /**
+     * Ticking a subtask off during a session of its task (or within 12 hours after one) gives it the focus time
+     * since the session started or since the previous subtask was ticked off in it. A session started for one
+     * subtask counts for that subtask on its own, so nothing is split from it.
+     */
+    private suspend fun creditSplit(st: Subtask, t: Long): Long {
+        val running = dao.runningSession()
+        val s = when {
+            running != null -> running.takeIf { it.taskId == st.taskId }
+            else -> dao.lastEndedSessionOfTask(st.taskId)?.takeIf { t - (it.endedAt ?: 0) < 12 * 3_600_000L }
+        } ?: return 0
+        if (s.subtaskId != null) return 0
+        val focus = focusSoFar(s, t)
+        val credit = (focus - s.splitFocusMs).coerceAtLeast(0)
+        dao.upsertSession(s.copy(splitFocusMs = focus, updatedAt = t))
+        return credit
+    }
+
+    /** Focus time of a session up to [t], counting the focus segment still running. */
+    private suspend fun focusSoFar(s: Session, t: Long): Long =
+        dao.segments(s.id).filter { it.type == SegmentType.FOCUS }.sumOf { (it.endedAt ?: t) - it.startedAt }
 
     suspend fun deleteSubtask(id: String, source: String = SRC_USER) =
         command("deleteSubtask", source, mapOf("id" to id)) {
@@ -479,10 +505,12 @@ class Repository(private val db: AppDatabase) {
 
     // =================== Sessions (timer) ===================
 
-    suspend fun startSession(taskId: String, mode: String, goal: String, focusMinutes: Int?, breakMinutes: Int?, source: String = SRC_USER): Session =
-        command("startSession", source, mapOf("taskId" to taskId, "mode" to mode, "goal" to goal)) {
+    suspend fun startSession(taskId: String, mode: String, goal: String, focusMinutes: Int?, breakMinutes: Int?, source: String = SRC_USER,
+                             subtaskId: String? = null): Session =
+        command("startSession", source, mapOf("taskId" to taskId, "mode" to mode, "goal" to goal, "subtaskId" to subtaskId)) {
             require(dao.runningSession() == null) { "A session is already running" }
             val task = dao.task(taskId) ?: error("Task not found")
+            if (subtaskId != null) require(dao.subtask(subtaskId)?.taskId == taskId) { "That subtask is not part of this task" }
             val t = now()
             val s = Session(
                 taskId = task.id, habitId = task.habitId, phaseId = task.phaseId, projectId = task.projectId,
@@ -490,6 +518,7 @@ class Repository(private val db: AppDatabase) {
                 focusMinutes = if (mode == SessionMode.POMODORO) focusMinutes else null,
                 breakMinutes = if (mode == SessionMode.POMODORO) breakMinutes else null,
                 state = SessionState.FOCUS, startedAt = t, zoneId = ZoneId.systemDefault().id, lastHeartbeat = t,
+                subtaskId = subtaskId,
             )
             dao.upsertSession(s)
             dao.upsertSegment(Segment(sessionId = s.id, type = SegmentType.FOCUS, startedAt = t))

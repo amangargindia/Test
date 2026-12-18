@@ -14,8 +14,9 @@ android {
         applicationId = "app.focusproject"
         minSdk = 26
         targetSdk = 36
-        versionCode = 16
-        versionName = "1.11.3"
+        versionCode = 17
+        versionName = "1.12.0"
+        manifestPlaceholders["appLabel"] = "Focus"
         ndk {
             // Phones (64-bit ARM) and the 64-bit emulator.
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -52,6 +53,23 @@ android {
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("fixed")
+        }
+    }
+
+    // "standard" is the normal app. "daksh" is a separate install with the strict app lock and
+    // notification block (accessibility service + notification listener), for a friend's OnePlus.
+    flavorDimensions += "user"
+    productFlavors {
+        create("standard") {
+            dimension = "user"
+            buildConfigField("boolean", "STRICT", "false")
+        }
+        create("daksh") {
+            dimension = "user"
+            applicationIdSuffix = ".daksh"
+            versionNameSuffix = "-daksh"
+            buildConfigField("boolean", "STRICT", "true")
+            manifestPlaceholders["appLabel"] = "Focus Daksh"
         }
     }
 

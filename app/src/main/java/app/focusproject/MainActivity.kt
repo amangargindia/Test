@@ -5,7 +5,19 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import app.focusproject.ui.AppRoot
 import app.focusproject.ui.theme.FocusTheme
 
@@ -23,7 +35,27 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handle(intent)
-        setContent { FocusTheme { AppRoot(this) } }
+        windowed.value = BuildConfig.STRICT && (isInMultiWindowMode || isInPictureInPictureMode)
+        setContent {
+            FocusTheme {
+                // Daksh build: Focus is not used in a floating window or split screen (the manifest already
+                // refuses them; some phone skins still offer a pop-up view).
+                if (windowed.value) Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Focus opens full screen only", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                        Text("Close the pop-up or split view and open Focus from the home screen.", textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+                    }
+                } else AppRoot(this)
+            }
+        }
+    }
+
+    /** Daksh build: true while Focus is in a pop-up, split screen or picture in picture. */
+    private val windowed = mutableStateOf(false)
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        windowed.value = BuildConfig.STRICT && (isInMultiWindowMode || isInPictureInPictureMode)
     }
 
     override fun onResume() {

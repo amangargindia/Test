@@ -54,6 +54,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -92,14 +94,16 @@ import kotlinx.coroutines.flow.first
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StartSessionScreen(vm: AppViewModel, nav: NavHostController, taskId: String) {
+fun StartSessionScreen(vm: AppViewModel, nav: NavHostController, taskId: String, subtaskId: String? = null) {
     val prefs = vm.app.prefs
     val task by produceState<TaskItem?>(null, taskId) { value = vm.repo.dao.task(taskId) }
+    val subtask by produceState<app.focusproject.data.Subtask?>(null, subtaskId) { value = subtaskId?.let { vm.repo.dao.subtask(it) } }
     val habit by produceState<Habit?>(null, task) { value = task?.let { vm.repo.dao.habit(it.habitId) } }
     var mode by remember { mutableStateOf(prefs.defaultMode) }
     var focusMin by remember { mutableStateOf<Int?>(prefs.defaultFocusMinutes) }
     var breakMin by remember { mutableStateOf<Int?>(prefs.defaultBreakMinutes) }
     var goal by remember { mutableStateOf("") }
+    LaunchedEffect(subtask?.id) { if (goal.isBlank()) subtask?.let { goal = "Finish: ${it.title}" } }
     var starting by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -116,7 +120,11 @@ fun StartSessionScreen(vm: AppViewModel, nav: NavHostController, taskId: String)
                     Text(h.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Text(task?.title ?: "", style = MaterialTheme.typography.headlineMedium)
+            if (subtask != null) {
+                Text(task?.title ?: "", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(subtask!!.title, style = MaterialTheme.typography.headlineMedium)
+                Text("Subtask: this session's time counts for it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            } else Text(task?.title ?: "", style = MaterialTheme.typography.headlineMedium)
             Gap(24)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 SegmentedButton(mode == SessionMode.POMODORO, { mode = SessionMode.POMODORO }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Pomodoro") }
@@ -124,10 +132,7 @@ fun StartSessionScreen(vm: AppViewModel, nav: NavHostController, taskId: String)
             }
             Gap(16)
             if (mode == SessionMode.POMODORO) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    NumberField("Focus minutes", focusMin, { focusMin = it }, Modifier.weight(1f))
-                    NumberField("Break minutes", breakMin, { breakMin = it }, Modifier.weight(1f))
-                }
+                PomodoroSliders(focusMin ?: 25, breakMin ?: 5, { focusMin = it }, { breakMin = it })
                 Gap(16)
             }
             OutlinedTextField(
@@ -138,8 +143,11 @@ fun StartSessionScreen(vm: AppViewModel, nav: NavHostController, taskId: String)
             )
             Gap(8)
             Text("A clear goal is required. You will rate how it went at the end.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Gap(16)
+            var strict by remember { mutableStateOf<StrictChoice?>(null) }
+            StrictSessionSection(nav, if (mode == SessionMode.POMODORO) focusMin else null) { strict = it }
             Gap(24)
-            val valid = goal.isNotBlank() && (mode == SessionMode.STOPWATCH || ((focusMin ?: 0) > 0 && (breakMin ?: 0) > 0))
+            val valid = strict != null && goal.isNotBlank() && (mode == SessionMode.STOPWATCH || ((focusMin ?: 0) > 0 && (breakMin ?: 0) > 0))
             Button(
                 enabled = valid && !starting && task != null,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
@@ -152,7 +160,8 @@ fun StartSessionScreen(vm: AppViewModel, nav: NavHostController, taskId: String)
                     if (mode == SessionMode.POMODORO) { prefs.defaultFocusMinutes = focusMin!!; prefs.defaultBreakMinutes = breakMin!! }
                     vm.run {
                         try {
-                            vm.app.timer.start(taskId, mode, goal, focusMin, breakMin)
+                            vm.app.timer.start(taskId, mode, goal, focusMin, breakMin, subtaskId = subtaskId)
+                            strict?.start(ctx)
                             nav.navigate(Routes.TIMER) { popUpTo(Routes.HOME) }
                         } finally { starting = false }
                     }
@@ -228,9 +237,15 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
             Modifier.padding(pad).padding(24.dp).fillMaxSize().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            LockBanner()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 habit?.let { Icon(habitIcon(it.icon), null, tint = it.color.asColor()); HGap(8) }
                 Text("${habit?.name ?: ""} · ${task?.title ?: ""}", style = MaterialTheme.typography.titleMedium)
+            }
+            val allSubs by vm.subtasks.collectAsStateWithLifecycle()
+            val subs = allSubs[s.taskId].orEmpty()
+            subs.firstOrNull { it.id == s.subtaskId }?.let {
+                Text(it.title, style = MaterialTheme.typography.titleLarge, color = accent)
             }
             Gap(24)
             val track = MaterialTheme.colorScheme.surfaceVariant
@@ -274,6 +289,12 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
                     Text(s.goal, style = MaterialTheme.typography.bodyLarge)
                 }
                 Icon(Icons.Outlined.Edit, "Edit goal", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (subs.isNotEmpty()) {
+                Gap(16)
+                Text("Tick a subtask when it is done: it gets the focus time since the last one.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
+                app.focusproject.ui.SubtaskChecklist(vm, subs, startPadding = 0)
             }
             Gap(32)
             if (onBreak) {
@@ -378,6 +399,13 @@ fun ReviewScreen(vm: AppViewModel, nav: NavHostController, sessionId: String) {
             Gap(16)
             Text("Goal", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Text(s.goal, style = MaterialTheme.typography.bodyLarge)
+            val allSubs by vm.subtasks.collectAsStateWithLifecycle()
+            val subs = allSubs[s.taskId].orEmpty()
+            if (subs.isNotEmpty()) {
+                Gap(16)
+                Text("Subtasks finished in this session? Tick them: they get its remaining focus time.", style = MaterialTheme.typography.labelLarge)
+                app.focusproject.ui.SubtaskChecklist(vm, subs, startPadding = 0)
+            }
             Gap(16)
             Text("Did you achieve it?", style = MaterialTheme.typography.labelLarge)
             Gap(6)
@@ -403,3 +431,25 @@ fun ReviewScreen(vm: AppViewModel, nav: NavHostController, sessionId: String) {
         }
     }
 }
+
+/** Focus and break length of a pomodoro, as sliders: focus 5 to 120 minutes in 5s, break 1 to 30 minutes. */
+@Composable
+fun PomodoroSliders(focus: Int, rest: Int, onFocus: (Int) -> Unit, onRest: (Int) -> Unit) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Focus", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Text("$focus min", style = MaterialTheme.typography.titleMedium)
+        }
+        androidx.compose.material3.Slider(focus.coerceIn(5, 120).toFloat(), { onFocus((it / 5).roundToIntCompat() * 5) },
+            valueRange = 5f..120f, steps = 22, modifier = Modifier.semantics { contentDescription = "Focus minutes" })
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Break", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Text("$rest min", style = MaterialTheme.typography.titleMedium)
+        }
+        androidx.compose.material3.Slider(rest.coerceIn(1, 30).toFloat(), { onRest(it.roundToIntCompat()) },
+            valueRange = 1f..30f, steps = 28, modifier = Modifier.semantics { contentDescription = "Break minutes" })
+    }
+}
+
+private fun Float.roundToIntCompat() = kotlin.math.round(this).toInt()
+

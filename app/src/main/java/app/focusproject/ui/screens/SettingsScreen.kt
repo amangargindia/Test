@@ -311,15 +311,25 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                 }
             }
 
+            if (BuildConfig.STRICT) {
+                SectionTitle("Focus lock")
+                Card(Modifier.fillMaxWidth().clickable { nav.navigate("strict") }) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("App lock and notification block", style = MaterialTheme.typography.titleSmall)
+                        Text("Set up the phone, choose allowed apps and the defaults for new sessions.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+
             // ===== Timer =====
             SectionTitle("Timer")
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
-                    Row {
-                        NumberField("Default focus min", prefs.defaultFocusMinutes, { it?.takeIf { v -> v > 0 }?.let { v -> prefs.defaultFocusMinutes = v } }, Modifier.weight(1f))
-                        androidx.compose.foundation.layout.Spacer(Modifier.padding(6.dp))
-                        NumberField("Default break min", prefs.defaultBreakMinutes, { it?.takeIf { v -> v > 0 }?.let { v -> prefs.defaultBreakMinutes = v } }, Modifier.weight(1f))
-                    }
+                    Text("Default pomodoro", style = MaterialTheme.typography.titleSmall)
+                    var dFocus by remember { mutableStateOf(prefs.defaultFocusMinutes) }
+                    var dBreak by remember { mutableStateOf(prefs.defaultBreakMinutes) }
+                    PomodoroSliders(dFocus, dBreak, { dFocus = it; prefs.defaultFocusMinutes = it }, { dBreak = it; prefs.defaultBreakMinutes = it })
                     Gap()
                     NumberField("Warn when a session runs longer than (hours)", prefs.forgottenTimerHours,
                         { it?.takeIf { v -> v > 0 }?.let { v -> prefs.forgottenTimerHours = v } }, Modifier.fillMaxWidth())

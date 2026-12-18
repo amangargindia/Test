@@ -139,6 +139,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
             return@Scaffold
         }
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+            item { LockBanner(); HeldSummary() }
             item {
                 PhaseSelector(vm, phases.map { it.id to it.name + if (it.status == PhaseStatus.DONE) " (done)" else "" }, phase?.id, phase?.name)
                 Gap(12)
@@ -241,7 +242,8 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
                                     if (running == null && selected.isEmpty()) Icon(Icons.Outlined.PlayArrow, "Start", tint = h.color.asColor())
                                 }
                             }
-                            app.focusproject.ui.SubtaskChecklist(vm, subtasks[t.id].orEmpty(), startPadding = 48)
+                            app.focusproject.ui.SubtaskChecklist(vm, subtasks[t.id].orEmpty(), startPadding = 48,
+                                onStart = if (running == null && selected.isEmpty()) { s -> nav.navigate(Routes.start(t.id, s.id)) } else null)
                         }
                     }
                 }

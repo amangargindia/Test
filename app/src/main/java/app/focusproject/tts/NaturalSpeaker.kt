@@ -13,14 +13,20 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Speaks with a downloaded open-source voice. Text is split into sentences; each one is made on a
- * background thread and played as soon as it is ready, so long text starts quickly. One voice is
- * kept loaded; changing the voice or speaker loads the new one on the next sentence.
+ * Speaks with a downloaded open-source voice. Text is split into pieces by [Prosody], each with the pause that
+ * follows it. One thread makes the sound of the next piece while another plays the current one, so the gaps
+ * between sentences are the chosen pauses and not the time it takes to make the next sentence. One voice is kept
+ * loaded; changing the voice or speaker loads the new one on the next piece.
  */
 class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () -> Unit, private val fallback: (String) -> Unit = {}) {
-    private data class Job(val text: String, val voice: NaturalVoice, val folder: File, val persona: Persona, val speed: Float, val generation: Int)
+    private data class Job(val text: String, val voice: NaturalVoice, val folder: File, val persona: Persona, val speed: Float, val generation: Int,
+                           val pauseMs: Int = 0)
+    private class Clip(val samples: FloatArray, val rate: Int, val pauseMs: Int, val generation: Int)
 
     private val queue = LinkedBlockingQueue<Job>()
+    /** Made, waiting to be played; at most two ahead, so stopping drops little work. */
+    private val clips = java.util.concurrent.ArrayBlockingQueue<Clip>(2)
+    private var player: Thread? = null
     private val generation = AtomicInteger(0)
     @Volatile private var busy = false
     @Volatile private var track: AudioTrack? = null
@@ -31,7 +37,7 @@ class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () 
     /** Last load error, shown in settings. Null when the voice works. */
     @Volatile var lastError: String? = null; private set
 
-    val speaking get() = busy || queue.isNotEmpty()
+    val speaking get() = busy || queue.isNotEmpty() || clips.isNotEmpty() || playing
     /** True only while sound comes out (not while the next sentence is being made). */
     @Volatile var playing = false; private set
     /** True while a voice model is being loaded into memory (Kokoro can take several seconds). */
@@ -47,7 +53,8 @@ class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () 
 
     fun say(text: String, voice: NaturalVoice, folder: File, persona: Persona, speed: Float) {
         val g = generation.get()
-        sentences(text).forEach { queue.put(Job(it, voice, folder, persona, speed, g)) }
+        val s = speed.coerceIn(0.5f, 2f)
+        Prosody.pieces(text, persona.lang).forEach { queue.put(Job(it.text, voice, folder, persona, s, g, (it.pauseMs / s).toInt())) }
         ensureWorker()
     }
 
@@ -55,6 +62,7 @@ class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () 
     fun stop() {
         generation.incrementAndGet()
         queue.clear()
+        clips.clear()
         runCatching { track?.pause(); track?.flush() }
     }
 
@@ -65,6 +73,7 @@ class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () 
 
     @Synchronized
     private fun ensureWorker() {
+        if (player?.isAlive != true) player = Thread({ playLoop() }, "natural-voice-play").apply { isDaemon = true; priority = Thread.MAX_PRIORITY - 1; start() }
         if (worker?.isAlive == true) return
         worker = Thread({ loop() }, "natural-voice").apply { isDaemon = true; priority = Thread.NORM_PRIORITY + 1; start() }
     }
@@ -78,9 +87,11 @@ class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () 
                 val engine = engineFor(job)
                 if (engine == null) { if (job.text.isNotEmpty()) fallback(job.text); continue }
                 if (job.text.isEmpty()) continue
-                val audio = engine.generate(job.text, job.persona.id, job.speed.coerceIn(0.5f, 2f))
+                val audio = engine.generate(job.text, job.persona.id, job.speed)
                 if (audio.samples.isEmpty()) error("The voice made no sound")
-                if (job.generation == generation.get()) try { playing = true; play(audio.samples, audio.sampleRate) } finally { playing = false }
+                // Waits while two pieces are already made: the player is behind, nothing is lost.
+                while (job.generation == generation.get() &&
+                    !clips.offer(Clip(trim(audio.samples), audio.sampleRate, job.pauseMs, job.generation), 200, java.util.concurrent.TimeUnit.MILLISECONDS)) Unit
             } catch (t: Throwable) {
                 lastError = t.message ?: t.javaClass.simpleName
                 android.util.Log.w("Focus", "Natural voice failed", t)
@@ -88,10 +99,38 @@ class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () 
                 if (job.text.isNotEmpty() && job.generation == generation.get()) fallback(job.text)
             } finally {
                 busy = false
-                if (queue.isEmpty()) onIdle()
+                if (queue.isEmpty() && clips.isEmpty() && !playing) onIdle()
             }
         }
         synchronized(this) { worker = null }
+    }
+
+    private fun playLoop() {
+        while (true) {
+            val clip = clips.poll(30, java.util.concurrent.TimeUnit.SECONDS) ?: if (busy || queue.isNotEmpty()) continue else break
+            if (clip.generation != generation.get()) continue
+            try {
+                playing = true
+                play(clip.samples, clip.rate, clip.pauseMs, last = queue.isEmpty() && clips.isEmpty() && !busy)
+            } catch (t: Throwable) {
+                lastError = t.message ?: t.javaClass.simpleName
+                android.util.Log.w("Focus", "Natural voice could not play", t)
+            } finally {
+                playing = false
+                if (queue.isEmpty() && clips.isEmpty() && !busy) onIdle()
+            }
+        }
+        synchronized(this) { player = null }
+    }
+
+    /** Drops the near-silence voices leave at both ends, so the pause after each piece is the one chosen. */
+    private fun trim(s: FloatArray): FloatArray {
+        val quiet = 0.004f
+        var a = 0; while (a < s.size && kotlin.math.abs(s[a]) < quiet) a++
+        var b = s.size; while (b > a && kotlin.math.abs(s[b - 1]) < quiet) b--
+        // Keep a few milliseconds so words do not start or end abruptly.
+        val keep = 160
+        return if (b <= a) s else s.copyOfRange(maxOf(0, a - keep), minOf(s.size, b + keep))
     }
 
     @Synchronized
@@ -145,7 +184,7 @@ class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () 
         error("The phone refused to play the voice at $rate Hz (${errors.distinct().joinToString("; ")})")
     }
 
-    private fun play(samples: FloatArray, rate0: Int) {
+    private fun play(samples: FloatArray, rate0: Int, pauseMs: Int, last: Boolean) {
         if (samples.isEmpty()) return
         // A voice that does not say its rate is played at the rate Piper and Kokoro voices mostly use.
         val rate = if (rate0 in 4000..192000) rate0 else 22050
@@ -172,11 +211,13 @@ class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () 
         }
         // Sound came out, so an old error no longer applies.
         if (off > 0) lastError = null
-        // A short gap between sentences, then let the buffer drain.
+        // The pause that follows this piece, as silence, so the next one starts on time.
         if (g == generation.get()) {
-            val gap = FloatArray(minOf(rate / 8, chunk))
-            write(gap, 0, gap.size)
-            Thread.sleep(150)
+            var left = (rate.toLong() * pauseMs / 1000).toInt()
+            val gap = FloatArray(chunk)
+            while (left > 0 && g == generation.get()) { val n = write(gap, 0, minOf(chunk, left)); if (n <= 0) break; left -= n }
+            // After the last piece, let the buffer play out before saying the voice is idle.
+            if (last) { write(gap, 0, minOf(chunk, rate / 8)); Thread.sleep(150) }
         }
     }
 

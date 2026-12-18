@@ -25,14 +25,16 @@ class TimerController(private val app: FocusApp) {
     private val repo get() = app.repo
     private val dao get() = app.repo.dao
 
-    suspend fun start(taskId: String, mode: String, goal: String, focusMinutes: Int?, breakMinutes: Int?, source: String = "user") {
-        val s = repo.startSession(taskId, mode, goal, focusMinutes, breakMinutes, source)
+    suspend fun start(taskId: String, mode: String, goal: String, focusMinutes: Int?, breakMinutes: Int?, source: String = "user",
+                      subtaskId: String? = null) {
+        val s = repo.startSession(taskId, mode, goal, focusMinutes, breakMinutes, source, subtaskId)
         TimerService.start(app)
         scheduleNextAlarm()
         if (app.prefs.speakStart) {
             val task = dao.task(taskId)
             val lead = if (mode == SessionMode.POMODORO) "Starting a ${focusMinutes} minute focus block" else "Stopwatch started"
-            app.speaker.say("$lead on ${task?.title ?: "your task"}. Your goal: ${s.goal}")
+            val sub = subtaskId?.let { dao.subtask(it)?.title }
+            app.speaker.say("$lead on ${sub ?: task?.title ?: "your task"}. Your goal: ${s.goal}")
         }
     }
 

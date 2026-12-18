@@ -354,6 +354,15 @@ interface FocusDao {
     @Query("SELECT * FROM subtasks WHERE id = :id") suspend fun subtask(id: String): Subtask?
     @Query("SELECT * FROM subtasks") suspend fun allSubtasks(): List<Subtask>
     @Upsert suspend fun upsertSubtask(s: Subtask)
+
+    /** Focus time of sessions started for a subtask, per subtask (closed segments; the running one is added live). */
+    @Query("SELECT s.subtaskId AS subtaskId, SUM(g.endedAt - g.startedAt) AS ms FROM segments g JOIN sessions s ON s.id = g.sessionId WHERE s.subtaskId IS NOT NULL AND s.deletedAt IS NULL AND g.deletedAt IS NULL AND g.type = 'FOCUS' AND g.endedAt IS NOT NULL GROUP BY s.subtaskId")
+    fun observeSubtaskSessionTimes(): kotlinx.coroutines.flow.Flow<List<SubtaskTime>>
+
+    @Query("SELECT * FROM sessions WHERE taskId = :taskId AND deletedAt IS NULL AND endedAt IS NOT NULL ORDER BY endedAt DESC LIMIT 1")
+    suspend fun lastEndedSessionOfTask(taskId: String): Session?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertSubtasks(l: List<Subtask>)
     @Query("DELETE FROM subtasks") suspend fun clearSubtasks()
 }
+
+data class SubtaskTime(val subtaskId: String, val ms: Long)

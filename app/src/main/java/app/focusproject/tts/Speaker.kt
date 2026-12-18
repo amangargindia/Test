@@ -84,9 +84,9 @@ class Speaker(private val context: Context, private val prefs: Prefs, private va
         (chosen ?: bestVoice(t))?.let { t.voice = it }
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
-            override fun onDone(id: String?) { audio.abandonAudioFocusRequest(focusRequest); utteranceEnded() }
+            override fun onDone(id: String?) { utteranceEnded() }
             @Deprecated("Deprecated in Java")
-            override fun onError(id: String?) { audio.abandonAudioFocusRequest(focusRequest); utteranceEnded() }
+            override fun onError(id: String?) { utteranceEnded() }
             override fun onStop(id: String?, interrupted: Boolean) { utteranceEnded() }
         })
     }
@@ -99,7 +99,12 @@ class Speaker(private val context: Context, private val prefs: Prefs, private va
     }.getOrNull()
 
     private fun utteranceEnded() {
-        if (phonePending.decrementAndGet() <= 0) { phonePending.set(0); if (voices == null || !natural.speaking) notice.hide() }
+        // Music and other audio come back only after the last piece, not in the pauses between pieces.
+        if (phonePending.decrementAndGet() <= 0) {
+            phonePending.set(0)
+            audio.abandonAudioFocusRequest(focusRequest)
+            if (voices == null || !natural.speaking) notice.hide()
+        }
     }
 
     /** Reading a note aloud (asked for by the person): shown as a media notification with Stop. */
@@ -116,10 +121,19 @@ class Speaker(private val context: Context, private val prefs: Prefs, private va
         phoneSay(text)
     }
 
+    /** Each piece is its own utterance, followed by a silent one for its pause (see [Prosody]). */
     private fun speakNow(text: String) {
         audio.requestAudioFocus(focusRequest)
-        phonePending.incrementAndGet()
-        if (tts?.speak(text, TextToSpeech.QUEUE_ADD, null, UUID.randomUUID().toString()) != TextToSpeech.SUCCESS) utteranceEnded()
+        val rate = prefs.ttsRate.coerceIn(0.5f, 2f)
+        val pieces = Prosody.pieces(text, java.util.Locale.getDefault().language).ifEmpty { listOf(Prosody.Piece(text, 0)) }
+        for (p in pieces) {
+            phonePending.incrementAndGet()
+            if (tts?.speak(p.text, TextToSpeech.QUEUE_ADD, null, UUID.randomUUID().toString()) != TextToSpeech.SUCCESS) utteranceEnded()
+            if (p.pauseMs > 0) {
+                phonePending.incrementAndGet()
+                if (tts?.playSilentUtterance((p.pauseMs / rate).toLong(), TextToSpeech.QUEUE_ADD, UUID.randomUUID().toString()) != TextToSpeech.SUCCESS) utteranceEnded()
+            }
+        }
     }
 
     fun stop() {

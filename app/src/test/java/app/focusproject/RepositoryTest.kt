@@ -22,6 +22,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -70,6 +71,41 @@ class RepositoryTest {
         repo.startSession(taskId, SessionMode.STOPWATCH, "work", null, null)
         assertNull(repo.recordReviewTime(projectId, 200_000L, 60_000L, 3))
         assertEquals(1, repo.dao.allSessions().count { it.habitId == h.id })
+    }
+
+    @Test fun subtasksGetTheirTimeWhenTickedAndCanHaveTheirOwnSessions() = runBlocking {
+        val (_, _, taskId) = seed()
+        val a = repo.addSubtask(taskId, "Read 3.1"); val b = repo.addSubtask(taskId, "Read 3.2"); val c = repo.addSubtask(taskId, "Exercises")
+        val s = repo.startSession(taskId, SessionMode.STOPWATCH, "Chapter 3", null, null)
+        // Pretend the session has run for 10 minutes.
+        val open = repo.dao.openSegment(s.id)!!
+        repo.dao.upsertSegment(open.copy(startedAt = open.startedAt - 600_000))
+        repo.updateSubtask(a.id, done = true)
+        val spentA = repo.dao.subtask(a.id)!!.spentMs
+        assertTrue("$spentA", spentA in 599_000..620_000)
+        assertNotNull(repo.dao.subtask(a.id)!!.doneAt)
+        repo.updateSubtask(b.id, done = true)          // straight after: almost nothing more
+        assertTrue(repo.dao.subtask(b.id)!!.spentMs < 5_000)
+        repo.endSession()
+        repo.updateSubtask(c.id, done = true)          // after the session: what was left of it
+        assertTrue(repo.dao.subtask(c.id)!!.spentMs < 5_000)
+        // Unticking keeps the time; ticking again does not count it twice.
+        repo.updateSubtask(a.id, done = false); repo.updateSubtask(a.id, done = true)
+        assertTrue(repo.dao.subtask(a.id)!!.spentMs < spentA + 5_000)
+        // A session for one subtask counts for it, and is not split.
+        val d = repo.addSubtask(taskId, "Summary")
+        val sd = repo.startSession(taskId, SessionMode.STOPWATCH, "Summary", null, null, subtaskId = d.id)
+        assertEquals(d.id, sd.subtaskId)
+        val od = repo.dao.openSegment(sd.id)!!
+        repo.dao.upsertSegment(od.copy(startedAt = od.startedAt - 300_000))
+        repo.endSession()
+        repo.updateSubtask(d.id, done = true)
+        assertEquals(0L, repo.dao.subtask(d.id)!!.spentMs)
+        val times = repo.dao.observeSubtaskSessionTimes().first().associate { it.subtaskId to it.ms }
+        assertTrue(times[d.id]!! >= 300_000)
+        // Another task's subtask cannot be the session's subtask.
+        assertTrue(runCatching { repo.startSession(taskId, SessionMode.STOPWATCH, "x", null, null, subtaskId = "nope") }.isFailure)
+        Unit
     }
 
     @Test fun reviewTimeRecordedInTheWrongProjectIsMovedToTheCardsProject() = runBlocking {

@@ -85,6 +85,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (unlocked.isNotEmpty()) toast("Unlocked: " + unlocked.joinToString { it.title })
     }
 
+    /** Focus time per subtask from sessions started for it (closed segments). */
+    val subtaskTimes: StateFlow<Map<String, Long>> =
+        StateFlowOf(dao.observeSubtaskSessionTimes().map { l -> l.associate { it.subtaskId to it.ms } }, emptyMap())
+
+    /** Tasks whose subtask list was folded away; remembered between launches. */
+    fun isSubtasksFolded(taskId: String) = uiPrefs.getStringSet("foldedSubtasks", emptySet())!!.contains(taskId)
+    fun setSubtasksFolded(taskId: String, folded: Boolean) {
+        val now = uiPrefs.getStringSet("foldedSubtasks", emptySet())!!.toMutableSet()
+        if (folded) now += taskId else now -= taskId
+        uiPrefs.edit().putStringSet("foldedSubtasks", now).apply()
+    }
+
     /** Open subtasks of every task, grouped by task. */
     val subtasks: StateFlow<Map<String, List<app.focusproject.data.Subtask>>> =
         StateFlowOf(dao.observeAllSubtasks().map { l -> l.groupBy { it.taskId } }, emptyMap())

@@ -138,6 +138,10 @@ data class Session(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val deletedAt: Long? = null,
+    /** The subtask this session was started for (version 8); null for the whole task. */
+    val subtaskId: String? = null,
+    /** Focus time of this session already credited to subtasks ticked off during or right after it. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val splitFocusMs: Long = 0,
 )
 
 @Serializable

@@ -253,6 +253,7 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
                         onToggle = { t -> vm.toggleTask(t) },
                         onTask = { if (selected.isNotEmpty()) select(it) else editTask = it },
                         onStart = { nav.navigate(Routes.start(it.id)) },
+                        onStartSub = { t, s -> nav.navigate(Routes.start(t.id, s.id)) },
                         onHabitBook = { nav.navigate(Routes.habit(h.id)) },
                         onExport = { exportHabit = h },
                         onNotes = { nav.navigate(Routes.task(it.id, "notes")) },
@@ -308,6 +309,7 @@ private fun HabitCard(
     noteCounts: Map<String, Int>, cardCounts: Map<String, Int>, runningTaskId: String?, canStart: Boolean, isFirst: Boolean, isLast: Boolean,
     onEdit: () -> Unit, onReward: () -> Unit, onMove: (Boolean) -> Unit, onDelete: () -> Unit, onAddTask: () -> Unit, onAddSeries: () -> Unit,
     onToggle: (TaskItem) -> Unit, onTask: (TaskItem) -> Unit, onStart: (TaskItem) -> Unit, onNotes: (TaskItem) -> Unit, onCards: (TaskItem) -> Unit,
+    onStartSub: (TaskItem, app.focusproject.data.Subtask) -> Unit = { _, _ -> },
     onHabitBook: () -> Unit = {},
     onExport: () -> Unit = {},
     vm: AppViewModel? = null, subtasks: Map<String, List<app.focusproject.data.Subtask>> = emptyMap(),
@@ -369,7 +371,8 @@ private fun HabitCard(
                 TaskRow(t, times[t.id], noteCounts[t.id] ?: 0, cardCounts[t.id] ?: 0, color, running = t.id == runningTaskId, canStart = canStart,
                     onToggle = { onToggle(t) }, onClick = { onTask(t) }, onStart = { onStart(t) }, onNotes = { onNotes(t) }, onCards = { onCards(t) },
                     selected = t.id in selected, onLongClick = { onSelect(t) })
-                if (vm != null) app.focusproject.ui.SubtaskChecklist(vm, subtasks[t.id].orEmpty())
+                if (vm != null) app.focusproject.ui.SubtaskChecklist(vm, subtasks[t.id].orEmpty(),
+                    onStart = if (canStart) { s -> onStartSub(t, s) } else null)
             }
             if (open.isEmpty() && tasks.isNotEmpty() && locked.isEmpty()) Text("Every task here is done.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp, 8.dp))

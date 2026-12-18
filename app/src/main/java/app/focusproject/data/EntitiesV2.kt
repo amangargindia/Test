@@ -174,4 +174,10 @@ data class Subtask(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val deletedAt: Long? = null,
+    /**
+     * Focus time credited when the subtask was ticked off during (or right after) a session of its task (version 8).
+     * Sessions started for the subtask itself are counted from the sessions, not here.
+     */
+    @androidx.room.ColumnInfo(defaultValue = "0") val spentMs: Long = 0,
+    val doneAt: Long? = null,
 )

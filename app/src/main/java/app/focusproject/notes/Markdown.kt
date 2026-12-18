@@ -229,12 +229,37 @@ object Markdown {
     fun tags(text: String): Set<String> = Regex("(?:^|\\s)#([\\p{L}\\p{N}_][\\p{L}\\p{N}_/-]*)").findAll(text)
         .map { it.groupValues[1] }.filter { t -> t.any { it.isLetter() } }.toSet()
 
-    /** The note as sentences to read aloud: lines kept (so headings are their own sentence); pictures, code and markup left out. */
+    /**
+     * The note as text to read aloud, keeping its shape for the voice's pauses: headings and paragraphs are
+     * separated by a blank line, list items and other lines by a line break; a sentence wrapped over two lines is
+     * joined back. Pictures, code and markup are left out; table rows are read cell by cell.
+     */
     fun speakable(text: String): String {
         var inCode = false
-        return text.lines().filter { l ->
-            if (l.trimStart().startsWith("```")) { inCode = !inCode; false } else !inCode && !image.matches(l)
-        }.joinToString("\n") { plainText(it) }.replace(Regex("\n{2,}"), "\n").trim()
+        val out = StringBuilder()
+        var prevProse = false
+        for (l in text.lines()) {
+            if (l.trimStart().startsWith("```")) { inCode = !inCode; continue }
+            if (inCode || image.matches(l)) continue
+            val trimmed = l.trim()
+            if (trimmed.matches(Regex("^\\|?\\s*:?-{2,}.*"))) continue                        // table rule line
+            val heading = trimmed.startsWith("#")
+            val item = Regex("^([-*+]\\s|\\d+[.)]\\s|>)").containsMatchIn(trimmed) || trimmed.contains('|')
+            val words = if (trimmed.contains('|')) trimmed.trim('|').split('|').map { it.trim() }.filter { it.isNotEmpty() }
+                .joinToString(", ") { plainText(it) } else plainText(l)
+            when {
+                words.isBlank() -> { out.append("\n\n"); prevProse = false }
+                heading -> { out.append("\n\n").append(words).append("\n\n"); prevProse = false }
+                item -> { if (prevProse) out.append("\n"); out.append(words).append("\n"); prevProse = false }
+                prevProse && !out.trimEnd().last().let { it in ".!?:;" } -> {
+                    // A sentence wrapped onto the next line: join it back.
+                    while (out.isNotEmpty() && out.last() == '\n') out.setLength(out.length - 1)
+                    out.append(' ').append(words).append("\n"); prevProse = true
+                }
+                else -> { out.append(words).append("\n"); prevProse = true }
+            }
+        }
+        return out.toString().replace(Regex("\n{3,}"), "\n\n").trim()
     }
 
     /** Plain text for previews and search snippets. */
