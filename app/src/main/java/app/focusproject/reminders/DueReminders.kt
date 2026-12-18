@@ -1,5 +1,6 @@
 package app.focusproject.reminders
 
+import app.focusproject.data.ProjectStatus
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -49,8 +50,14 @@ object DueReminders {
 
     suspend fun notify(context: Context) {
         val app = context.applicationContext as FocusApp
-        val project = app.repo.dao.activeProject() ?: return
-        val (today, overdue) = dueTasks(app.repo.dao.allTasksOfProject(project.id), locked = app.repo.currentLocks(project.id).keys)
+        // Every open project counts, not only the one shown.
+        val projects = app.repo.dao.allProjects().filter { it.deletedAt == null && it.status != ProjectStatus.COMPLETED }
+        val today = mutableListOf<TaskItem>()
+        val overdue = mutableListOf<TaskItem>()
+        for (project in projects) {
+            val (t, o) = dueTasks(app.repo.dao.allTasksOfProject(project.id), locked = app.repo.currentLocks(project.id).keys)
+            today += t; overdue += o
+        }
         if (today.isEmpty() && overdue.isEmpty()) return
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Due dates", NotificationManager.IMPORTANCE_DEFAULT))

@@ -251,7 +251,7 @@ class Actions(private val app: FocusApp) {
                 if (p != null) put("active", projectJson(p.id)) else put("active", JsonNull)
             }
         },
-        Action("list_projects", "All projects with their status (one is ACTIVE at a time).", emptyList(), false) { enc(dao.allProjects().filter { it.deletedAt == null }) },
+        Action("list_projects", "All projects with their status. Several can be open; the ACTIVE one is the project shown in the app.", emptyList(), false) { enc(dao.allProjects().filter { it.deletedAt == null }) },
         Action("get_project", "One project with its phases, habits and tasks.", listOf(s("project_id", "Project id", true)), false) { projectJson(it.str("project_id")) },
         Action("get_timer", "The running session, if any.", emptyList(), false) { timerJson() },
         Action("list_sessions", "Sessions, newest first, with optional filters. Times are epoch milliseconds.",
@@ -306,7 +306,7 @@ class Actions(private val app: FocusApp) {
             val p = dao.project(a.str("project_id")) ?: throw IllegalArgumentException("Project not found")
             repo.updateProject(p.id, a.strOrNull("name") ?: p.name, a.strOrNull("description") ?: p.description, color(a.strOrNull("color")) ?: p.color, SRC_AI); ok()
         },
-        Action("activate_project", "Make a project the active one (only one is active).", listOf(s("project_id", "Project id", true)), true) { a -> repo.activateProject(a.str("project_id"), SRC_AI); ok() },
+        Action("activate_project", "Switch the app to a project (it becomes the one shown; the others stay open).", listOf(s("project_id", "Project id", true)), true) { a -> repo.activateProject(a.str("project_id"), SRC_AI); ok() },
         Action("complete_project", "Mark a project completed. In the app this plays the ending.", listOf(s("project_id", "Project id", true)), true) { a -> repo.completeProject(a.str("project_id"), SRC_AI); ok() },
         Action("create_phase", "Add a phase to a project.", listOf(s("project_id", "Project id", true), s("name", "Name", true), s("goal", "Goal of the phase"),
             s("copy_habits_from_phase_id", "Copy the habits of this phase"), b("select", "Make it the selected phase")), true) { a ->

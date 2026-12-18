@@ -200,7 +200,7 @@ class ApiServer(private val app: FocusApp) {
                     put("protocolVersion", if (asked in protocolVersions) asked else protocolVersions.first())
                     putJsonObject("capabilities") { putJsonObject("tools") { put("listChanged", false) } }
                     putJsonObject("serverInfo") { put("name", "focus"); put("title", "Focus study tracker"); put("version", BuildConfig.VERSION_NAME) }
-                    put("instructions", "Focus is a single-project study tracker. Call get_overview first. Hierarchy: Project > Phase > Habit > Task > Session > Segment. " +
+                    put("instructions", "Focus is a study tracker with several projects; the ACTIVE project is the one shown in the app. Call get_overview first. Hierarchy: Project > Phase > Habit > Task > Session > Segment. " +
                         "Times are epoch milliseconds. Use get_stats for analysis and query_sql for anything else (read-only). Every change you make is logged with source 'ai'.")
                 })
             }

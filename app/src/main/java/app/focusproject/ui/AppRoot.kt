@@ -214,7 +214,9 @@ fun AppRoot(activity: MainActivity) {
             composable(Routes.LOGS) { LogsScreen(vm, nav) }
             composable(Routes.NOTES) { NotesScreen(vm, nav) }
             composable(Routes.TIMER) { TimerScreen(vm, nav, activity) }
-            composable(Routes.PROJECTS) { ProjectsScreen(vm, nav) }
+            composable(Routes.PROJECTS + "?create={create}", arguments = listOf(navArgument("create") { defaultValue = "" })) { e ->
+                ProjectsScreen(vm, nav, startCreating = e.arguments?.getString("create") == "1")
+            }
             composable(Routes.SETTINGS) { SettingsScreen(vm, nav) }
             composable(Routes.VOICE) { VoiceSettingsScreen(vm, nav) }
             composable(Routes.ROADMAP) { RoadmapScreen(vm, nav) }

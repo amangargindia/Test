@@ -268,7 +268,7 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
                 val p = app.repo.dao.activeProject() ?: error("No project")
                 val task = target?.let { app.repo.dao.task(it) }
                 Recordings.newFile(app, noteId).also { f ->
-                    PendingTranscripts.mark(f, PendingTranscripts.Target(noteId, p.id, task?.id, task?.habitId, task?.phaseId ?: p.selectedPhaseId))
+                    PendingTranscripts.mark(f, PendingTranscripts.Target(noteId, task?.projectId ?: p.id, task?.id, task?.habitId, task?.phaseId ?: p.selectedPhaseId))
                     PendingTranscripts.hold(f)
                     draftRecordings[f] = false
                     draftRecordingCount = draftRecordings.size
@@ -335,7 +335,7 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
             val text = note.trim()
             val title = text.lineSequence().firstOrNull()?.trim()?.removePrefix("#")?.trim().orEmpty()
                 .ifBlank { "Voice note, " + java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date()) }
-            app.repo.saveNote(Note(id = draftNoteId, projectId = p.id, title = title.take(60), body = text,
+            app.repo.saveNote(Note(id = draftNoteId, projectId = task?.projectId ?: p.id, title = title.take(60), body = text,
                 taskId = task?.id, habitId = task?.habitId, phaseId = task?.phaseId ?: p.selectedPhaseId))
             task?.id?.let { app.prefs.bubbleTaskId = it }
             // Recordings whose words are all in the note are done; the rest are written out later.
@@ -427,8 +427,12 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
             val all = p?.let { app.repo.dao.allTasksOfProject(it.id) }.orEmpty().filter { it.deletedAt == null }
             habits = p?.let { pr -> app.repo.dao.allHabits().filter { it.projectId == pr.id }.associate { it.id to it.name } }.orEmpty()
             // The running task always counts, even if it is in another phase or locked.
-            tasks = all.filter { it.id == timer?.taskId || (it.status != TaskStatus.DONE && it.id !in locks && it.phaseId == p?.selectedPhaseId) }
-                .sortedBy { it.id != timer?.taskId }
+            // The running task may belong to another open project.
+            val runningTask = timer?.taskId?.let { id -> all.firstOrNull { it.id == id } ?: app.repo.dao.task(id) }
+            if (runningTask != null && runningTask.projectId != p?.id) {
+                habits = habits + app.repo.dao.allHabits().filter { it.id == runningTask.habitId }.associate { it.id to it.name }
+            }
+            tasks = (listOfNotNull(runningTask) + all.filter { it.id != runningTask?.id && it.status != TaskStatus.DONE && it.id !in locks && it.phaseId == p?.selectedPhaseId })
             // Cards and notes go to the running task unless another is chosen.
             if (timer != null && !listening) target = timer.taskId
             if (target == null || tasks.none { it.id == target }) target = timer?.taskId ?: tasks.firstOrNull()?.id

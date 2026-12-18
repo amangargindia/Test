@@ -71,6 +71,15 @@ class AppFlowTest {
     private fun waitDb(timeout: Long = 10_000, cond: suspend () -> Boolean) =
         rule.waitUntil(timeout) { runBlocking { cond() } }
 
+    /** Lets the menu close and the app write, then checks [cond]. */
+    private fun settle(cond: suspend () -> Boolean) {
+        repeat(50) {
+            if (runBlocking { cond() }) return
+            rule.mainClock.advanceTimeBy(200); rule.waitForIdle(); Thread.sleep(50)
+        }
+        assertTrue("condition not met", runBlocking { cond() })
+    }
+
     @Test fun wholeAppFlow() {
         val dao = app.repo.dao
 
@@ -81,6 +90,21 @@ class AppFlowTest {
         waitDb { dao.activeProject() != null }
         click("Finish")
         waitText("Board exams")
+
+        // ---------- several projects: add one from the Home drop-down, switch back ----------
+        rule.onNodeWithContentDescription("Switch project").performClick()
+        rule.waitForIdle()
+        click("New project")
+        type("Name", "Russian course")
+        click("Save")
+        settle { dao.activeProject()?.name == "Russian course" }
+        waitText("2 projects open")
+        rule.onNodeWithContentDescription("Switch project").performClick()
+        rule.waitForIdle()
+        click("Board exams")
+        settle { dao.activeProject()?.name == "Board exams" }
+        // The other project stays open, not paused or finished.
+        assertEquals("INACTIVE", runBlocking { dao.allProjects().first { it.name == "Russian course" }.status })
 
         // ---------- plan: habit and task ----------
         click("Plan")
@@ -197,16 +221,20 @@ class AppFlowTest {
         rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Projects").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithContentDescription("Projects").performClick()
         rule.waitForIdle()
-        rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Options").fetchSemanticsNodes().size == 1 }
-        rule.onNodeWithContentDescription("Options").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Options").fetchSemanticsNodes().size == 2 }
+        // Two projects are open: use the options button on the Board exams row.
+        val row = rule.onAllNodesWithText("Board exams").fetchSemanticsNodes().last().boundsInRoot
+        val options = rule.onAllNodesWithContentDescription("Options")
+        val i = options.fetchSemanticsNodes().indexOfFirst { kotlin.math.abs(it.boundsInRoot.center.y - row.center.y) < 60f }
+        options[i.coerceAtLeast(0)].performClick()
         click("Complete project")
         rule.onAllNodesWithText("Complete")[0].let { } // dialog
         rule.onNode(hasText("Complete") and androidx.compose.ui.test.hasClickAction()).performClick()
-        waitDb { dao.allProjects().single().status == "COMPLETED" }
+        waitDb { dao.allProjects().single { it.name == "Board exams" }.status == "COMPLETED" }
         waitText("Board exams")
         // Tap through all scenes to the final frame.
         repeat(8) { runCatching { rule.onRoot().performClick() }; rule.mainClock.advanceTimeBy(3_000) }
         waitText("The End", 20_000)
-        assertNotNull(runBlocking { dao.allProjects().single().completedAt })
+        assertNotNull(runBlocking { dao.allProjects().single { it.name == "Board exams" }.completedAt })
     }
 }

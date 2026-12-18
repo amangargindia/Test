@@ -60,6 +60,8 @@ import app.focusproject.ui.asColor
 import app.focusproject.ui.formatDuration
 import app.focusproject.ui.habitIcon
 import app.focusproject.ui.rememberNow
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Add
 import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -88,12 +90,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = {
-                    Column(Modifier.clickable { nav.navigate(Routes.PROJECTS) }) {
-                        Text(project?.name ?: "No active project", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("Tap to switch project", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                },
+                title = { ProjectSwitcher(vm, nav, project) },
                 actions = {
                     IconButton(onClick = { nav.navigate(Routes.PROJECTS) }) { Icon(Icons.Outlined.FolderSpecial, "Projects") }
                     IconButton(onClick = { nav.navigate(Routes.SETTINGS) }) { Icon(Icons.Outlined.Settings, "Settings") }
@@ -103,7 +100,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
     ) { pad ->
         if (project == null) {
             Column(Modifier.padding(pad).fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                EmptyState(Icons.Outlined.FolderSpecial, "No active project", "Create or activate a project to start.")
+                EmptyState(Icons.Outlined.FolderSpecial, "No project open", "Create a project, or open one, to start.")
                 Button(onClick = { nav.navigate(Routes.PROJECTS) }) { Text("Open projects") }
             }
             return@Scaffold
@@ -209,6 +206,53 @@ fun PhaseSelector(vm: AppViewModel, phases: List<Pair<String, String>>, selected
                     },
                 )
             }
+        }
+    }
+}
+
+
+/**
+ * The project name at the top of Home is a drop-down: every unfinished project is listed and one tap
+ * switches the whole app to it. Several projects can be on the go at once; a timer running in one
+ * keeps running while another is shown.
+ */
+@Composable
+private fun ProjectSwitcher(vm: AppViewModel, nav: NavHostController, project: app.focusproject.data.Project?) {
+    val projects by vm.projects.collectAsStateWithLifecycle()
+    val running by vm.running.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf(false) }
+    val open_ = projects.filter { it.deletedAt == null && it.status != app.focusproject.data.ProjectStatus.COMPLETED }.sortedBy { it.name.lowercase() }
+    Box {
+        Row(Modifier.clickable { open = true }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            project?.let { app.focusproject.ui.ColorDot(it.color.asColor(), 12); HGap(8) }
+            Column(Modifier.weight(1f, fill = false)) {
+                Text(project?.name ?: "Choose a project", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (open_.size > 1) "${open_.size} projects open, tap to switch" else "Tap to switch or add a project",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.Outlined.ArrowDropDown, "Switch project")
+        }
+        DropdownMenu(open, { open = false }) {
+            open_.forEach { p ->
+                val here = p.id == project?.id
+                DropdownMenuItem(
+                    leadingIcon = { app.focusproject.ui.ColorDot(p.color.asColor(), 12) },
+                    text = {
+                        Column {
+                            Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = if (here) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyLarge)
+                            if (running?.projectId == p.id) Text("Timer running", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                    },
+                    trailingIcon = { if (here) Icon(Icons.Outlined.Check, "Shown now") },
+                    onClick = { open = false; if (!here) vm.run { vm.repo.activateProject(p.id) } },
+                )
+            }
+            androidx.compose.material3.HorizontalDivider()
+            DropdownMenuItem(leadingIcon = { Icon(Icons.Outlined.Add, null) }, text = { Text("New project") },
+                onClick = { open = false; nav.navigate(Routes.PROJECTS + "?create=1") })
+            DropdownMenuItem(leadingIcon = { Icon(Icons.Outlined.FolderSpecial, null) }, text = { Text("All projects") },
+                onClick = { open = false; nav.navigate(Routes.PROJECTS) })
         }
     }
 }

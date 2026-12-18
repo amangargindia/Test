@@ -110,6 +110,15 @@
                 tools:node="remove" />
         </provider>
 
+        <!-- Shares exported PDFs (a habit with its tasks) with other apps. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.exports"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/export_paths" />
+        </provider>
+
         <receiver android:name=".timer.TimerAlarmReceiver" android:exported="false" />
         <receiver android:name=".timer.TimerActionReceiver" android:exported="false" />
         <receiver android:name=".timer.BootReceiver" android:exported="true">

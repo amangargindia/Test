@@ -55,10 +55,10 @@ import app.focusproject.ui.formatDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProjectsScreen(vm: AppViewModel, nav: NavHostController) {
+fun ProjectsScreen(vm: AppViewModel, nav: NavHostController, startCreating: Boolean = false) {
     val projects by vm.projects.collectAsStateWithLifecycle()
     val running by vm.running.collectAsStateWithLifecycle()
-    var create by remember { mutableStateOf(false) }
+    var create by remember { mutableStateOf(startCreating) }
     var edit by remember { mutableStateOf<Project?>(null) }
     var confirmComplete by remember { mutableStateOf<Project?>(null) }
     var confirmDelete by remember { mutableStateOf<Project?>(null) }
@@ -75,7 +75,7 @@ fun ProjectsScreen(vm: AppViewModel, nav: NavHostController) {
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
             item {
-                Text("Only one project is active at a time. Its phases, habits and tasks appear across the app.",
+                Text("Keep as many projects open as you need and switch between them from the project name on Home. The one you switch to is shown across the app; a running timer keeps running.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Gap(12)
             }
@@ -93,9 +93,9 @@ fun ProjectsScreen(vm: AppViewModel, nav: NavHostController) {
                             Text(p.name, style = MaterialTheme.typography.titleMedium)
                             Text(
                                 when (p.status) {
-                                    ProjectStatus.ACTIVE -> "Active"
+                                    ProjectStatus.ACTIVE -> "Shown now"
                                     ProjectStatus.COMPLETED -> "Completed ${p.completedAt?.let { formatDate(it) } ?: ""}"
-                                    else -> "Paused"
+                                    else -> "Open"
                                 },
                                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -103,10 +103,10 @@ fun ProjectsScreen(vm: AppViewModel, nav: NavHostController) {
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Options") }
                             DropdownMenu(menu, { menu = false }) {
-                                if (!active && running == null) DropdownMenuItem(text = { Text(if (p.status == ProjectStatus.COMPLETED) "Reopen and make active" else "Make active") },
+                                if (!active) DropdownMenuItem(text = { Text(if (p.status == ProjectStatus.COMPLETED) "Reopen and switch to it" else "Switch to it") },
                                     onClick = { menu = false; vm.run { vm.repo.activateProject(p.id); nav.navigate(Routes.HOME) { popUpTo(0) } } })
                                 DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; edit = p })
-                                if (p.status != ProjectStatus.COMPLETED && running == null)
+                                if (p.status != ProjectStatus.COMPLETED && running?.projectId != p.id)
                                     DropdownMenuItem(text = { Text("Complete project") }, onClick = { menu = false; confirmComplete = p })
                                 if (p.status == ProjectStatus.COMPLETED)
                                     DropdownMenuItem(text = { Text("Play the ending") }, onClick = { menu = false; nav.navigate(Routes.cinematic(p.id)) })
