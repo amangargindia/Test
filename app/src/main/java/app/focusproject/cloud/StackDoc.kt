@@ -30,7 +30,32 @@ import java.time.ZoneId
 object StackDoc {
     class Local(val decks: List<Deck>, val cards: List<Card>, val notes: List<Note>, val projectId: String?,
                 /** Task id -> names, so a note tells the Kindle which task, habit and phase it belongs to. */
-                val tasks: Map<String, TaskInfo> = emptyMap())
+                val tasks: Map<String, TaskInfo> = emptyMap(),
+                /** Ids of Kindle answers already recorded here (see [KindleAnswer.id]). */
+                val knownAnswers: Set<String> = emptySet())
+
+    /**
+     * One answer given on the Kindle, from a card's answer log `h` ([unix seconds, SM-2 grade 0..5]). The phone
+     * records it as a review and replays the card's whole history through FSRS, so the Kindle's answers shape the
+     * schedule exactly as answers on the phone do.
+     */
+    data class KindleAnswer(val id: String, val cardId: String, val at: Long, val grade: Int)
+
+    /** Kindle grades (again 0, hard 3, good 4, easy 5) as FSRS grades. */
+    fun fsrsGrade(kindle: Int) = when { kindle < 3 -> Fsrs.AGAIN; kindle == 3 -> Fsrs.HARD; kindle == 4 -> Fsrs.GOOD; else -> Fsrs.EASY }
+
+    /** The answers in a card's log, oldest first; answers in the same second are told apart by their order. */
+    fun answers(localCardId: String, e: JsonObject): List<KindleAnswer> {
+        val h = e["h"] as? JsonArray ?: return emptyList()
+        val perSecond = mutableMapOf<Long, Int>()
+        return h.mapNotNull { x ->
+            val a = x as? JsonArray ?: return@mapNotNull null
+            val sec = (a.getOrNull(0) as? JsonPrimitive)?.doubleOrNull?.toLong() ?: return@mapNotNull null
+            val g = (a.getOrNull(1) as? JsonPrimitive)?.doubleOrNull?.toInt() ?: return@mapNotNull null
+            val n = perSecond.merge(sec, 1, Int::plus)!! - 1
+            KindleAnswer("kr:$localCardId:$sec:$n", localCardId, sec * 1000 + n, fsrsGrade(g))
+        }
+    }
 
     /** What the Kindle needs to group a note: the task's title and its habit and phase names. */
     data class TaskInfo(val title: String, val habit: String, val phase: String, val habitId: String?, val phaseId: String?)
@@ -50,8 +75,10 @@ object StackDoc {
         val notes: List<Note>,
         /** True when the cloud copy must be written. */
         val docChanged: Boolean,
+        /** Kindle answers not yet recorded on this phone. */
+        val answers: List<KindleAnswer> = emptyList(),
     ) {
-        val localChanges get() = decks.size + cards.size + notes.size
+        val localChanges get() = decks.size + cards.size + notes.size + answers.size
     }
 
     private const val KINDLE_DECK = "Kindle · "
@@ -76,8 +103,10 @@ object StackDoc {
     private fun dateStart(d: String?, zone: ZoneId): Long? =
         d?.let { runCatching { LocalDate.parse(it).atStartOfDay(zone).toInstant().toEpochMilli() }.getOrNull() }
 
-    private fun cardJson(c: Card, book: String, zone: ZoneId): JsonObject = buildJsonObject {
+    private fun cardJson(c: Card, book: String, zone: ZoneId, log: kotlinx.serialization.json.JsonElement? = null): JsonObject = buildJsonObject {
         put("b", book); put("f", c.front); put("k", c.back)
+        // The Kindle's answer log stays with the card, so no answer is lost when this phone writes it.
+        if (log != null) put("h", log)
         put("n", c.ease); put("i", Math.round(c.intervalDays).toInt()); put("r", c.reps)
         put("d", localDate(c.due, zone))
         put("src", "android"); put("ts", iso(maxOf(c.updatedAt, c.lastReviewedAt ?: 0)))
@@ -115,7 +144,7 @@ object StackDoc {
                 continue
             }
             val ls = maxOf(c.updatedAt, c.lastReviewedAt ?: 0) / 1000
-            if (e == null || ls > cs) cards[cid] = cardJson(c, bookOf(decksById[c.deckId]), zone)
+            if (e == null || ls > cs) cards[cid] = cardJson(c, bookOf(decksById[c.deckId]), zone, e?.get("h"))
         }
         for (n in local.notes) {
             val cid = cloudNoteId(n.id)
@@ -201,6 +230,18 @@ object StackDoc {
                 )
             }
         }
+        // Kindle answers this phone has not recorded yet, for cards that exist here (or arrive now).
+        val arriving = changedCards.map { it.id }.toSet()
+        val newAnswers = mutableListOf<KindleAnswer>()
+        for ((cid, el) in oldCards) {
+            val e = el as? JsonObject ?: continue
+            if (e.dead()) continue
+            val lid = localCardId(cid)
+            val here = cardsById[lid]
+            if ((here == null || here.deletedAt != null) && lid !in arriving) continue
+            answers(lid, e).filterTo(newAnswers) { it.id !in local.knownAnswers }
+        }
+
         for ((cid, el) in oldNotes) {
             val e = el as? JsonObject ?: continue
             val cs = sec(e.str("ts")) ?: continue
@@ -234,7 +275,7 @@ object StackDoc {
             // keep anything else a newer client may have added
             cloud?.forEach { (k, v) -> if (k !in setOf("v", "notes", "cards")) put(k, v) }
         }
-        return Result(doc, newDecks.values.toList(), changedCards, changedNotes, doc != cloud)
+        return Result(doc, newDecks.values.toList(), changedCards, changedNotes, doc != cloud, newAnswers)
     }
 
     private fun ls(ms: Long) = ms / 1000

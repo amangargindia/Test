@@ -242,6 +242,9 @@ interface FocusDao {
     suspend fun deckOfTask(taskId: String): Deck?
     @Query("SELECT taskId, COUNT(*) AS n FROM cards WHERE taskId IS NOT NULL AND deletedAt IS NULL GROUP BY taskId")
     fun observeCardCounts(): kotlinx.coroutines.flow.Flow<List<NoteCount>>
+    @Query("SELECT id FROM card_reviews WHERE id LIKE 'kr:%'")
+    suspend fun kindleAnswerIds(): List<String>
+
     @Query("SELECT * FROM card_reviews WHERE cardId = :cardId ORDER BY at, id")
     suspend fun reviewsOfCard(cardId: String): List<CardReview>
     @Query("SELECT * FROM card_reviews WHERE id = :id")

@@ -72,6 +72,28 @@ class RepositoryTest {
         assertEquals(1, repo.dao.allSessions().count { it.habitId == h.id })
     }
 
+    @Test fun kindleAnswersAreReplayedThroughFsrs() = runBlocking {
+        val (projectId, _, taskId) = seed()
+        val card = repo.createCard(null, "hola", "hello", taskId = taskId).single()
+        val t0 = card.createdAt
+        val answers = listOf(
+            app.focusproject.cloud.StackDoc.KindleAnswer("kr:${card.id}:1:0", card.id, t0 + 60_000, app.focusproject.study.Fsrs.GOOD),
+            app.focusproject.cloud.StackDoc.KindleAnswer("kr:${card.id}:2:0", card.id, t0 + 3 * 86_400_000L, app.focusproject.study.Fsrs.GOOD),
+        )
+        repo.cloudApply(emptyList(), emptyList(), emptyList(), answers)
+        val c = repo.dao.card(card.id)!!
+        val reviews = repo.dao.reviewsOfCard(card.id)
+        assertEquals(2, reviews.size); assertTrue(reviews.all { it.deviceId == "kindle" })
+        assertEquals(2, c.reps); assertTrue(c.intervalDays > 3.0); assertTrue(c.stability > 0.0)
+        assertEquals(c.intervalDays, reviews.last().intervalAfter, 1e-9)
+        assertTrue(c.updatedAt >= t0)
+        assertEquals(answers.map { it.id }.toSet(), repo.cloudLocal().knownAnswers)
+        // the same answers again change nothing
+        repo.cloudApply(emptyList(), emptyList(), emptyList(), answers)
+        assertEquals(2, repo.dao.reviewsOfCard(card.id).size); assertEquals(2, repo.dao.card(card.id)!!.reps)
+        Unit
+    }
+
     @Test fun hierarchyIsEnforcedAndDenormalised() = runBlocking {
         val (projectId, habitId, taskId) = seed()
         val project = repo.dao.project(projectId)!!

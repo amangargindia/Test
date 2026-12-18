@@ -107,12 +107,15 @@ class CloudSync(private val app: FocusApp, private val cloudFor: (String) -> Sta
     }
 
     internal suspend fun run(cloud: StackCloud) {
-        repeat(3) {
+        var rounds = 0
+        repeat(4) {
             val remote = cloud.get()
             val local = app.repo.cloudLocal()
             val r = StackDoc.merge(remote.content, local)
             if (r.docChanged && cloud.put(r.doc, remote.updatedAt) == null) return@repeat   // someone wrote first: read again
-            if (r.localChanges > 0) app.repo.cloudApply(r.decks, r.cards, r.notes)
+            if (r.localChanges > 0) app.repo.cloudApply(r.decks, r.cards, r.notes, r.answers)
+            // Kindle answers were replayed through FSRS: one more round sends the new schedule to the Kindle.
+            if (r.answers.isNotEmpty() && rounds++ == 0) return@repeat
             return
         }
         throw CloudError("The Kindle and this phone kept writing at the same moment. Try again.")

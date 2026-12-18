@@ -843,12 +843,41 @@ class Repository(private val db: AppDatabase) {
         val tasks = dao.allTasks().filter { it.deletedAt == null }.associate { t ->
             t.id to app.focusproject.cloud.StackDoc.TaskInfo(t.title, habits[t.habitId]?.name ?: "", phases[t.phaseId]?.name ?: "", t.habitId, t.phaseId)
         }
-        app.focusproject.cloud.StackDoc.Local(dao.allDecks(), dao.allCards(), dao.allNotes(), dao.activeProject()?.id, tasks)
+        app.focusproject.cloud.StackDoc.Local(dao.allDecks(), dao.allCards(), dao.allNotes(), dao.activeProject()?.id, tasks,
+            dao.kindleAnswerIds().toSet())
     }
 
     /** Stores changes that came from the Kindle through the cloud, keeping the times they carry (so they are not sent back). */
-    suspend fun cloudApply(decks: List<Deck>, cards: List<Card>, notes: List<Note>) = command("cloudApply", SRC_SYNC, mapOf("items" to (decks.size + cards.size + notes.size))) {
-        decks.forEach { put(it) }; notes.forEach { put(it) }; cards.forEach { put(it) }
+    suspend fun cloudApply(decks: List<Deck>, cards: List<Card>, notes: List<Note>,
+                           answers: List<app.focusproject.cloud.StackDoc.KindleAnswer> = emptyList()) =
+        command("cloudApply", SRC_SYNC, mapOf("items" to (decks.size + cards.size + notes.size), "answers" to answers.size)) {
+            decks.forEach { put(it) }; notes.forEach { put(it) }; cards.forEach { put(it) }
+            // Answers given on the Kindle become reviews here, and each card's schedule is rebuilt by FSRS from all
+            // its answers (phone and Kindle) in time order. The card is then newer, so the next write sends the
+            // FSRS schedule back to the Kindle.
+            val known = dao.kindleAnswerIds().toSet()
+            val fresh = answers.filter { it.id !in known && dao.card(it.cardId) != null }
+            fresh.forEach { a ->
+                put(CardReview(id = a.id, cardId = a.cardId, at = a.at, grade = a.grade, intervalBefore = 0.0, intervalAfter = 0.0, deviceId = "kindle"))
+            }
+            val t = now()
+            fresh.map { it.cardId }.distinct().forEach { id -> dao.card(id)?.let { replayAnswers(it, t) } }
+        }
+
+    /** Replays every answer of [c] through FSRS, fills in what each answer did, and stores the card as changed at [t]. */
+    private suspend fun replayAnswers(c: Card, t: Long) {
+        val reviews = dao.reviewsOfCard(c.id)
+        if (reviews.isEmpty()) return
+        val p = fsrsParams()
+        var s = Fsrs.State(due = minOf(c.createdAt, reviews.first().at))
+        reviews.forEachIndexed { i, r ->
+            val before = s
+            s = Fsrs.review(s, r.grade, r.at, p, "${c.id}:$i")
+            if (r.deviceId == "kindle") dao.insertCardReviews(listOf(r.copy(intervalBefore = before.intervalDays, intervalAfter = s.intervalDays,
+                state = s.state, stability = s.stability, difficulty = s.difficulty,
+                elapsedDays = before.lastReview?.let { (r.at - it) / 86_400_000.0 })))
+        }
+        put(c.with(s, maxOf(t, c.updatedAt)))
     }
 
     // =================== Recycle bin ===================

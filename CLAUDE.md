@@ -32,5 +32,5 @@ Rules:
 - Change the sync format in both repos together, and update `docs/kindlestack-sync.md` in RusReader.
 - RusReader's own CLAUDE.md applies there: commit to `main`, bump the plugin version in `_meta.lua`, run
   `npm run build`, update docs and changelog, never hand-edit generated files.
-- Known limitation: Kindle review answers are not replayed through the app's FSRS scheduler; the app only
-  adopts the newer schedule (interval, repetitions, due date).
+- Kindle answers travel in each card's answer log `h`; the app imports them as reviews (`kr:` ids) and replays
+  the card through FSRS, then sends the FSRS schedule back. Cards without `h` (old plugins) keep the adopt-newer rule.

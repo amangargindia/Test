@@ -138,4 +138,35 @@ class CloudSyncTest {
         val n = StackDoc.merge(cloud, StackDoc.Local(emptyList(), emptyList(), emptyList(), "p", tasks), utc).notes.single()
         assertEquals("t1", n.taskId); assertEquals("h1", n.habitId); assertEquals("p1", n.phaseId)
     }
+
+    @Test fun kindleAnswersComeInOnceAndTheLogIsKept() {
+        val card = Card(id = "c1", deckId = "d1", front = "f", back = "b", updatedAt = ms("2026-12-18T09:00:00Z"))
+        val cloud = json("""{"v":1,"notes":{},"cards":{"a:c1":{"b":"Spanish","f":"f","k":"b","i":1,"r":1,"d":"2026-12-17",
+            "h":[[1766000000,4],[1766000000,0],[1766050000,5]],"src":"kindle","ts":"2026-12-17T10:00:00Z"}}}""")
+        val r = StackDoc.merge(cloud, StackDoc.Local(listOf(deck), listOf(card), emptyList(), "p"), utc)
+        assertEquals(listOf(3, 1, 4), r.answers.map { it.grade })
+        assertEquals(listOf("kr:c1:1766000000:0", "kr:c1:1766000000:1", "kr:c1:1766050000:0"), r.answers.map { it.id })
+        assertEquals(1766000000_001L, r.answers[1].at)
+        // the phone's newer copy wins, but the Kindle's log travels with it
+        assertEquals(3, (r.doc.item("cards", "a:c1")!!["h"] as kotlinx.serialization.json.JsonArray).size)
+        // answers already recorded are not imported again
+        val again = StackDoc.merge(r.doc, StackDoc.Local(listOf(deck), listOf(card), emptyList(), "p", knownAnswers = r.answers.map { it.id }.toSet()), utc)
+        assertTrue(again.answers.isEmpty())
+    }
+
+    @Test fun answersForCardsDeletedHereAreIgnored() {
+        val card = Card(id = "c1", deckId = "d1", front = "f", back = "b", updatedAt = ms("2026-12-18T09:00:00Z"), deletedAt = ms("2026-12-18T09:00:00Z"))
+        val cloud = json("""{"v":1,"notes":{},"cards":{"a:c1":{"b":"Spanish","f":"f","k":"b","h":[[1766000000,4]],"ts":"2026-12-17T10:00:00Z"}}}""")
+        assertTrue(StackDoc.merge(cloud, StackDoc.Local(listOf(deck), listOf(card), emptyList(), "p"), utc).answers.isEmpty())
+    }
+
+    @Test fun calendarEventsAreNamedTaskHabitProjectAndAlwaysHaveAnEnd() {
+        assertEquals("Chapter 2 · Physics · Class 11", app.focusproject.calendar.CalendarSync.focusTitle("Chapter 2", "Physics", "Class 11"))
+        assertEquals("Physics", app.focusproject.calendar.CalendarSync.focusTitle(" ", "Physics", null))
+        val (a, b) = app.focusproject.calendar.CalendarSync.span(ms("2026-12-18T10:14:20Z"), ms("2026-12-18T10:14:40Z"))
+        assertEquals(ms("2026-12-18T10:14:00Z"), a); assertEquals(ms("2026-12-18T10:15:00Z"), b)
+        // a break that follows a focus run starts exactly where it ended
+        val (_, focusEnd) = app.focusproject.calendar.CalendarSync.span(ms("2026-12-18T09:30:10Z"), ms("2026-12-18T10:14:20Z"))
+        assertEquals(a, focusEnd)
+    }
 }

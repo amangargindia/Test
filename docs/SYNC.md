@@ -69,9 +69,12 @@ Both sides read and write one JSON document, `stack` (format: RusReader `docs/ki
   `Kindle · <book>` of the active project, and go back under their own cloud id.
 * The newer `ts` (whole seconds, UTC) wins per item; an item taken from the cloud keeps the cloud's time, so it is not
   sent back. Deleting writes a tombstone (`x: true`) both ways.
-* A review made on the Kindle arrives as a changed schedule (`i`, `r`, `d`); the phone adopts it. Unlike the local API
-  above, the Kindle's individual answers are not replayed through FSRS, so a card reviewed on both devices keeps the
-  schedule of whichever device changed it last.
+* Answers given on the Kindle (plugin 0.14.0 and later) arrive in the card's answer log `h` (`[unix seconds, grade]`).
+  Each answer not yet seen becomes a `CardReview` with id `kr:<card>:<seconds>:<n>` and device `kindle` (again 0 ->
+  Again, hard 3 -> Hard, good 4 -> Good, easy 5 -> Easy). The card is then rescheduled by replaying all its reviews,
+  phone and Kindle, in time order through FSRS-5, and the sync runs one more round so the FSRS schedule (`i`, `r`, `d`)
+  goes back to the Kindle at once. The phone always keeps `h` when it writes a card.
+* A card from an older plugin without `h` still has its newer Kindle schedule adopted as is.
 * Not synced: tasks, habits, review history, and Kindle bookmarks without text. Everything else in every project is sent.
 
 ## The task of a note (plugin 0.13.0)

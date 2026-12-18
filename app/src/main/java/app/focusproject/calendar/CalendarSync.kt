@@ -98,8 +98,10 @@ class CalendarSync(private val context: Context, private val repo: Repository, p
             val review = dao.review(session.id)
             val isFocus = seg.type == SegmentType.FOCUS
             val reason = BreakReason.of(seg.reasonCategory)
-            val title = if (isFocus) "${habit?.name ?: "Focus"} · ${task?.title ?: ""}"
+            val project = dao.project(session.projectId)
+            val title = if (isFocus) focusTitle(task?.title, habit?.name, project?.name)
             else "Break · ${reason?.label ?: "Break"}${if (seg.reasonText.isNotBlank()) " (${seg.reasonText})" else ""}"
+            val (start, end) = span(seg.startedAt, seg.endedAt ?: seg.startedAt)
             val desc = buildString {
                 appendLine("Goal: ${session.goal}")
                 appendLine("Mode: ${if (session.mode == "POMODORO") "Pomodoro" else "Stopwatch"}")
@@ -120,8 +122,10 @@ class CalendarSync(private val context: Context, private val repo: Repository, p
                 put(CalendarContract.Events.CALENDAR_ID, calId)
                 put(CalendarContract.Events.TITLE, title)
                 put(CalendarContract.Events.DESCRIPTION, desc)
-                put(CalendarContract.Events.DTSTART, seg.startedAt)
-                put(CalendarContract.Events.DTEND, seg.endedAt ?: seg.startedAt)
+                put(CalendarContract.Events.DTSTART, start)
+                put(CalendarContract.Events.DTEND, end)
+                putNull(CalendarContract.Events.DURATION)
+                put(CalendarContract.Events.ALL_DAY, 0)
                 put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().id)
                 put(CalendarContract.Events.AVAILABILITY, if (isFocus) CalendarContract.Events.AVAILABILITY_BUSY else CalendarContract.Events.AVAILABILITY_FREE)
                 nearest(colors, colorArgb)?.let { put(CalendarContract.Events.EVENT_COLOR_KEY, it.first) }
@@ -149,6 +153,22 @@ class CalendarSync(private val context: Context, private val repo: Repository, p
     }
 
     companion object {
+        /** Task first, then habit, then project: "Chapter 2 · Physics · Class 11". */
+        fun focusTitle(task: String?, habit: String?, project: String?): String =
+            listOf(task, habit, project).mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.joinToString(" · ").ifEmpty { "Focus" }
+
+        /**
+         * Event start and end, rounded to the minute so one segment ends exactly where the next begins and the
+         * calendar shows an unbroken run of focus and breaks. Every event lasts at least a minute, so the
+         * calendar always shows its end time.
+         */
+        fun span(startedAt: Long, endedAt: Long): Pair<Long, Long> {
+            val m = 60_000L
+            val s = (startedAt + m / 2) / m * m
+            val e = (endedAt + m / 2) / m * m
+            return s to maxOf(e, s + m)
+        }
+
         const val GOOGLE = "com.google"
         const val GRAPHITE = 0xFF616161.toInt()
         const val SAGE = 0xFF33B679.toInt()
