@@ -118,6 +118,8 @@ class AppFlowTest {
         rule.onNodeWithContentDescription("Save").performClick()
         rule.waitForIdle()
         waitText("Class 6")
+        // "Class 6" can still be the sheet's own title field: wait for the task itself.
+        waitDb { dao.activeProject()!!.selectedPhaseId!!.let { ph -> dao.habits(ph).filter { !Repository.isReviewHabit(it.id) }.any { dao.tasksOfHabit(it.id).isNotEmpty() } } }
         val phaseId = runBlocking { dao.activeProject()!!.selectedPhaseId!! }
         val habit = runBlocking { dao.habits(phaseId).single { !Repository.isReviewHabit(it.id) } }
         val task = runBlocking { dao.tasksOfHabit(habit.id).single() }
