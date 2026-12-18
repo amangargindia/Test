@@ -125,3 +125,12 @@
   contrast accents, a gentle paper texture, and a serif font for notes and cards. Ideally a dark
   version too (warm dark paper). Selectable in Settings next to the project colour theme.
 - Not started.
+
+## Fix: the floating bubble panel does not fit the screen (reported on the phone, 1.6.0)
+- When the bubble sits at the right edge and is tapped, its panel (quick card, quick note, Open Focus)
+  opens to the right of the bubble and is cut off past the screen edge: only the first letters of
+  "Quick card", the task chip, the question and answer fields and "Save" are visible.
+- Fix: keep the panel fully on screen. Open it toward the side with more room (left when the
+  bubble is on the right), limit its width to the screen width minus a margin, and move it up when
+  it would run past the bottom. Possibly show it as a centred card instead of beside the bubble.
+- Not started.
