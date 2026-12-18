@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -183,14 +185,28 @@ fun StrictSetupScreen(vm: AppViewModel, nav: NavHostController) {
                 StepRow("Not on a shortcut", !status.onShortcut,
                     "The app lock must not be on the accessibility shortcut (volume keys or button), or it could be switched off with it. Remove it there.",
                     "Open Accessibility") { open(ctx, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                val addAdmin = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
                 StepRow("Phone admin", status.admin,
-                    "Lets Focus stay installed and running during a lock: it cannot be uninstalled or force-stopped until the lock ends.",
+                    "Lets Focus stay installed and running during a lock: it cannot be uninstalled or force-stopped until the lock ends. " +
+                        "If the phone says this is a restricted setting, do \"Allow restricted settings\" above first.",
                     "Switch on") {
-                    open(ctx, Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                    // The activation screen must be opened for a result (not as a new task), or it closes at once.
+                    val ask = Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                         .putExtra(android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN, app.focusproject.strict.LockAdmin.component(ctx))
                         .putExtra(android.app.admin.DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                            "Keeps Focus installed and running while a focus lock you started is running."))
+                            "Keeps Focus installed and running while a focus lock you started is running.")
+                    if (runCatching { addAdmin.launch(ask) }.isFailure) {
+                        // Fallback: the phone's list of admin apps (Security > Device admin apps), where Focus lock can be ticked.
+                        open(ctx,
+                            Intent().setClassName("com.android.settings", "com.android.settings.Settings\$DeviceAdminSettingsActivity"),
+                            Intent(Settings.ACTION_SECURITY_SETTINGS))
+                    }
                 }
+                if (!status.admin) TextButton(onClick = {
+                    open(ctx,
+                        Intent().setClassName("com.android.settings", "com.android.settings.Settings\$DeviceAdminSettingsActivity"),
+                        Intent(Settings.ACTION_SECURITY_SETTINGS))
+                }) { Text("Or open the phone's Device admin apps list") }
                 StepRow("USB debugging off", status.adbOk,
                     "With USB or wireless debugging on, a computer could switch the lock off. Turn it off in Developer options (or make Focus the phone owner below, which blocks it during a lock).",
                     "Open Developer options") { open(ctx, Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS), Intent(Settings.ACTION_SETTINGS)) }
