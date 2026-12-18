@@ -1,0 +1,273 @@
+package app.focusproject.notes
+
+/**
+ * A small Markdown parser for notes and flashcards. Notes are stored as plain Markdown text,
+ * so they stay searchable and readable by any tool or AI; this only decides how they look.
+ *
+ * Supported: headings, paragraphs, bullet and numbered lists, task checkboxes, quotes, fenced
+ * code, horizontal rules, tables, and inline bold, italic, strikethrough, highlight, code,
+ * links, bare URLs, [[note links]] and #tags.
+ */
+object Markdown {
+    sealed interface Block { val line: Int }
+    data class Heading(override val line: Int, val level: Int, val text: String) : Block
+    data class Paragraph(override val line: Int, val text: String) : Block
+    data class Bullet(override val line: Int, val indent: Int, val text: String, val number: Int?) : Block
+    data class Check(override val line: Int, val indent: Int, val text: String, val checked: Boolean) : Block
+    data class Quote(override val line: Int, val text: String) : Block
+    data class Code(override val line: Int, val lang: String, val text: String) : Block
+    /** [aligns] per column: "left", "center", "right" or null, from the rule line (`:--`, `:-:`, `--:`). */
+    data class Table(override val line: Int, val header: List<String>, val rows: List<List<String>>,
+                     val aligns: List<String?> = emptyList()) : Block
+    data class Rule(override val line: Int) : Block
+    /** A picture on its own line: `![alt](src)`. */
+    data class Image(override val line: Int, val alt: String, val src: String) : Block
+    data class Blank(override val line: Int) : Block
+
+    private val heading = Regex("^(#{1,6})\\s+(.*)$")
+    private val check = Regex("^(\\s*)[-*+]\\s+\\[([ xX])]\\s+(.*)$")
+    private val bullet = Regex("^(\\s*)[-*+]\\s+(.*)$")
+    private val numbered = Regex("^(\\s*)(\\d+)[.)]\\s+(.*)$")
+    private val rule = Regex("^\\s*([-*_])(\\s*\\1){2,}\\s*$")
+    private val image = Regex("^\\s*!\\[([^\\]]*)]\\(([^)\\s]+)\\)\\s*$")
+    private val tableSep = Regex("^\\s*\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)*\\|?\\s*$")
+
+    fun parse(text: String): List<Block> {
+        val lines = text.split('\n')
+        val out = ArrayList<Block>()
+        var i = 0
+        while (i < lines.size) {
+            val raw = lines[i]
+            val line = raw.trimEnd()
+            when {
+                line.trimStart().startsWith("```") -> {
+                    val lang = line.trimStart().removePrefix("```").trim()
+                    val start = i
+                    val body = StringBuilder()
+                    i++
+                    while (i < lines.size && !lines[i].trimStart().startsWith("```")) {
+                        if (body.isNotEmpty()) body.append('\n')
+                        body.append(lines[i]); i++
+                    }
+                    out += Code(start, lang, body.toString())
+                }
+                line.isBlank() -> out += Blank(i)
+                rule.matches(line) -> out += Rule(i)
+                image.matches(line) -> image.find(line)!!.let { out += Image(i, it.groupValues[1], it.groupValues[2]) }
+                heading.matches(line) -> heading.find(line)!!.let { out += Heading(i, it.groupValues[1].length, it.groupValues[2]) }
+                check.matches(line) -> check.find(line)!!.let {
+                    out += Check(i, it.groupValues[1].length / 2, it.groupValues[3], it.groupValues[2] != " ")
+                }
+                bullet.matches(line) -> bullet.find(line)!!.let { out += Bullet(i, it.groupValues[1].length / 2, it.groupValues[2], null) }
+                numbered.matches(line) -> numbered.find(line)!!.let {
+                    out += Bullet(i, it.groupValues[1].length / 2, it.groupValues[3], it.groupValues[2].toIntOrNull())
+                }
+                line.trimStart().startsWith(">") -> {
+                    val start = i
+                    val sb = StringBuilder(line.trimStart().removePrefix(">").trim())
+                    while (i + 1 < lines.size && lines[i + 1].trimStart().startsWith(">")) {
+                        i++; sb.append('\n').append(lines[i].trimStart().removePrefix(">").trim())
+                    }
+                    out += Quote(start, sb.toString())
+                }
+                line.contains('|') && i + 1 < lines.size && tableSep.matches(lines[i + 1]) -> {
+                    val start = i
+                    val header = cells(line)
+                    val aligns = cells(lines[i + 1]).map { c ->
+                        when { c.startsWith(':') && c.endsWith(':') -> "center"; c.endsWith(':') -> "right"; c.startsWith(':') -> "left"; else -> null }
+                    }
+                    i += 2
+                    val rows = ArrayList<List<String>>()
+                    while (i < lines.size && lines[i].contains('|') && lines[i].isNotBlank()) { rows += cells(lines[i]); i++ }
+                    i--
+                    out += Table(start, header, rows, aligns)
+                }
+                else -> {
+                    val start = i
+                    val sb = StringBuilder(line.trim())
+                    while (i + 1 < lines.size && continuesParagraph(lines[i + 1], lines.getOrNull(i + 2))) {
+                        i++; sb.append('\n').append(lines[i].trim())
+                    }
+                    out += Paragraph(start, sb.toString())
+                }
+            }
+            i++
+        }
+        return out
+    }
+
+    private fun cells(line: String) = line.trim().removePrefix("|").removeSuffix("|").split('|').map { it.trim() }
+
+    private fun continuesParagraph(next: String, after: String?): Boolean {
+        val l = next.trimEnd()
+        if (l.isBlank()) return false
+        if (l.trimStart().startsWith("```") || l.trimStart().startsWith(">")) return false
+        if (heading.matches(l) || check.matches(l) || bullet.matches(l) || numbered.matches(l) || rule.matches(l)) return false
+        if (l.contains('|') && after != null && tableSep.matches(after)) return false
+        return true
+    }
+
+    /** Toggles the checkbox on [line] of [text]. */
+    fun toggleCheck(text: String, line: Int): String {
+        val lines = text.split('\n').toMutableList()
+        if (line !in lines.indices) return text
+        val l = lines[line]
+        lines[line] = when {
+            Regex("\\[ ]").containsMatchIn(l) -> l.replaceFirst("[ ]", "[x]")
+            Regex("\\[[xX]]").containsMatchIn(l) -> l.replaceFirst(Regex("\\[[xX]]"), "[ ]")
+            else -> l
+        }
+        return lines.joinToString("\n")
+    }
+
+    // ---------------- inline ----------------
+
+    sealed interface Span
+    data class Plain(val text: String) : Span
+    data class Styled(val style: Style, val children: List<Span>) : Span
+    data class InlineCode(val text: String) : Span
+    data class Link(val label: String, val url: String) : Span
+    data class NoteLink(val title: String) : Span
+    data class Tag(val name: String) : Span
+
+    enum class Style { BOLD, ITALIC, STRIKE, HIGHLIGHT }
+
+    private val urlRe = Regex("""https?://[^\s<>()\[\]]+[^\s<>()\[\].,;:!?"']""")
+
+    fun inline(text: String): List<Span> {
+        val out = ArrayList<Span>()
+        val plain = StringBuilder()
+        fun flush() { if (plain.isNotEmpty()) { out += Plain(plain.toString()); plain.clear() } }
+        var i = 0
+        while (i < text.length) {
+            val rest = text.substring(i)
+            val c = text[i]
+            // escaped character
+            if (c == '\\' && i + 1 < text.length && text[i + 1] in "\\`*_~=[]#|") { plain.append(text[i + 1]); i += 2; continue }
+            if (c == '`') {
+                val end = text.indexOf('`', i + 1)
+                if (end > i) { flush(); out += InlineCode(text.substring(i + 1, end)); i = end + 1; continue }
+            }
+            if (rest.startsWith("[[")) {
+                val end = text.indexOf("]]", i + 2)
+                if (end > i + 2) { flush(); out += NoteLink(text.substring(i + 2, end).trim()); i = end + 2; continue }
+            }
+            if (c == '[' || (c == '!' && rest.startsWith("!["))) {
+                val off = if (c == '!') 1 else 0
+                val close = text.indexOf(']', i + off + 1)
+                if (close > 0 && close + 1 < text.length && text[close + 1] == '(') {
+                    val end = text.indexOf(')', close + 2)
+                    if (end > 0) {
+                        flush()
+                        val label = text.substring(i + off + 1, close).ifBlank { text.substring(close + 2, end) }
+                        out += Link(label, text.substring(close + 2, end).trim())
+                        i = end + 1; continue
+                    }
+                }
+            }
+            val delim = listOf("**" to Style.BOLD, "__" to Style.BOLD, "~~" to Style.STRIKE, "==" to Style.HIGHLIGHT, "*" to Style.ITALIC, "_" to Style.ITALIC)
+                .firstOrNull { (d, s) -> rest.startsWith(d) && (s != Style.ITALIC || d != "_" || i == 0 || !text[i - 1].isLetterOrDigit()) }
+            if (delim != null) {
+                val (d, style) = delim
+                val end = findClose(text, i + d.length, d)
+                if (end > i + d.length) {
+                    flush()
+                    out += Styled(style, inline(text.substring(i + d.length, end)))
+                    i = end + d.length; continue
+                }
+            }
+            if (rest.startsWith("http://") || rest.startsWith("https://")) {
+                val m = urlRe.find(text, i)
+                if (m != null && m.range.first == i) { flush(); out += Link(m.value, m.value); i = m.range.last + 1; continue }
+            }
+            if (c == '#' && (i == 0 || text[i - 1].isWhitespace()) && i + 1 < text.length && (text[i + 1].isLetterOrDigit() || text[i + 1] == '_')) {
+                var end = i + 1
+                while (end < text.length && (text[end].isLetterOrDigit() || text[end] == '_' || text[end] == '-' || text[end] == '/')) end++
+                if (text.substring(i + 1, end).any { it.isLetter() }) { flush(); out += Tag(text.substring(i + 1, end)); i = end; continue }
+            }
+            plain.append(c); i++
+        }
+        flush()
+        return out
+    }
+
+    private fun findClose(text: String, from: Int, d: String): Int {
+        var j = text.indexOf(d, from)
+        while (j > 0) {
+            // A closing delimiter must follow non-space text, and "**" must not be mistaken for "*".
+            val ok = !text[j - 1].isWhitespace() && !(d.length == 1 && j + 1 < text.length && text[j + 1] == d[0])
+            if (ok) return j
+            j = text.indexOf(d, j + d.length)
+        }
+        return -1
+    }
+
+    /** Every URL in [text], in order, without duplicates. */
+    fun urls(text: String): List<String> = buildList {
+        fun walk(spans: List<Span>) {
+            spans.forEach { s ->
+                when (s) {
+                    is Link -> if (s.url.startsWith("http")) add(s.url)
+                    is Styled -> walk(s.children)
+                    else -> {}
+                }
+            }
+        }
+        parse(text).forEach { b ->
+            when (b) {
+                is Paragraph -> walk(inline(b.text))
+                is Bullet -> walk(inline(b.text))
+                is Check -> walk(inline(b.text))
+                is Quote -> walk(inline(b.text))
+                is Heading -> walk(inline(b.text))
+                else -> {}
+            }
+        }
+    }.distinct()
+
+    /** Hash tags used in [text]. */
+    fun tags(text: String): Set<String> = Regex("(?:^|\\s)#([\\p{L}\\p{N}_][\\p{L}\\p{N}_/-]*)").findAll(text)
+        .map { it.groupValues[1] }.filter { t -> t.any { it.isLetter() } }.toSet()
+
+    /**
+     * The note as text to read aloud, keeping its shape for the voice's pauses: headings and paragraphs are
+     * separated by a blank line, list items and other lines by a line break; a sentence wrapped over two lines is
+     * joined back. Pictures, code and markup are left out; table rows are read cell by cell.
+     */
+    fun speakable(text: String): String {
+        var inCode = false
+        val out = StringBuilder()
+        var prevProse = false
+        for (l in text.lines()) {
+            if (l.trimStart().startsWith("```")) { inCode = !inCode; continue }
+            if (inCode || image.matches(l)) continue
+            val trimmed = l.trim()
+            if (trimmed.matches(Regex("^\\|?\\s*:?-{2,}.*"))) continue                        // table rule line
+            val heading = trimmed.startsWith("#")
+            val item = Regex("^([-*+]\\s|\\d+[.)]\\s|>)").containsMatchIn(trimmed) || trimmed.contains('|')
+            val words = if (trimmed.contains('|')) trimmed.trim('|').split('|').map { it.trim() }.filter { it.isNotEmpty() }
+                .joinToString(", ") { plainText(it) } else plainText(l)
+            when {
+                words.isBlank() -> { out.append("\n\n"); prevProse = false }
+                heading -> { out.append("\n\n").append(words).append("\n\n"); prevProse = false }
+                item -> { if (prevProse) out.append("\n"); out.append(words).append("\n"); prevProse = false }
+                prevProse && !out.trimEnd().last().let { it in ".!?:;" } -> {
+                    // A sentence wrapped onto the next line: join it back.
+                    while (out.isNotEmpty() && out.last() == '\n') out.setLength(out.length - 1)
+                    out.append(' ').append(words).append("\n"); prevProse = true
+                }
+                else -> { out.append(words).append("\n"); prevProse = true }
+            }
+        }
+        return out.toString().replace(Regex("\n{3,}"), "\n\n").trim()
+    }
+
+    /** Plain text for previews and search snippets. */
+    fun plainText(text: String): String = text.lines().joinToString(" ") { l ->
+        l.replace(Regex("^\\s*(#{1,6}|>|[-*+]\\s+\\[[ xX]]|[-*+]|\\d+[.)])\\s*"), "")
+    }.replace(Regex("\\[\\[([^]]+)]]"), "$1")
+        .replace(Regex("!\\[[^]]*]\\([^)]*\\)"), " ")   // pictures are not words
+        .replace(Regex("\\[([^]]*)]\\(([^)]*)\\)"), "$1")
+        .replace(Regex("(\\*\\*|__|~~|==|`)"), "")
+        .replace(Regex("\\s+"), " ").trim()
+}
