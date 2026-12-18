@@ -92,6 +92,8 @@ data class Card(
     /** Position in the learning steps. */
     @ColumnInfo(defaultValue = "0") val step: Int = 0,
     @ColumnInfo(defaultValue = "0") val syncSeq: Long = 0,
+    /** The habit this card belongs to, for cards not tied to one task. */
+    val habitId: String? = null,
 )
 
 /** One answer during a review: kept forever, so learning can be analysed later. */

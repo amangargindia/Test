@@ -18,6 +18,8 @@ object Markdown {
     data class Code(override val line: Int, val lang: String, val text: String) : Block
     data class Table(override val line: Int, val header: List<String>, val rows: List<List<String>>) : Block
     data class Rule(override val line: Int) : Block
+    /** A picture on its own line: `![alt](src)`. */
+    data class Image(override val line: Int, val alt: String, val src: String) : Block
     data class Blank(override val line: Int) : Block
 
     private val heading = Regex("^(#{1,6})\\s+(.*)$")
@@ -25,6 +27,7 @@ object Markdown {
     private val bullet = Regex("^(\\s*)[-*+]\\s+(.*)$")
     private val numbered = Regex("^(\\s*)(\\d+)[.)]\\s+(.*)$")
     private val rule = Regex("^\\s*([-*_])(\\s*\\1){2,}\\s*$")
+    private val image = Regex("^\\s*!\\[([^\\]]*)]\\(([^)\\s]+)\\)\\s*$")
     private val tableSep = Regex("^\\s*\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)*\\|?\\s*$")
 
     fun parse(text: String): List<Block> {
@@ -48,6 +51,7 @@ object Markdown {
                 }
                 line.isBlank() -> out += Blank(i)
                 rule.matches(line) -> out += Rule(i)
+                image.matches(line) -> image.find(line)!!.let { out += Image(i, it.groupValues[1], it.groupValues[2]) }
                 heading.matches(line) -> heading.find(line)!!.let { out += Heading(i, it.groupValues[1].length, it.groupValues[2]) }
                 check.matches(line) -> check.find(line)!!.let {
                     out += Check(i, it.groupValues[1].length / 2, it.groupValues[3], it.groupValues[2] != " ")
@@ -221,6 +225,10 @@ object Markdown {
         .map { it.groupValues[1] }.filter { t -> t.any { it.isLetter() } }.toSet()
 
     /** Plain text for previews and search snippets. */
+    /** The note as sentences to read aloud: lines kept (so headings are their own sentence), pictures and markup left out. */
+    fun speakable(text: String): String = text.lines().filterNot { image.matches(it) || it.trimStart().startsWith("```") }
+        .joinToString("\n") { plainText(it) }.replace(Regex("\n{2,}"), "\n").trim()
+
     fun plainText(text: String): String = text.lines().joinToString(" ") { l ->
         l.replace(Regex("^\\s*(#{1,6}|>|[-*+]\\s+\\[[ xX]]|[-*+]|\\d+[.)])\\s*"), "")
     }.replace(Regex("\\[\\[([^]]+)]]"), "$1")

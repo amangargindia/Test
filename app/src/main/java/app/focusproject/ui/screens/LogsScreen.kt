@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.ConfirmDelete
 import android.app.TimePickerDialog
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -227,12 +228,14 @@ fun LogDetailScreen(vm: AppViewModel, nav: NavHostController, sessionId: String)
                         }
                         if (seg.endedAt != null) {
                             var menu by remember { mutableStateOf(false) }
+                            var confirmSeg by remember { mutableStateOf(false) }
+                            if (confirmSeg) ConfirmDelete("this part of the session", restorable = false, onDismiss = { confirmSeg = false }) { vm.run { vm.repo.deleteSegment(seg.id) } }
                             Box {
                                 TextButton(onClick = { menu = true }) { Text("Edit") }
                                 DropdownMenu(menu, { menu = false }) {
                                     DropdownMenuItem(text = { Text("Change times") }, onClick = { menu = false; editSeg = seg })
                                     if (isBreak) DropdownMenuItem(text = { Text("Change reason") }, onClick = { menu = false; reasonSeg = seg })
-                                    DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; vm.run { vm.repo.deleteSegment(seg.id) } })
+                                    DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; confirmSeg = true })
                                 }
                             }
                         }

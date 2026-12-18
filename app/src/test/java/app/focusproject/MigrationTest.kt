@@ -85,5 +85,23 @@ class MigrationTest {
         }
         db.close()
     }
-}
 
+    @Test fun version4To5AddsPhaseUnlocksAndHabitCards() {
+        helper.createDatabase(name, 4).apply {
+            execSQL("INSERT INTO projects (id,name,description,color,status,selectedPhaseId,sortOrder,createdAt,updatedAt) VALUES ('p','Board exams','',1,'ACTIVE','ph',0,1,1)")
+            execSQL("INSERT INTO phases (id,projectId,name,goal,status,sortOrder,createdAt,updatedAt) VALUES ('ph','p','Phase 1','','ACTIVE',0,1,1)")
+            execSQL("INSERT INTO decks (id,projectId,name,description,createdAt,updatedAt,syncSeq) VALUES ('d','p','Deck','',1,1,1)")
+            execSQL("INSERT INTO cards (id,deckId,front,back,due,intervalDays,ease,reps,lapses,suspended,createdAt,updatedAt,state,stability,difficulty,step,syncSeq) VALUES ('c','d','Q','A',1,0,2.5,0,0,0,1,1,'NEW',0,0,0,1)")
+            close()
+        }
+        helper.runMigrationsAndValidate(name, 5, true).close()
+
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name).allowMainThreadQueries().build()
+        runBlocking {
+            assertEquals("", db.dao().phase("ph")!!.unlockAfter)
+            assertEquals(null, db.dao().card("c")!!.habitId)
+            assertEquals("Q", db.dao().card("c")!!.front)
+        }
+        db.close()
+    }
+}

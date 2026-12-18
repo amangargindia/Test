@@ -557,24 +557,33 @@ class Repository(private val db: AppDatabase) {
         put(d); return d
     }
 
+    private suspend fun habitDeck(habitId: String): Deck {
+        dao.deckOfHabit(habitId)?.let { return it }
+        val h = dao.habit(habitId) ?: error("Habit not found")
+        val d = Deck(projectId = h.projectId, name = h.name, habitId = h.id)
+        put(d); return d
+    }
+
     /**
      * Adds a card. Give [taskId] to file it under that task (its deck is created if needed), or a [deckId].
      * With [reverse], a second card asks the back and expects the front. Returns the cards created.
      */
     suspend fun createCard(
         deckId: String?, front: String, back: String, taskId: String? = null, noteId: String? = null,
-        reverse: Boolean = false, source: String = SRC_USER,
-    ): List<Card> = command("createCard", source, mapOf("deckId" to deckId, "taskId" to taskId, "reverse" to reverse)) {
+        reverse: Boolean = false, source: String = SRC_USER, habitId: String? = null,
+    ): List<Card> = command("createCard", source, mapOf("deckId" to deckId, "taskId" to taskId, "habitId" to habitId, "reverse" to reverse)) {
         require(front.isNotBlank()) { "The front of the card is empty" }
         val deck = when {
             taskId != null -> taskDeck(taskId)
             deckId != null -> dao.deck(deckId) ?: error("Deck not found")
+            habitId != null -> habitDeck(habitId)
             else -> error("Give a task or a deck")
         }
-        val c = Card(deckId = deck.id, front = front.trim(), back = back.trim(), taskId = taskId ?: deck.taskId, noteId = noteId)
+        val hid = habitId ?: deck.habitId ?: taskId?.let { dao.task(it)?.habitId }
+        val c = Card(deckId = deck.id, front = front.trim(), back = back.trim(), taskId = taskId ?: deck.taskId, noteId = noteId, habitId = hid)
         put(c)
         if (reverse && back.isNotBlank()) {
-            val r = Card(deckId = deck.id, front = back.trim(), back = front.trim(), taskId = c.taskId, noteId = noteId, reverseOf = c.id)
+            val r = Card(deckId = deck.id, front = back.trim(), back = front.trim(), taskId = c.taskId, noteId = noteId, reverseOf = c.id, habitId = hid)
             put(r); listOf(c, r)
         } else listOf(c)
     }
@@ -709,6 +718,84 @@ class Repository(private val db: AppDatabase) {
         decks.forEach { put(it) }; notes.forEach { put(it) }; cards.forEach { put(it) }
     }
 
+    // =================== Recycle bin ===================
+
+    /** Everything deleted, newest first, with who deleted it when the event log knows. */
+    suspend fun trash(): List<TrashItem> = db.withTransaction {
+        val events = dao.deletionEvents()
+        // A delete command names the id it removed; the newest one for an id says who did it.
+        val byId = HashMap<String, EventLog>()
+        events.filter { it.command.startsWith("delete") }.forEach { e ->
+            Regex("\"(?:id|sessionId|segmentId)\":\"([^\"]+)\"").find(e.payload)?.groupValues?.get(1)?.let { byId.putIfAbsent(it, e) }
+        }
+        val projects = dao.allProjects().associateBy { it.id }
+        val decks = dao.allDecks().associateBy { it.id }
+        val tasks = dao.allTasks().associateBy { it.id }
+        fun who(id: String, deletedAt: Long, syncable: Boolean): String = byId[id]?.let { sourceName(it.source) }
+            ?: if (syncable) "Kindle sync or another device" else "Not recorded"
+        fun inProject(pid: String?) = projects[pid]?.name.orEmpty()
+        val out = mutableListOf<TrashItem>()
+        dao.allNotes().filter { it.deletedAt != null }.forEach { n ->
+            out += TrashItem(TrashKind.NOTE, n.id, n.title.ifBlank { n.body.take(60).ifBlank { "Untitled note" } }, inProject(n.projectId), n.deletedAt!!, who(n.id, n.deletedAt, true))
+        }
+        val deletedDecks = decks.values.filter { it.deletedAt != null }
+        deletedDecks.forEach { d -> out += TrashItem(TrashKind.DECK, d.id, d.name, inProject(d.projectId), d.deletedAt!!, who(d.id, d.deletedAt, true)) }
+        // Cards that went with their deck are restored with it, so they are not listed one by one.
+        dao.allCards().filter { c -> c.deletedAt != null && c.reverseOf == null && decks[c.deckId]?.let { it.deletedAt == null || it.deletedAt != c.deletedAt } != false }
+            .forEach { c -> out += TrashItem(TrashKind.CARD, c.id, c.front.take(80), decks[c.deckId]?.name.orEmpty(), c.deletedAt!!, who(c.id, c.deletedAt, true)) }
+        val habits = dao.allHabits().associateBy { it.id }
+        habits.values.filter { it.deletedAt != null }.forEach { h -> out += TrashItem(TrashKind.HABIT, h.id, h.name, inProject(h.projectId), h.deletedAt!!, who(h.id, h.deletedAt, false)) }
+        tasks.values.filter { t -> t.deletedAt != null && habits[t.habitId]?.deletedAt != t.deletedAt }
+            .forEach { t -> out += TrashItem(TrashKind.TASK, t.id, t.title, habits[t.habitId]?.name.orEmpty(), t.deletedAt!!, who(t.id, t.deletedAt, false)) }
+        dao.allPhases().filter { it.deletedAt != null }.forEach { ph -> out += TrashItem(TrashKind.PHASE, ph.id, ph.name, inProject(ph.projectId), ph.deletedAt!!, who(ph.id, ph.deletedAt, false)) }
+        dao.allSessions().filter { it.deletedAt != null }.forEach { se ->
+            out += TrashItem(TrashKind.SESSION, se.id, "Session: " + (tasks[se.taskId]?.title ?: "task"), java.text.DateFormat.getDateTimeInstance().format(java.util.Date(se.startedAt)), se.deletedAt!!, who(se.id, se.deletedAt, false))
+        }
+        projects.values.filter { it.deletedAt != null }.forEach { p -> out += TrashItem(TrashKind.PROJECT, p.id, p.name, "", p.deletedAt!!, who(p.id, p.deletedAt, false)) }
+        out.sortedByDescending { it.deletedAt }
+    }
+
+    /** Puts a deleted item back, with whatever was deleted together with it. */
+    suspend fun restoreItem(kind: TrashKind, id: String, source: String = SRC_USER) = command("restore${kind.name.lowercase().replaceFirstChar { it.uppercase() }}", source, mapOf("id" to id)) {
+        val t = now()
+        fun near(a: Long?, b: Long?) = a != null && b != null && kotlin.math.abs(a - b) <= 2000
+        when (kind) {
+            TrashKind.NOTE -> dao.note(id)?.let { put(it.copy(deletedAt = null, updatedAt = t)) }
+            TrashKind.CARD -> dao.card(id)?.let { c ->
+                put(c.copy(deletedAt = null, updatedAt = t))
+                dao.reverseCard(c.id)?.takeIf { near(it.deletedAt, c.deletedAt) }?.let { put(it.copy(deletedAt = null, updatedAt = t)) }
+                dao.deck(c.deckId)?.takeIf { it.deletedAt != null }?.let { put(it.copy(deletedAt = null, updatedAt = t)) }
+            }
+            TrashKind.DECK -> dao.deck(id)?.let { d ->
+                dao.cards(id).filter { near(it.deletedAt, d.deletedAt) }.forEach { put(it.copy(deletedAt = null, updatedAt = t)) }
+                put(d.copy(deletedAt = null, updatedAt = t))
+            }
+            TrashKind.TASK -> dao.task(id)?.let { tk ->
+                dao.habit(tk.habitId)?.takeIf { it.deletedAt != null }?.let { dao.upsertHabit(it.copy(deletedAt = null, updatedAt = t)) }
+                dao.upsertTask(tk.copy(deletedAt = null, updatedAt = t))
+            }
+            TrashKind.HABIT -> dao.habit(id)?.let { h ->
+                dao.tasksOfHabit(id).filter { near(it.deletedAt, h.deletedAt) }.forEach { dao.upsertTask(it.copy(deletedAt = null, updatedAt = t)) }
+                dao.upsertHabit(h.copy(deletedAt = null, updatedAt = t))
+            }
+            TrashKind.PHASE -> dao.phase(id)?.let { dao.upsertPhase(it.copy(deletedAt = null, updatedAt = t)) }
+            TrashKind.SESSION -> dao.session(id)?.let { se ->
+                dao.segments(id).filter { near(it.deletedAt, se.deletedAt) }.forEach { dao.upsertSegment(it.copy(deletedAt = null, syncState = SyncState.NONE, updatedAt = t)) }
+                dao.upsertSession(se.copy(deletedAt = null, updatedAt = t))
+            }
+            TrashKind.PROJECT -> dao.project(id)?.let { dao.upsertProject(it.copy(deletedAt = null, updatedAt = t)) }
+        }
+        Unit
+    }
+
+    private fun sourceName(source: String) = when (source) {
+        SRC_USER -> "You"
+        SRC_AI -> "An AI assistant (local API)"
+        SRC_SYNC -> "Sync"
+        SRC_SYSTEM -> "The app"
+        else -> source
+    }
+
     suspend fun purgeTrash() {
         val before = now() - 30L * 24 * 3600 * 1000
         dao.purgeNotes(before)
@@ -795,3 +882,8 @@ data class SyncBatch(
 
 @kotlinx.serialization.Serializable
 data class SyncResult(val accepted: Int, val cursor: Long, val rescheduled: Int)
+
+enum class TrashKind(val label: String) { NOTE("Note"), CARD("Flashcard"), DECK("Deck"), TASK("Task"), HABIT("Habit"), PHASE("Phase"), SESSION("Session"), PROJECT("Project") }
+
+/** One deleted thing in the recycle bin. [deletedBy] says who removed it, from the event log. */
+data class TrashItem(val kind: TrashKind, val id: String, val title: String, val where: String, val deletedAt: Long, val deletedBy: String)

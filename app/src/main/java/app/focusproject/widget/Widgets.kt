@@ -247,12 +247,13 @@ private suspend fun summary(a: FocusApp): Summary {
     val today = LocalDate.now()
     val dao = a.repo.dao
     val w = app.focusproject.stats.Window(Stats.window(Period.DAY, today.minusDays(6)).from, Stats.window(Period.DAY, today).to, today.minusDays(6), today)
-    val rows = dao.observeSegmentRows(w.from, w.to).first()
-    val allRows = dao.observeSegmentRows(0, Long.MAX_VALUE).first()
-    val sessions = dao.observeSessions().first()
+    val project = dao.activeProject()
+    val pid = project?.id
+    val rows = dao.observeSegmentRows(w.from, w.to).first().filter { it.projectId == pid }
+    val allRows = dao.observeSegmentRows(0, Long.MAX_VALUE).first().filter { it.projectId == pid }
+    val sessions = dao.observeSessions().first().filter { it.projectId == pid }
     val reviews = dao.observeReviews().first().associateBy { it.sessionId }
     val week = Stats.compute(rows, sessions, reviews, w, now)
-    val project = dao.activeProject()
     val tasks = project?.let { dao.allTasksOfProject(it.id) }.orEmpty()
     val (due, overdue) = DueReminders.dueTasks(tasks, today)
     return Summary(

@@ -53,6 +53,8 @@ class WhisperInput(
     private val listener: SpeechListener,
     /** While true the microphone is ignored, so the app's own voice is not written down. */
     private val mute: () -> Boolean = { false },
+    /** Where to keep a recording of everything heard (null: no recording). Asked at each start. */
+    private val recordTo: (() -> java.io.File?)? = null,
 ) : SpeechInput {
     private var scope: CoroutineScope? = null
     @Volatile private var running = false
@@ -92,8 +94,8 @@ class WhisperInput(
         // Recorder.
         s.launch(Dispatchers.IO) {
             val frame = 480 // 30 ms
-            val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT)
-            val mic = runCatching { Mics.open(context, cfg.mic, RATE, maxOf(minBuf, frame * 4 * 8)) }.getOrNull()
+            val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            val mic = runCatching { Mics.open(context, cfg.mic, RATE, maxOf(minBuf, frame * 2 * 8)) }.getOrNull()
             if (mic == null) {
                 withContext(Dispatchers.Main) { listener.onError("The microphone could not be opened"); stop() }
                 return@launch
@@ -103,22 +105,27 @@ class WhisperInput(
             val echo = !Mics.noEcho(mic.device)
             withContext(Dispatchers.Main) { listener.onMic(Mics.label(mic.device)) }
             val ep = Endpointer(RATE, cfg.pauseMs, cfg.maxPhraseSeconds * 1000, cfg.sensitivityDb)
-            val buf = FloatArray(frame)
+            val shorts = ShortArray(frame)
+            val wav = runCatching { recordTo?.invoke()?.let { app.focusproject.notes.WavWriter(it, RATE) } }.getOrNull()
             var tick = 0
             var mutedUntil = 0L
             try {
                 rec.startRecording()
                 while (isActive && running) {
-                    val n = rec.read(buf, 0, frame, AudioRecord.READ_BLOCKING)
+                    val n = rec.read(shorts, 0, frame, AudioRecord.READ_BLOCKING)
                     if (n <= 0) continue
+                    // The recording keeps everything, including what is muted for transcription.
+                    wav?.let { w -> runCatching { w.write(shorts, n) } }
+                    val buf = FloatArray(n) { shorts[it] / 32768f }
                     val t = System.currentTimeMillis()
                     if (echo && mute()) mutedUntil = t + 250 // and a little after, for the echo
                     // Words already being said when the app starts talking are written, not thrown away.
                     if (t < mutedUntil) { ep.flush()?.let { phrases.trySend(it) }; continue }
-                    ep.feed(buf.copyOf(n))?.let { phrases.trySend(it) }
+                    ep.feed(buf)?.let { phrases.trySend(it) }
                     if (++tick % 3 == 0) { val l = ep.level; withContext(Dispatchers.Main) { listener.onLevel(l) } }
                 }
             } finally {
+                wav?.close()
                 mic.close()
                 ep.flush()?.let { phrases.trySend(it) }
                 phrases.close()

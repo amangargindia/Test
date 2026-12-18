@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.ConfirmDelete
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -508,7 +509,9 @@ fun TaskDialog(
                 TextButton(onClick = { picking = true }, enabled = others.isNotEmpty()) { Icon(Icons.Outlined.Add, null); HGap(4); Text("Add dependency") }
                 if (onDelete != null) {
                     Gap()
-                    TextButton(onClick = onDelete) { Text("Delete task", color = MaterialTheme.colorScheme.error) }
+                    var confirm by remember { mutableStateOf(false) }
+                    TextButton(onClick = { confirm = true }) { Text("Delete task", color = MaterialTheme.colorScheme.error) }
+                    if (confirm) ConfirmDelete("this task", existing?.title, onDismiss = { confirm = false }) { onDelete() }
                 }
             }
         },

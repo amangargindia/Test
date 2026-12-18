@@ -1,5 +1,7 @@
 package app.focusproject.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -138,6 +140,7 @@ fun MarkdownView(
                     }
                 }
                 is Markdown.Rule -> HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                is Markdown.Image -> NoteImage(b.src, b.alt)
                 is Markdown.Blank -> Box(Modifier.height(6.dp))
             }
             if (previews != null) {
@@ -171,6 +174,32 @@ fun LinkPreviewCard(url: String, previews: LinkPreviews) {
                 p.description?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 600.dp)) }
             }
+        }
+    }
+}
+
+/** A picture stored with the note (see [app.focusproject.notes.Attachments]); tap to see it full screen. */
+@Composable
+fun NoteImage(src: String, alt: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var bitmap by androidx.compose.runtime.remember(src) { androidx.compose.runtime.mutableStateOf<android.graphics.Bitmap?>(null) }
+    var full by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(src) {
+        bitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.focusproject.notes.Attachments.load(context, src) }
+    }
+    val b = bitmap
+    if (b == null) {
+        Text(if (src.startsWith(app.focusproject.notes.Attachments.SCHEME)) "Picture: ${alt.ifBlank { "loading" }}" else "Picture: $src",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
+        return
+    }
+    androidx.compose.foundation.Image(b.asImageBitmap(), alt.ifBlank { "Picture" },
+        Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(8.dp)).clickable { full = true },
+        contentScale = androidx.compose.ui.layout.ContentScale.FillWidth)
+    if (full) androidx.compose.ui.window.Dialog(onDismissRequest = { full = false },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).clickable { full = false }, contentAlignment = Alignment.Center) {
+            androidx.compose.foundation.Image(b.asImageBitmap(), alt.ifBlank { "Picture" }, Modifier.fillMaxWidth(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
         }
     }
 }

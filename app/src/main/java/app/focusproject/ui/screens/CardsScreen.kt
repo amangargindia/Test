@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.ConfirmDelete
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -386,7 +387,7 @@ fun DeckScreen(vm: AppViewModel, nav: NavHostController, deckId: String) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, cardId: String, taskId: String? = null, noteId: String? = null, front0: String? = null) {
+fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, cardId: String, taskId: String? = null, noteId: String? = null, front0: String? = null, habitId: String? = null) {
     val taskById by vm.taskById.collectAsStateWithLifecycle()
     var front by remember { mutableStateOf(TextFieldValue(front0 ?: "")) }
     var back by remember { mutableStateOf(TextFieldValue("")) }
@@ -408,19 +409,23 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
     fun save(again: Boolean) = vm.run {
         val e = existing
         if (e == null) {
-            vm.repo.createCard(deckId, front.text, back.text, taskId = task, noteId = noteId, reverse = reverse)
+            vm.repo.createCard(deckId, front.text, back.text, taskId = task, noteId = noteId, reverse = reverse, habitId = if (task == null) habitId else null)
         } else {
             vm.repo.updateCard(e.id, front.text, back.text)
             if (task != null && task != e.taskId) vm.repo.moveCard(e.id, task!!)
         }
         if (again) { front = TextFieldValue(""); back = TextFieldValue(""); added += if (reverse) 2 else 1 } else nav.backOrHome()
     }
+    var confirmCard by remember { mutableStateOf<app.focusproject.data.Card?>(null) }
+    confirmCard?.let { c ->
+        ConfirmDelete("this card", c.front.take(120), onDismiss = { confirmCard = null }) { vm.run { vm.repo.deleteCard(c.id); nav.backOrHome() } }
+    }
     Scaffold(topBar = {
         TopAppBar(
             title = { Text(if (existing == null) "New card" else "Edit card") },
             navigationIcon = { IconButton(onClick = { nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
             actions = {
-                existing?.let { c -> IconButton(onClick = { vm.run { vm.repo.deleteCard(c.id); nav.backOrHome() } }) { Icon(Icons.Outlined.Delete, "Delete card") } }
+                existing?.let { c -> IconButton(onClick = { confirmCard = c }) { Icon(Icons.Outlined.Delete, "Delete card") } }
             },
         )
     }) { pad ->

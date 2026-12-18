@@ -158,6 +158,15 @@ interface FocusDao {
     @Query("SELECT * FROM notes WHERE taskId = :taskId AND deletedAt IS NULL ORDER BY pinned DESC, updatedAt DESC")
     fun observeNotesOfTask(taskId: String): Flow<List<Note>>
 
+    @Query("SELECT * FROM notes WHERE habitId = :habitId AND taskId IS NULL AND deletedAt IS NULL ORDER BY pinned DESC, updatedAt DESC")
+    fun observeNotesOfHabit(habitId: String): Flow<List<Note>>
+
+    @Query("SELECT * FROM cards WHERE habitId = :habitId AND deletedAt IS NULL ORDER BY createdAt")
+    fun observeCardsOfHabit(habitId: String): Flow<List<Card>>
+
+    @Query("SELECT * FROM decks WHERE habitId = :habitId AND taskId IS NULL AND deletedAt IS NULL LIMIT 1")
+    suspend fun deckOfHabit(habitId: String): Deck?
+
     @Query("SELECT * FROM notes WHERE deletedAt IS NULL ORDER BY pinned DESC, updatedAt DESC")
     fun observeAllNotes(): Flow<List<Note>>
 
@@ -283,10 +292,14 @@ interface FocusDao {
     @Query("SELECT * FROM reviews") suspend fun allReviews(): List<Review>
     @Query("SELECT * FROM notes") suspend fun allNotes(): List<Note>
     @Query("SELECT * FROM event_log ORDER BY id") suspend fun allEvents(): List<EventLog>
+    @Query("SELECT * FROM event_log WHERE command LIKE 'delete%' OR command = 'cloudApply' OR command = 'syncPush' OR command = 'restore' ORDER BY id DESC LIMIT 3000")
+    suspend fun deletionEvents(): List<EventLog>
     @Query("SELECT * FROM event_log WHERE id > :afterId ORDER BY id LIMIT :limit") suspend fun eventsAfter(afterId: Long, limit: Int): List<EventLog>
     @Query("SELECT * FROM task_dependencies") suspend fun allDependencies(): List<TaskDependency>
     @Query("SELECT * FROM decks") suspend fun allDecks(): List<Deck>
     @Query("SELECT * FROM cards") suspend fun allCards(): List<Card>
+    @Query("SELECT c.id FROM cards c JOIN decks d ON d.id = c.deckId WHERE d.projectId = :projectId")
+    fun observeProjectCardIds(projectId: String): Flow<List<String>>
     @Query("SELECT * FROM card_reviews") suspend fun allCardReviews(): List<CardReview>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertProjects(x: List<Project>)

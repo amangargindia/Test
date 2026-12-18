@@ -220,3 +220,18 @@ fun FlowChips(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
         }
     }
 }
+
+/**
+ * Asks before something is deleted. Deleted things go to the recycle bin and can be put back,
+ * which the message says, so nobody is scared off a delete they meant.
+ */
+@androidx.compose.runtime.Composable
+fun ConfirmDelete(what: String, detail: String? = null, restorable: Boolean = true, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { androidx.compose.material3.Text("Delete $what?") },
+        text = { androidx.compose.material3.Text(listOfNotNull(detail, if (restorable) "You can put it back from the recycle bin in Settings." else "This cannot be undone.").joinToString("\n\n")) },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { onDismiss(); onConfirm() }) { androidx.compose.material3.Text("Delete") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { androidx.compose.material3.Text("Cancel") } },
+    )
+}

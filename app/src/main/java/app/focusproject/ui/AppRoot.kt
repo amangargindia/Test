@@ -1,6 +1,7 @@
 package app.focusproject.ui
 
 import app.focusproject.data.Repository.EarnedReward
+import app.focusproject.ui.screens.TrashScreen
 import app.focusproject.ui.screens.RewardEarnedDialog
 import app.focusproject.ui.screens.RoadmapScreen
 import app.focusproject.ui.screens.AiCardsScreen
@@ -76,17 +77,18 @@ object Routes {
     const val TIMER = "timer"; const val PROJECTS = "projects"; const val SETTINGS = "settings"; const val ONBOARDING = "onboarding"
     fun start(taskId: String) = "start/$taskId"
     fun review(sessionId: String) = "review/$sessionId"
-    fun note(noteId: String, taskId: String? = null, title: String? = null, voice: Boolean = false, ai: Boolean = false) =
-        "note/$noteId?taskId=${taskId ?: ""}&title=${android.net.Uri.encode(title ?: "")}&voice=${if (voice) "1" else ""}&ai=${if (ai) "1" else ""}"
+    fun note(noteId: String, taskId: String? = null, title: String? = null, voice: Boolean = false, ai: Boolean = false, habitId: String? = null) =
+        "note/$noteId?taskId=${taskId ?: ""}&title=${android.net.Uri.encode(title ?: "")}&voice=${if (voice) "1" else ""}&ai=${if (ai) "1" else ""}&habitId=${habitId.orEmpty()}"
     fun notebook(taskId: String) = "notebook/$taskId"
     const val CARDS = "cards"
     const val VOICE = "voice"
     const val ROADMAP = "roadmap"
     const val TIMELINE = "timeline"
     const val AI_CARDS = "ai_cards"
+    const val TRASH = "trash"
     fun deck(deckId: String) = "deck/$deckId"
-    fun card(deckId: String?, cardId: String, taskId: String? = null, noteId: String? = null, front: String? = null) =
-        "card/${deckId ?: "-"}/$cardId?taskId=${taskId.orEmpty()}&noteId=${noteId.orEmpty()}&front=${android.net.Uri.encode(front.orEmpty())}"
+    fun card(deckId: String?, cardId: String, taskId: String? = null, noteId: String? = null, front: String? = null, habitId: String? = null) =
+        "card/${deckId ?: "-"}/$cardId?taskId=${taskId.orEmpty()}&noteId=${noteId.orEmpty()}&front=${android.net.Uri.encode(front.orEmpty())}&habitId=${habitId.orEmpty()}"
     fun task(taskId: String, tab: String = "notes") = "task/$taskId?tab=$tab"
     fun cardAssistant(taskId: String) = "assistant/$taskId"
     fun study(deckId: String) = "study/$deckId"
@@ -205,22 +207,26 @@ fun AppRoot(activity: MainActivity) {
             composable(Routes.ROADMAP) { RoadmapScreen(vm, nav) }
             composable(Routes.TIMELINE) { TimelineScreen(vm, nav) }
             composable(Routes.AI_CARDS) { AiCardsScreen(vm, nav) }
+            composable(Routes.TRASH) { TrashScreen(vm, nav) }
             composable("start/{taskId}") { e -> StartSessionScreen(vm, nav, e.arguments?.getString("taskId")!!) }
             composable("review/{sessionId}") { e -> ReviewScreen(vm, nav, e.arguments?.getString("sessionId")!!) }
-            composable("note/{noteId}?taskId={taskId}&title={title}&voice={voice}&ai={ai}",
+            composable("note/{noteId}?taskId={taskId}&title={title}&voice={voice}&ai={ai}&habitId={habitId}",
                 arguments = listOf(navArgument("taskId") { defaultValue = "" }, navArgument("title") { defaultValue = "" },
-                    navArgument("voice") { defaultValue = "" }, navArgument("ai") { defaultValue = "" })) { e ->
+                    navArgument("voice") { defaultValue = "" }, navArgument("ai") { defaultValue = "" }, navArgument("habitId") { defaultValue = "" })) { e ->
                 NoteEditorScreen(vm, nav, e.arguments?.getString("noteId")!!,
                     e.arguments?.getString("taskId")?.ifBlank { null }, e.arguments?.getString("title")?.ifBlank { null },
-                    startVoice = e.arguments?.getString("voice") == "1", startAi = e.arguments?.getString("ai") == "1")
+                    startVoice = e.arguments?.getString("voice") == "1", startAi = e.arguments?.getString("ai") == "1",
+                    newHabitId = e.arguments?.getString("habitId")?.ifBlank { null })
             }
             composable(Routes.CARDS) { CardsScreen(vm, nav) }
             composable("deck/{deckId}") { e -> DeckScreen(vm, nav, e.arguments?.getString("deckId")!!) }
-            composable("card/{deckId}/{cardId}?taskId={taskId}&noteId={noteId}&front={front}",
-                arguments = listOf(navArgument("taskId") { defaultValue = "" }, navArgument("noteId") { defaultValue = "" }, navArgument("front") { defaultValue = "" })) { e ->
+            composable("card/{deckId}/{cardId}?taskId={taskId}&noteId={noteId}&front={front}&habitId={habitId}",
+                arguments = listOf(navArgument("taskId") { defaultValue = "" }, navArgument("noteId") { defaultValue = "" }, navArgument("front") { defaultValue = "" },
+                    navArgument("habitId") { defaultValue = "" })) { e ->
                 val a = e.arguments!!
                 CardEditorScreen(vm, nav, a.getString("deckId")!!.takeIf { it != "-" }, a.getString("cardId")!!,
-                    a.getString("taskId")?.ifBlank { null }, a.getString("noteId")?.ifBlank { null }, a.getString("front")?.ifBlank { null })
+                    a.getString("taskId")?.ifBlank { null }, a.getString("noteId")?.ifBlank { null }, a.getString("front")?.ifBlank { null },
+                    habitId = a.getString("habitId")?.ifBlank { null })
             }
             composable("task/{taskId}?tab={tab}", arguments = listOf(navArgument("tab") { defaultValue = "notes" })) { e ->
                 TaskScreen(vm, nav, e.arguments?.getString("taskId")!!, e.arguments?.getString("tab") ?: "notes")

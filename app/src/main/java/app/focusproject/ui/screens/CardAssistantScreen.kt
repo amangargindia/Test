@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.ConfirmDelete
 import androidx.compose.foundation.layout.Spacer
 
 import androidx.compose.material3.OutlinedCard
@@ -360,7 +361,9 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
                             if (c.id in reverses) Text("With reverse card", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         }
                         IconButton(onClick = { nav.navigate(Routes.card(null, c.id)) }) { Icon(Icons.Outlined.Edit, "Edit card") }
-                        IconButton(onClick = { made.remove(c); reverses.remove(c.id); vm.run { vm.repo.deleteCard(c.id) } }) { Icon(Icons.Outlined.Delete, "Delete card") }
+                        var confirm by remember { mutableStateOf(false) }
+                        if (confirm) ConfirmDelete("this card", c.front.take(120), onDismiss = { confirm = false }) { made.remove(c); reverses.remove(c.id); vm.run { vm.repo.deleteCard(c.id) } }
+                        IconButton(onClick = { confirm = true }) { Icon(Icons.Outlined.Delete, "Delete card") }
                     }
                 }
             }

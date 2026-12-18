@@ -55,7 +55,10 @@ object Mics {
         fun close() { runCatching { record.stop() }; record.release(); runCatching(onClose) }
     }
 
-    /** Opens [pref]'s microphone at 16 kHz mono float, or returns null. Blocks briefly for Bluetooth. */
+    /**
+     * Opens [pref]'s microphone at 16 kHz mono 16-bit, or returns null. Blocks briefly for Bluetooth.
+     * 16-bit works on every phone; float capture is not supported by some phones' microphones.
+     */
     @Suppress("DEPRECATION", "MissingPermission")
     fun open(context: Context, pref: String, rate: Int, bufferBytes: Int): Open? {
         val am = context.getSystemService(AudioManager::class.java)
@@ -83,7 +86,7 @@ object Mics {
         // Bluetooth sound goes through the call path; other mics use the recogniser path (no processing that hurts accuracy).
         val source = if (bluetooth) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
         val rec = runCatching {
-            AudioRecord(source, rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_FLOAT, bufferBytes)
+            AudioRecord(source, rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, bufferBytes)
         }.getOrNull()
         if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) { rec?.release(); runCatching(undo); return null }
         if (device != null) rec.preferredDevice = device

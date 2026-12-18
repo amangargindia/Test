@@ -71,13 +71,16 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
     val habits by vm.habits.collectAsStateWithLifecycle()
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val running by vm.running.collectAsStateWithLifecycle()
-    val sessions by vm.sessions.collectAsStateWithLifecycle()
+    val everySession by vm.sessions.collectAsStateWithLifecycle()
+    val sessions = remember(everySession, project?.id) { everySession.filter { it.projectId == project?.id } }
     val reviews by vm.reviews.collectAsStateWithLifecycle()
 
     val now = rememberNow(30_000)
     val today = Stats.window(Period.DAY, LocalDate.now())
-    val todayRows by remember(today.from) { vm.repo.dao.observeSegmentRows(today.from, today.to) }.collectAsState(emptyList())
-    val allRows by remember { vm.repo.dao.observeSegmentRows(0, Long.MAX_VALUE) }.collectAsState(emptyList())
+    val todayEvery by remember(today.from) { vm.repo.dao.observeSegmentRows(today.from, today.to) }.collectAsState(emptyList())
+    val everyRow by remember { vm.repo.dao.observeSegmentRows(0, Long.MAX_VALUE) }.collectAsState(emptyList())
+    val todayRows = remember(todayEvery, project?.id) { todayEvery.filter { it.projectId == project?.id } }
+    val allRows = remember(everyRow, project?.id) { everyRow.filter { it.projectId == project?.id } }
     val todayStats = remember(todayRows, sessions, reviews, now) { Stats.compute(todayRows, sessions, reviews, today, now) }
     val streak = remember(allRows) { Stats.streaks(allRows).first }
 

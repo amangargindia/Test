@@ -88,20 +88,21 @@ fun StatsScreen(vm: AppViewModel, nav: NavHostController) {
     val project by vm.activeProject.collectAsStateWithLifecycle()
     val phase by vm.selectedPhase.collectAsStateWithLifecycle()
     val phases by vm.phases.collectAsStateWithLifecycle()
-    val sessions by vm.sessions.collectAsStateWithLifecycle()
     val reviews by vm.reviews.collectAsStateWithLifecycle()
     val habitById by vm.habitById.collectAsStateWithLifecycle()
     val taskById by vm.taskById.collectAsStateWithLifecycle()
-    val cardReviews by vm.cardReviews.collectAsStateWithLifecycle()
+    val everyCardReview by vm.cardReviews.collectAsStateWithLifecycle()
+    val projectCardIds by remember(project?.id) { vm.repo.dao.observeProjectCardIds(project?.id ?: "") }.collectAsState(emptyList())
+    val cardReviews = remember(everyCardReview, projectCardIds) { val ids = projectCardIds.toHashSet(); everyCardReview.filter { it.cardId in ids } }
     val now = rememberNow(30_000)
 
-    val allRows by remember { vm.repo.dao.observeSegmentRows(0, Long.MAX_VALUE) }.collectAsState(emptyList())
-    val scoped = remember(allRows, period, project?.id, phase?.id) {
-        when (period) {
-            Period.PHASE -> allRows.filter { it.phaseId == phase?.id }
-            Period.PROJECT -> allRows.filter { it.projectId == project?.id }
-            else -> allRows
-        }
+    val everyRow by remember { vm.repo.dao.observeSegmentRows(0, Long.MAX_VALUE) }.collectAsState(emptyList())
+    val allSessions by vm.sessions.collectAsStateWithLifecycle()
+    // Every period shows the active project only (Day, Week, Month and Year used to mix in other projects).
+    val allRows = remember(everyRow, project?.id) { everyRow.filter { it.projectId == project?.id } }
+    val sessions = remember(allSessions, project?.id) { allSessions.filter { it.projectId == project?.id } }
+    val scoped = remember(allRows, period, phase?.id) {
+        if (period == Period.PHASE) allRows.filter { it.phaseId == phase?.id } else allRows
     }
     val window = remember(period, anchor, scoped, now) {
         if (period == Period.PHASE || period == Period.PROJECT) Stats.spanOf(scoped, now) else Stats.window(period, anchor)

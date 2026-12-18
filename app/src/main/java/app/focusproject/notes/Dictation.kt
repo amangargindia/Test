@@ -58,12 +58,12 @@ class DictationState {
  * Creates the speech input chosen in Voice settings. [hint] is put before the user's own Whisper
  * prompt, so words the screen expects (such as "question" and "answer") are heard as such.
  */
-fun speechInput(app: FocusApp, listener: SpeechListener, mute: () -> Boolean = { false }, hint: String = ""): SpeechInput {
+fun speechInput(app: FocusApp, listener: SpeechListener, mute: () -> Boolean = { false }, hint: String = "", recordTo: (() -> java.io.File?)? = null): SpeechInput {
     val cfg = VoiceConfig.load(app.prefs)
     return if (cfg.engine == VoiceConfig.ENGINE_ANDROID) AndroidInput(app, listener)
     else WhisperInput(app, app.whisper, {
         VoiceConfig.load(app.prefs).let { c -> if (hint.isBlank()) c else c.copy(prompt = listOf(hint, c.prompt).filter { it.isNotBlank() }.joinToString(" ")) }
-    }, listener, mute)
+    }, listener, mute, recordTo)
 }
 
 /** Null if dictation can start, else what is missing: "model" (no Whisper model) or a message. */
@@ -80,7 +80,7 @@ fun dictationBlocker(app: FocusApp): String? {
  * Uses Whisper on the phone unless Voice settings say otherwise.
  */
 @Composable
-fun MicButton(state: DictationState, onError: (String) -> Unit, autoStart: Boolean = false, onText: (String) -> Unit) {
+fun MicButton(state: DictationState, onError: (String) -> Unit, autoStart: Boolean = false, recordTo: (() -> java.io.File?)? = null, onText: (String) -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as FocusApp
     val textCallback by rememberUpdatedState(onText)
@@ -99,7 +99,7 @@ fun MicButton(state: DictationState, onError: (String) -> Unit, autoStart: Boole
             override fun onPhrase(info: PhraseInfo) { state.lastPhrase = info }
             override fun onFinal(text: String) { textCallback(text) }
             override fun onError(message: String) { errorCallback(message) }
-        })
+        }, recordTo = recordTo)
     }
     DisposableEffect(Unit) { onDispose { input.stop() } }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->

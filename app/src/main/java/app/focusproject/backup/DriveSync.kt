@@ -43,6 +43,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
+import app.focusproject.notes.Attachments
 import java.util.zip.ZipOutputStream
 import kotlin.coroutines.resume
 
@@ -158,6 +159,8 @@ class DriveSync(private val app: FocusApp) {
             add("data.json", Repository.json.encodeToString(Snapshot.serializer(), snap).toByteArray())
             add("settings.json", prefs.exportAll().toString().toByteArray())
             File(app.applicationInfo.dataDir, "shared_prefs").listFiles().orEmpty().filter { it.isFile && it.name != "${AiSettings.SECRETS_FILE}.xml" }.forEach { add("shared_prefs/${it.name}", it.readBytes()) }
+            // Pictures in notes. Dictation recordings stay on the phone: they are large and the text is in the notes.
+            Attachments.dir(app).listFiles().orEmpty().filter { it.isFile }.forEach { add("attachments/${it.name}", it.readBytes()) }
             add("README.txt", ("Focus backup made ${Date()} by app version ${BuildConfig.VERSION_NAME}.\n" +
                 "data.json holds all study data; settings.json holds the settings.\n" +
                 "Restore it in Focus: Settings, Google Drive, Restore.\n").toByteArray())
@@ -189,6 +192,10 @@ class DriveSync(private val app: FocusApp) {
                 when (e.name) {
                     "data.json" -> snap = Repository.json.decodeFromString(Snapshot.serializer(), z.readBytes().decodeToString())
                     "settings.json" -> settings = Json.parseToJsonElement(z.readBytes().decodeToString()).jsonObject
+                    else -> if (e.name.startsWith("attachments/") && !e.name.contains("..")) {
+                        val f = File(Attachments.dir(app), e.name.substringAfter('/'))
+                        if (f.name.isNotBlank()) f.writeBytes(z.readBytes())
+                    }
                 }
             }
         }

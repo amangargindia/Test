@@ -9,7 +9,10 @@ sealed interface VoiceCommand {
     data object NewCard : VoiceCommand
     data object Save : VoiceCommand
     data object Reverse : VoiceCommand
+    /** Takes back the last side of the card being dictated. Never touches saved cards. */
     data object Undo : VoiceCommand
+    /** "Remove card": deletes the card being dictated, or else the last saved card. */
+    data object RemoveCard : VoiceCommand
     data object Clear : VoiceCommand
     data object ReadBack : VoiceCommand
     data object Stop : VoiceCommand
@@ -29,7 +32,8 @@ object CardVoice {
         "(?:add|new|next|nest|next to|another) (?:card|cards|car|cut|cart|guard)|next( one)?|new one|next please" to VoiceCommand.NewCard,
         "(?:save|safe|saved|say|sail)( (?:it|card|this|that|all|them|them all|all of them|everything))?|keep (?:it|that|them|them all)" to VoiceCommand.Save,
         "(?:make|set|made) (?:it|that|this)(?: a)? (?:reverse|reversed|reverse card|reversible)(?: card)?|reversed|reverse card|(?:make|set) (?:it|that|this)(?: a)? reverse(?: card)?|(?:add|make) (?:a )?reverse(?: card)?|reverse(?: (?:it|that|card|too|as well))?|both ways|and reverse" to VoiceCommand.Reverse,
-        "undo|scratch that|delete (?:that|it|the last( card)?)|remove (?:that|it|the last( card)?)|go back" to VoiceCommand.Undo,
+        "(?:remove|delete|discard) (?:the |this |that |last |the last |my last )?card|remove (?:the )?last one|delete (?:the )?last one" to VoiceCommand.RemoveCard,
+        "undo|scratch that|delete (?:that|it)|remove (?:that|it)|go back" to VoiceCommand.Undo,
         "clear|start over|cancel( (?:that|card))?" to VoiceCommand.Clear,
         "read (?:it )?back|repeat( (?:it|that))?|what did i say|read (?:it|the card)" to VoiceCommand.ReadBack,
         "stop( listening)?|i'?m done|done|finish(ed)?|that'?s all|end" to VoiceCommand.Stop,
@@ -165,8 +169,14 @@ class CardAssistant {
             VoiceCommand.Undo -> when {
                 draft.back.isNotBlank() -> { draft = draft.copy(back = ""); side = Side.BACK; Result("Answer cleared") }
                 draft.front.isNotBlank() -> { draft = draft.copy(front = ""); side = Side.FRONT; Result("Question cleared") }
-                saved > 0 -> { saved--; Result("Last card removed", listOf(Effect.DeleteLast)) }
+                // Saved cards are only deleted by the explicit "remove card": a misheard "go back" must never delete one.
+                saved > 0 -> Result("Nothing to undo. To delete the last saved card, say remove card.")
                 else -> Result("Nothing to undo")
+            }
+            VoiceCommand.RemoveCard -> when {
+                !draft.empty -> { draft = Draft(); side = Side.FRONT; Result("Card removed") }
+                saved > 0 -> { saved--; Result("Last saved card removed. It is in the recycle bin.", listOf(Effect.DeleteLast)) }
+                else -> Result("No card to remove")
             }
             VoiceCommand.Clear -> { draft = Draft(); side = Side.FRONT; Result("Cleared") }
             VoiceCommand.ReadBack -> Result(when {

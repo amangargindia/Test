@@ -188,6 +188,15 @@ class Prefs(context: Context) {
         get() = sp.getInt("forgottenTimerHours", 4)
         set(v) { sp.edit { putInt("forgottenTimerHours", v) }; bump() }
 
+    /** Keep a sound recording of every dictation in a note, so nothing said is lost. */
+    var keepDictationAudio: Boolean
+        get() = sp.getBoolean("keepDictationAudio", true)
+        set(v) { sp.edit { putBoolean("keepDictationAudio", v) }; bump() }
+    /** Speed of screen changes: 1 normal, smaller is faster, 0 none. */
+    var animationScale: Float
+        get() = sp.getFloat("animationScale", 0.5f)
+        set(v) { sp.edit { putFloat("animationScale", v) }; bump() }
+
     var linkPreviews: Boolean
         get() = sp.getBoolean("linkPreviews", true)
         set(v) { sp.edit { putBoolean("linkPreviews", v) }; bump() }

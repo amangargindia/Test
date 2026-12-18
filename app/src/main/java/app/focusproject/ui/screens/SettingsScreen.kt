@@ -118,6 +118,13 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             // ===== Backup =====
             SectionTitle("Data and backups")
+            Card(Modifier.fillMaxWidth().clickable { nav.navigate(Routes.TRASH) }) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Recycle bin", style = MaterialTheme.typography.titleSmall)
+                    Text("Put back anything deleted, and see who deleted it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Gap(8)
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     val folder = app.backup.folder()

@@ -68,6 +68,11 @@ data class Phase(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val deletedAt: Long? = null,
+    /**
+     * Ids of phases (comma separated) that must be completed before this one opens. Empty: none.
+     * Completing the last of them starts this phase.
+     */
+    @androidx.room.ColumnInfo(defaultValue = "") val unlockAfter: String = "",
 )
 
 @Serializable
