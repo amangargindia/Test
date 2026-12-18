@@ -160,3 +160,18 @@ data class Reward(
     val updatedAt: Long = System.currentTimeMillis(),
     val deletedAt: Long? = null,
 )
+
+
+/** Version 6: a checklist inside a task. Done subtasks stay listed (ticked); deleting one keeps it for the recycle bin. */
+@Serializable
+@Entity(tableName = "subtasks", indices = [Index("taskId")])
+data class Subtask(
+    @PrimaryKey val id: String = newId(),
+    val taskId: String,
+    val title: String,
+    val done: Boolean = false,
+    val sortOrder: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null,
+)

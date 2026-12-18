@@ -23,6 +23,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.outlined.ViewTimeline
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -126,6 +127,7 @@ fun StatsScreen(vm: AppViewModel, nav: NavHostController) {
 
     Scaffold(topBar = {
         TopAppBar(title = { Text("Statistics") }, actions = {
+            TextButton(onClick = { nav.navigate(Routes.TIMELINE) }) { Icon(Icons.Outlined.ViewTimeline, null); HGap(6); Text("Timeline") }
             TextButton(onClick = { nav.navigate(Routes.LOGS) }) { Icon(Icons.Outlined.History, null); HGap(6); Text("Logs") }
         })
     }) { pad ->

@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.ViewTimeline
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -103,6 +102,12 @@ import app.focusproject.ui.Routes
 import app.focusproject.ui.asColor
 import app.focusproject.ui.habitIcon
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.Spacer
+import app.focusproject.ui.NotesButton
+import app.focusproject.ui.CardsButton
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.HorizontalDivider
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -130,15 +135,31 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
     var newPhase by remember { mutableStateOf(false) }
     var phaseMenu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    val collapsed by vm.collapsedHabits.collectAsStateWithLifecycle()
+    val subtasks by vm.subtasks.collectAsStateWithLifecycle()
+    // Long press a task to start selecting; taps then add or remove tasks until the bar is closed.
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var moving by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
+    val select: (TaskItem) -> Unit = { t -> selected = if (t.id in selected) selected - t.id else selected + t.id }
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            if (selected.isNotEmpty()) app.focusproject.ui.TaskSelectionBar(selected.size,
+                onClose = { selected = emptySet() },
+                onMove = { moving = true },
+                onDone = { val ids = selected.toList(); selected = emptySet(); vm.run { vm.repo.setTasksDone(ids, true) } },
+                onDelete = {
+                    val ids = selected.toList()
+                    confirmDelete = "Delete ${ids.size} task${if (ids.size == 1) "" else "s"}? Logged sessions are kept, and the recycle bin can bring them back." to {
+                        selected = emptySet(); vm.run { vm.repo.deleteTasks(ids) }
+                    }
+                },
+            ) else TopAppBar(
                 title = { Text("Plan") },
                 actions = {
                     IconButton(onClick = { nav.navigate(Routes.CALENDAR) }) { Icon(Icons.Outlined.CalendarMonth, "Calendar") }
                     IconButton(onClick = { nav.navigate(Routes.ROADMAP) }) { Icon(Icons.Outlined.AccountTree, "Roadmap") }
-                    IconButton(onClick = { nav.navigate(Routes.TIMELINE) }) { Icon(Icons.Outlined.ViewTimeline, "Timeline") }
                     if (phase != null) Box {
                         IconButton(onClick = { phaseMenu = true }) { Icon(Icons.Outlined.MoreVert, "Phase options") }
                         DropdownMenu(phaseMenu, { phaseMenu = false }) {
@@ -204,7 +225,9 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
                 item(key = h.id) {
                     HabitCard(
                         h, tasks.filter { it.habitId == h.id }, times, locks, taskById, noteCounts, cardCounts,
-                        runningTaskId = running?.taskId, canStart = running == null,
+                        runningTaskId = running?.taskId, canStart = running == null && selected.isEmpty(),
+                        vm = vm, subtasks = subtasks, selected = selected, onSelect = select,
+                        collapsed = h.id in collapsed, onCollapse = { vm.toggleCollapsed(h.id) },
                         onEdit = { editHabit = h },
                         onReward = { rewardSpot = RewardSpot(app.focusproject.data.RewardTarget.HABIT, h.id, h.name) },
                         onMove = { up -> vm.run { vm.repo.moveHabit(h.id, up) } },
@@ -213,7 +236,7 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
                         onAddTask = { newTaskFor = h },
                         onAddSeries = { seriesFor = h },
                         onToggle = { t -> vm.toggleTask(t) },
-                        onTask = { editTask = it },
+                        onTask = { if (selected.isNotEmpty()) select(it) else editTask = it },
                         onStart = { nav.navigate(Routes.start(it.id)) },
                         onHabitBook = { nav.navigate(Routes.habit(h.id)) },
                         onExport = { exportHabit = h },
@@ -225,6 +248,7 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
         }
     }
 
+    if (moving) app.focusproject.ui.MoveTasksDialog(vm, selected, onDone = { moving = false; selected = emptySet() }, onDismiss = { moving = false })
     exportHabit?.let { h -> HabitExportDialog(vm, h, project?.name, phases.firstOrNull { it.id == h.phaseId }?.name) { exportHabit = null } }
         if (newHabit || editHabit != null) HabitDialog(editHabit, onDismiss = { newHabit = false; editHabit = null }) { name, color, icon ->
         val e = editHabit
@@ -271,6 +295,9 @@ private fun HabitCard(
     onToggle: (TaskItem) -> Unit, onTask: (TaskItem) -> Unit, onStart: (TaskItem) -> Unit, onNotes: (TaskItem) -> Unit, onCards: (TaskItem) -> Unit,
     onHabitBook: () -> Unit = {},
     onExport: () -> Unit = {},
+    vm: AppViewModel? = null, subtasks: Map<String, List<app.focusproject.data.Subtask>> = emptyMap(),
+    selected: Set<String> = emptySet(), onSelect: (TaskItem) -> Unit = {},
+    collapsed: Boolean = false, onCollapse: () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
     var showLocked by rememberSaveable(h.id) { mutableStateOf(false) }
@@ -296,6 +323,7 @@ private fun HabitCard(
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = onHabitBook) { Icon(Icons.AutoMirrored.Outlined.MenuBook, "Notes and cards of ${h.name}") }
+                app.focusproject.ui.CollapseButton(collapsed, h.name, onCollapse)
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Habit options") }
                     DropdownMenu(menu, { menu = false }) {
@@ -306,17 +334,22 @@ private fun HabitCard(
                         DropdownMenuItem(text = { Text("Add a numbered series") }, onClick = { menu = false; onAddSeries() })
                         if (!isFirst) DropdownMenuItem(text = { Text("Move up") }, onClick = { menu = false; onMove(true) })
                         if (!isLast) DropdownMenuItem(text = { Text("Move down") }, onClick = { menu = false; onMove(false) })
-                        DropdownMenuItem(text = { Text("Delete habit") }, onClick = { menu = false; onDelete() })
+                        // Every project keeps its flashcard review habit, so it cannot be deleted.
+                        if (!reviewHabit) DropdownMenuItem(text = { Text("Delete habit") }, onClick = { menu = false; onDelete() })
                     }
                 }
             }
+            if (collapsed) return@Column
             if (tasks.isNotEmpty()) LinearProgressIndicator(
                 progress = { done.size / tasks.size.toFloat() }, color = color,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            open.forEach { t ->
+            open.forEachIndexed { i, t ->
+                if (i > 0) HorizontalDivider(Modifier.padding(start = 52.dp, end = 16.dp))
                 TaskRow(t, times[t.id], noteCounts[t.id] ?: 0, cardCounts[t.id] ?: 0, color, running = t.id == runningTaskId, canStart = canStart,
-                    onToggle = { onToggle(t) }, onClick = { onTask(t) }, onStart = { onStart(t) }, onNotes = { onNotes(t) }, onCards = { onCards(t) })
+                    onToggle = { onToggle(t) }, onClick = { onTask(t) }, onStart = { onStart(t) }, onNotes = { onNotes(t) }, onCards = { onCards(t) },
+                    selected = t.id in selected, onLongClick = { onSelect(t) })
+                if (vm != null) app.focusproject.ui.SubtaskChecklist(vm, subtasks[t.id].orEmpty())
             }
             if (open.isEmpty() && tasks.isNotEmpty() && locked.isEmpty()) Text("Every task here is done.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp, 8.dp))
@@ -337,14 +370,17 @@ private fun HabitCard(
                         }
                         NotesButton(noteCounts[t.id] ?: 0) { onNotes(t) }
                         CardsButton(cardCounts[t.id] ?: 0) { onCards(t) }
+                        Spacer(Modifier.size(48.dp))
                     }
                 }
             }
             if (done.isNotEmpty()) {
                 SectionToggle(Icons.Outlined.TaskAlt, "Completed (${done.size})", showDone) { showDone = !showDone }
-                if (showDone) done.forEach { t ->
+                if (showDone) done.forEachIndexed { i, t ->
+                    if (i > 0) HorizontalDivider(Modifier.padding(start = 52.dp, end = 16.dp))
                     TaskRow(t, times[t.id], noteCounts[t.id] ?: 0, cardCounts[t.id] ?: 0, color, running = false, canStart = false,
-                        onToggle = { onToggle(t) }, onClick = { onTask(t) }, onStart = {}, onNotes = { onNotes(t) }, onCards = { onCards(t) })
+                        onToggle = { onToggle(t) }, onClick = { onTask(t) }, onStart = {}, onNotes = { onNotes(t) }, onCards = { onCards(t) },
+                        selected = t.id in selected, onLongClick = { onSelect(t) })
                 }
             }
             Row(Modifier.padding(start = 8.dp)) {
@@ -366,39 +402,21 @@ private fun SectionToggle(icon: ImageVector, label: String, open: Boolean, onCli
 }
 
 @Composable
-private fun NotesButton(count: Int, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
-        BadgedBox(badge = { if (count > 0) Badge { Text("$count") } }) {
-            Icon(Icons.Outlined.EditNote, "Notebook", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-        }
-    }
-}
-
-@Composable
-private fun CardsButton(count: Int, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
-        BadgedBox(badge = { if (count > 0) Badge { Text("$count") } }) {
-            Icon(Icons.Outlined.Style, "Flashcards", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-        }
-    }
-}
-
-@Composable
 private fun TaskRow(
     t: TaskItem, time: TaskTime?, notes: Int, cards: Int, color: Color, running: Boolean, canStart: Boolean,
     onToggle: () -> Unit, onClick: () -> Unit, onStart: () -> Unit, onNotes: () -> Unit, onCards: () -> Unit,
+    selected: Boolean = false, onLongClick: () -> Unit = {},
 ) {
     val done = t.status == TaskStatus.DONE
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth()
+        .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+        .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Select")
+        .padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = done, onCheckedChange = { onToggle() })
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(t.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false),
-                    textDecoration = if (done) TextDecoration.LineThrough else null,
-                    color = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                NotesButton(notes, onNotes)
-                CardsButton(cards, onCards)
-            }
+            Text(t.title, style = MaterialTheme.typography.bodyLarge,
+                textDecoration = if (done) TextDecoration.LineThrough else null,
+                color = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
             val parts = buildList {
                 val ms = time?.focusMs ?: 0
                 if (ms > 0) add(formatDuration(ms) + if (t.estimateMinutes != null) " of ${t.estimateMinutes}m" else "")
@@ -414,9 +432,12 @@ private fun TaskRow(
             if (parts.isNotEmpty()) Text(parts.joinToString("  ·  "), style = MaterialTheme.typography.labelSmall,
                 color = when { overdue -> MaterialTheme.colorScheme.error; running -> color; else -> MaterialTheme.colorScheme.onSurfaceVariant })
         }
-        Text(time?.focusMs?.takeIf { it > 0 }?.let { formatDuration(it) } ?: "", style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
-        if (!done && canStart) IconButton(onClick = onStart) { Icon(Icons.Outlined.PlayArrow, "Start timer", tint = color) }
+        // Fixed slots on the right, so the buttons line up from row to row whatever the title's length.
+        NotesButton(notes, onNotes)
+        CardsButton(cards, onCards)
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            if (!done && canStart) IconButton(onClick = onStart) { Icon(Icons.Outlined.PlayArrow, "Start timer", tint = color) }
+        }
     }
 }
 
@@ -452,7 +473,8 @@ fun HabitDialog(existing: Habit?, onDismiss: () -> Unit, onSave: (String, Long, 
 @Composable
 fun TaskEditDialog(
     vm: app.focusproject.ui.AppViewModel, projectId: String?, habits: List<Habit>, existing: TaskItem?, newFor: Habit?,
-    presetDeps: List<Repository.DepSpec> = emptyList(), onClose: () -> Unit,
+    presetDeps: List<Repository.DepSpec> = emptyList(), initialTitle: String = "", initialNotes: String = "",
+    onCreated: (String) -> Unit = {}, onClose: () -> Unit,
 ) {
     val taskById by vm.taskById.collectAsStateWithLifecycle()
     var loaded by remember(existing?.id) { mutableStateOf<Pair<List<TaskDependency>, String>?>(if (existing == null) emptyList<TaskDependency>() to "" else null) }
@@ -460,21 +482,69 @@ fun TaskEditDialog(
         if (existing != null) loaded = vm.repo.dao.dependenciesOf(existing.id) to
             (vm.repo.dao.rewardFor(app.focusproject.data.RewardTarget.TASK, existing.id)?.text ?: "")
     }
+    val subs = remember(existing?.id) { androidx.compose.runtime.mutableStateListOf<SubDraft>() }
+    var subs0 by remember(existing?.id) { mutableStateOf<List<app.focusproject.data.Subtask>?>(if (existing == null) emptyList() else null) }
+    LaunchedEffect(existing?.id) {
+        if (existing != null) vm.repo.dao.subtasksOf(existing.id).also { l -> subs0 = l; subs.clear(); subs.addAll(l.map { SubDraft(it.id, it.title, it.done) }) }
+    }
     val (deps0, reward0) = loaded ?: return
+    val before = subs0 ?: return
     TaskDialog(existing, habits, newFor ?: habits.firstOrNull { it.id == existing?.habitId },
+        subtasks = subs, initialTitle = initialTitle, initialNotes = initialNotes,
         candidates = taskById.values.filter { it.deletedAt == null && it.projectId == projectId }.sortedBy { it.sortOrder },
         existingDeps = deps0, presetDeps = presetDeps, existingReward = reward0,
         onDismiss = onClose,
         onDelete = existing?.let { t -> { vm.run { vm.repo.deleteTask(t.id) }; onClose() } },
     ) { title, notes, est, habitId, deps, due, reward ->
         vm.run {
-            val id = if (existing == null) vm.repo.createTask(habitId, title, notes, est, deps).id
+            val id = if (existing == null) vm.repo.createTask(habitId, title, notes, est, deps).id.also(onCreated)
             else { vm.repo.updateTask(existing.id, title, notes, est, habitId); vm.repo.setTaskDependencies(existing.id, deps); existing.id }
             if (due != existing?.dueDate) vm.repo.setTaskDue(id, due)
             if (reward.trim() != reward0) vm.repo.setReward(app.focusproject.data.RewardTarget.TASK, id, reward)
+            saveSubtasks(vm, id, before, subs.toList())
         }
         onClose()
     }
+}
+
+/** A subtask as edited in the task dialog; [id] is null until it is saved. */
+data class SubDraft(val id: String?, val title: String, val done: Boolean = false)
+
+/** Writes the dialog's subtask list: new ones are added, changed ones updated, removed ones deleted, order kept. */
+suspend fun saveSubtasks(vm: app.focusproject.ui.AppViewModel, taskId: String, before: List<app.focusproject.data.Subtask>, after: List<SubDraft>) {
+    val keep = after.mapNotNull { it.id }.toSet()
+    before.filter { it.id !in keep }.forEach { vm.repo.deleteSubtask(it.id) }
+    val old = before.associateBy { it.id }
+    after.filter { it.title.isNotBlank() }.forEachIndexed { i, d ->
+        val o = d.id?.let { old[it] }
+        val id = if (o == null) vm.repo.addSubtask(taskId, d.title).id else o.id
+        if (o == null && d.done) vm.repo.updateSubtask(id, done = true)
+        if (o != null && (o.title != d.title.trim() || o.done != d.done)) vm.repo.updateSubtask(id, d.title, d.done)
+        if (o == null || o.sortOrder != i) vm.repo.dao.subtask(id)?.let { vm.repo.dao.upsertSubtask(it.copy(sortOrder = i)) }
+    }
+}
+
+/** Checklist editor inside the task dialog. */
+@Composable
+private fun SubtaskEditor(subs: androidx.compose.runtime.snapshots.SnapshotStateList<SubDraft>) {
+    Text("Subtasks", style = MaterialTheme.typography.labelLarge)
+    subs.forEachIndexed { i, d ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(d.done, { subs[i] = d.copy(done = it) })
+            OutlinedTextField(d.title, { subs[i] = d.copy(title = it) }, singleLine = true, modifier = Modifier.weight(1f),
+                placeholder = { Text("Subtask") })
+            if (i > 0) IconButton(onClick = { subs.removeAt(i); subs.add(i - 1, d) }, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Outlined.ExpandLess, "Move up")
+            }
+            IconButton(onClick = { subs.removeAt(i) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.Close, "Remove subtask") }
+        }
+    }
+    var draft by remember { mutableStateOf("") }
+    OutlinedTextField(draft, { draft = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        label = { Text("Add a subtask") },
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (draft.isNotBlank()) { subs.add(SubDraft(null, draft.trim())); draft = "" } }),
+        trailingIcon = { IconButton(enabled = draft.isNotBlank(), onClick = { subs.add(SubDraft(null, draft.trim())); draft = "" }) { Icon(Icons.Outlined.Add, "Add subtask") } })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -483,13 +553,15 @@ fun TaskDialog(
     existing: TaskItem?, habits: List<Habit>, initialHabit: Habit?, candidates: List<TaskItem>, existingDeps: List<TaskDependency>,
     onDismiss: () -> Unit, onDelete: (() -> Unit)?,
     presetDeps: List<Repository.DepSpec> = emptyList(), existingReward: String = "",
+    subtasks: androidx.compose.runtime.snapshots.SnapshotStateList<SubDraft>? = null,
+    initialTitle: String = "", initialNotes: String = "",
     onSave: (String, String, Int?, String, List<Repository.DepSpec>, Long?, String) -> Unit,
 ) {
     var due by remember { mutableStateOf(existing?.dueDate) }
     var reward by remember { mutableStateOf(existingReward) }
     var pickDue by remember { mutableStateOf(false) }
-    var title by remember { mutableStateOf(existing?.title ?: "") }
-    var notes by remember { mutableStateOf(existing?.notes ?: "") }
+    var title by remember { mutableStateOf(existing?.title ?: initialTitle) }
+    var notes by remember { mutableStateOf(existing?.notes ?: initialNotes) }
     var est by remember { mutableStateOf(existing?.estimateMinutes) }
     var habitId by remember { mutableStateOf(initialHabit?.id ?: habits.firstOrNull()?.id) }
     var deps by remember(existingDeps) { mutableStateOf(existingDeps.map { Repository.DepSpec(it.dependsOnTaskId, it.criteria, it.minutes) } + presetDeps) }
@@ -508,6 +580,7 @@ fun TaskDialog(
                 Gap()
                 OutlinedTextField(notes, { notes = it }, label = { Text("Short description (optional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                 Gap()
+                if (subtasks != null) { SubtaskEditor(subtasks); Gap() }
                 NumberField("Estimate in minutes (optional)", est, { est = it }, Modifier.fillMaxWidth())
                 Gap()
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -761,7 +834,9 @@ private fun HabitExportDialog(vm: AppViewModel, habit: Habit, project: String?, 
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val doc by androidx.compose.runtime.produceState<app.focusproject.export.HabitExport.Doc?>(null, habit.id) {
-        value = app.focusproject.export.HabitExport.doc(habit.name, project, phase, vm.repo.dao.tasksOfHabit(habit.id))
+        value = vm.repo.dao.tasksOfHabit(habit.id).let { ts ->
+            app.focusproject.export.HabitExport.doc(habit.name, project, phase, ts, ts.associate { it.id to vm.repo.dao.subtasksOf(it.id) })
+        }
     }
     val text = remember(doc) { doc?.let { app.focusproject.export.HabitExport.text(it) }.orEmpty() }
     AlertDialog(

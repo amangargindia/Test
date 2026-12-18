@@ -70,6 +70,10 @@ fun CloudSection(vm: AppViewModel) {
                 Text("Only on Wi-Fi", Modifier.weight(1f))
                 Switch(prefs.cloudWifiOnly, { prefs.cloudWifiOnly = it; app.cloud.schedule() })
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Sync when the app opens", Modifier.weight(1f))
+                Switch(prefs.cloudOnOpen, { prefs.cloudOnOpen = it })
+            }
         }
         Row {
             OutlinedButton(enabled = !busy, onClick = {

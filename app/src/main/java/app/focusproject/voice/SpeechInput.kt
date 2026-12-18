@@ -102,6 +102,7 @@ class WhisperInput(
                 if (pending == 0) listener.onStatus(if (running) "listening" else "")
             }
             listener.onStatus("")
+            scope = null
         }
         // Recorder.
         s.launch(Dispatchers.IO) {
@@ -145,8 +146,12 @@ class WhisperInput(
         }
     }
 
+    /** True from a stop until the phrases already heard are written. */
+    val stopping get() = !running && scope != null
+
     override fun stop() {
-        if (!running) return
+        // A second stop while the last phrases are still being written drops them.
+        if (!running) { if (scope != null) cancel(); return }
         running = false
         // The recorder loop ends and closes the channel; queued phrases are still written.
         val s = scope

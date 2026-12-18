@@ -278,13 +278,22 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                 }
             },
         )
+    }, floatingActionButton = {
+        // Always at hand, as in Google Keep: write or extend this note with AI.
+        androidx.compose.material3.SmallFloatingActionButton(onClick = { aiOpen = true },
+            modifier = Modifier.imePadding().padding(bottom = if (reading) 24.dp else 80.dp)) {
+            Icon(Icons.Outlined.AutoAwesome, "Write with AI")
+        }
     }) { pad ->
         val clear = TextFieldDefaults.colors(
             focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
         )
         Column(Modifier.padding(pad).fillMaxSize().imePadding()) {
-            TextField(title, { title = it }, placeholder = { Text("Title") }, textStyle = MaterialTheme.typography.titleLarge,
+            if (reading) Text(title.ifBlank { "Untitled" }, style = MaterialTheme.typography.headlineSmall,
+                color = if (title.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp))
+            else TextField(title, { title = it }, placeholder = { Text("Title") }, textStyle = MaterialTheme.typography.titleLarge,
                 colors = clear, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
             if (finding) Surface(tonalElevation = 2.dp) {
@@ -308,19 +317,30 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                 }
             }
             if (reading) {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 72.dp)) {
                     if (body.text.isBlank()) Text("Empty. Tap the pencil to write.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    MarkdownView(body.text, previews = if (vm.app.prefs.linkPreviews) vm.app.links else null,
-                        onToggle = { line -> body = body.copy(text = Markdown.toggleCheck(body.text, line)) },
-                        onNoteLink = { openNoteLink(it) },
-                        onTag = { vm.noteSearch.value = "#$it"; nav.navigate(Routes.NOTES) { popUpTo(Routes.HOME) } })
+                    // Long press to select and copy, as in any reader.
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        MarkdownView(body.text, previews = if (vm.app.prefs.linkPreviews) vm.app.links else null,
+                            onToggle = { line -> body = body.copy(text = Markdown.toggleCheck(body.text, line)) },
+                            onNoteLink = { openNoteLink(it) },
+                            onTag = { vm.noteSearch.value = "#$it"; nav.navigate(Routes.NOTES) { popUpTo(Routes.HOME) } })
+                    }
                 }
             } else {
                 val scheme = MaterialTheme.colorScheme
                 // The lines under the cursor keep their Markdown marks; every other line shows only the result.
                 val txt = body.text
-                val revealFrom = txt.lastIndexOf('\n', (body.selection.min - 1).coerceAtLeast(-1)).let { if (body.selection.min == 0) 0 else it + 1 }
-                val revealTo = txt.indexOf('\n', body.selection.max).let { if (it < 0) txt.length else it }
+                // While a selection is being dragged the revealed lines stay put; otherwise the text would
+                // change width under the handles and the selection would jump.
+                val cursor = remember { mutableStateOf(0..0) }
+                if (body.selection.collapsed) {
+                    val from = txt.lastIndexOf('\n', (body.selection.min - 1).coerceAtLeast(-1)).let { if (body.selection.min == 0) 0 else it + 1 }
+                    val to = txt.indexOf('\n', body.selection.max).let { if (it < 0) txt.length else it }
+                    cursor.value = from..to
+                }
+                val revealFrom = cursor.value.first.coerceIn(0, txt.length)
+                val revealTo = cursor.value.last.coerceIn(revealFrom, txt.length)
                 val styler = remember(scheme, find, revealFrom, revealTo) {
                     MarkdownStyle(scheme.primary, scheme.secondary, scheme.tertiary, scheme.outline, scheme.surfaceVariant, scheme.tertiaryContainer, find,
                         reveal = revealFrom..revealTo)
@@ -492,31 +512,18 @@ fun HabitPickerDialog(vm: AppViewModel, title: String, onDismiss: () -> Unit, on
     }, confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
-/** Turns selected text into a task under a habit. */
+/** Turns selected text into a task with the full task dialog: habit, description, due date, subtasks and more. */
 @Composable
 fun TaskFromTextDialog(vm: AppViewModel, start: String, defaultHabit: String?, noteTitle: String, onDismiss: () -> Unit) {
-    val habits by vm.habits.collectAsStateWithLifecycle()
-    var title by remember { mutableStateOf(start.lines().first().trim().removePrefix("- ").removePrefix("[ ] ").take(120)) }
-    var habit by remember { mutableStateOf(defaultHabit?.takeIf { d -> habits.any { it.id == d } } ?: habits.firstOrNull()?.id) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Make a task") }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Task") })
-            if (habits.isEmpty()) Text("Add a habit in Plan first.", color = MaterialTheme.colorScheme.error)
-            else {
-                Text("Under the habit", style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    habits.forEach { h -> FilterChip(habit == h.id, { habit = h.id }, label = { Text(h.name) }) }
-                }
-            }
-        }
-    }, confirmButton = {
-        TextButton(enabled = title.isNotBlank() && habit != null, onClick = {
-            val h = habit ?: return@TextButton
-            vm.run {
-                vm.repo.createTask(h, title.trim(), if (noteTitle.isNotBlank()) "From the note [[${noteTitle}]]" else "", null)
-                vm.toast("Task added")
-            }
-            onDismiss()
-        }) { Text("Add task") }
-    }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+    val project by vm.activeProject.collectAsStateWithLifecycle()
+    val all by vm.habits.collectAsStateWithLifecycle()
+    val habits = all.filter { !app.focusproject.data.Repository.isReviewHabit(it.id) }
+    val lines = start.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    val first = lines.firstOrNull().orEmpty().removePrefix("- ").removePrefix("[ ] ").take(120)
+    val rest = lines.drop(1).joinToString("\n")
+    val from = if (noteTitle.isNotBlank()) "From the note [[${noteTitle}]]" else ""
+    TaskEditDialog(vm, project?.id, habits, null, habits.firstOrNull { it.id == defaultHabit },
+        initialTitle = first, initialNotes = listOf(rest, from).filter { it.isNotBlank() }.joinToString("\n\n"),
+        onCreated = { vm.toast("Task added") }, onClose = onDismiss)
 }
+

@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MicOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalIconButton
@@ -52,6 +54,8 @@ class DictationState {
     /** The microphone in use and the latest phrase's timing, for the test in Voice settings. */
     var mic by mutableStateOf("")
     var lastPhrase by mutableStateOf<PhraseInfo?>(null)
+    /** Stop was tapped: the microphone is off and only words already heard are still being written. */
+    var stopping by mutableStateOf(false)
 }
 
 /**
@@ -92,6 +96,7 @@ fun MicButton(state: DictationState, onError: (String) -> Unit, autoStart: Boole
                 state.status = status
                 state.partial = when (status) { "writing" -> "Writing..."; "listening" -> "Listening..."; else -> "" }
                 state.listening = status.isNotEmpty()
+                if (status.isEmpty()) state.stopping = false
             }
             override fun onLevel(level: Float) { state.level = level }
             override fun onPartial(text: String) { state.partial = text }
@@ -108,7 +113,9 @@ fun MicButton(state: DictationState, onError: (String) -> Unit, autoStart: Boole
     val toggle = {
         val blocker = dictationBlocker(app)
         when {
-            state.listening -> input.stop()
+            // First tap: the mic goes off at once, words already heard are still written.
+            // Second tap while they are written: drop them.
+            state.listening -> { state.stopping = true; input.stop() }
             blocker == "model" -> needModel = true
             blocker != null -> errorCallback(blocker)
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> input.start()
@@ -117,7 +124,10 @@ fun MicButton(state: DictationState, onError: (String) -> Unit, autoStart: Boole
     }
     // Opened from the voice note widget: start listening straight away.
     androidx.compose.runtime.LaunchedEffect(Unit) { if (autoStart && !state.listening) toggle() }
-    if (state.listening) FilledTonalIconButton(onClick = toggle,
+    if (state.stopping) androidx.compose.foundation.layout.Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+        androidx.compose.material3.CircularProgressIndicator(Modifier.size(40.dp), strokeWidth = 2.dp)
+        IconButton(onClick = toggle) { Icon(Icons.Outlined.Close, "Writing the last words. Tap to drop them") }
+    } else if (state.listening) FilledTonalIconButton(onClick = toggle,
         colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
         Icon(Icons.Outlined.MicOff, "Stop dictation", tint = MaterialTheme.colorScheme.onErrorContainer)
     } else IconButton(onClick = toggle) { Icon(Icons.Outlined.Mic, "Dictate") }

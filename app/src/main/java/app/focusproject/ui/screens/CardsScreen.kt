@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.MoreVert
@@ -424,6 +425,21 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
         }
         if (again) { front = TextFieldValue(""); back = TextFieldValue(""); added += if (reverse) 2 else 1 } else nav.backOrHome()
     }
+    var writing by remember { mutableStateOf(false) }
+    val aiScope = androidx.compose.runtime.rememberCoroutineScope()
+    /** Lets the AI writer tidy or finish the card: a question alone gets an answer. */
+    fun writeWithAi() {
+        val ai = app.focusproject.study.AiSettings(vm.app)
+        if (!ai.ready) { vm.toast("Set up the AI writer first"); nav.navigate(Routes.AI_CARDS); return }
+        if (front.text.isBlank() && back.text.isBlank()) { vm.toast("Write or dictate the question first"); return }
+        writing = true
+        aiScope.launch {
+            runCatching { app.focusproject.study.CardWriter(ai).write("Question: ${front.text}\nAnswer: ${back.text}", task?.let { taskById[it]?.title }) }
+                .onSuccess { cards -> cards.firstOrNull()?.let { front = TextFieldValue(it.front); back = TextFieldValue(it.back) } ?: vm.toast("The AI writer returned nothing") }
+                .onFailure { vm.toast("The AI writer did not work. ${it.message}") }
+            writing = false
+        }
+    }
     var confirmCard by remember { mutableStateOf<app.focusproject.data.Card?>(null) }
     confirmCard?.let { c ->
         ConfirmDelete("this card", c.front.take(120), onDismiss = { confirmCard = null }) { vm.run { vm.repo.deleteCard(c.id); nav.backOrHome() } }
@@ -436,6 +452,11 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
                 existing?.let { c -> IconButton(onClick = { confirmCard = c }) { Icon(Icons.Outlined.Delete, "Delete card") } }
             },
         )
+    }, floatingActionButton = {
+        androidx.compose.material3.SmallFloatingActionButton(onClick = { if (!writing) writeWithAi() }, modifier = Modifier.imePadding()) {
+            if (writing) androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            else Icon(Icons.Outlined.AutoAwesome, "Write with AI")
+        }
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

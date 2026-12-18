@@ -85,6 +85,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (unlocked.isNotEmpty()) toast("Unlocked: " + unlocked.joinToString { it.title })
     }
 
+    /** Open subtasks of every task, grouped by task. */
+    val subtasks: StateFlow<Map<String, List<app.focusproject.data.Subtask>>> =
+        StateFlowOf(dao.observeAllSubtasks().map { l -> l.groupBy { it.taskId } }, emptyMap())
+
+    private val uiPrefs = application.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
+    /** Habits folded shut on Home and Plan; one set, so folding a habit in one place folds it in both. */
+    val collapsedHabits = kotlinx.coroutines.flow.MutableStateFlow(uiPrefs.getStringSet("collapsed_habits", emptySet())!!.toSet())
+    fun toggleCollapsed(habitId: String) {
+        val next = collapsedHabits.value.let { if (habitId in it) it - habitId else it + habitId }
+        collapsedHabits.value = next
+        uiPrefs.edit().putStringSet("collapsed_habits", next).apply()
+    }
+
     /** Search text of the Notes tab, kept here so a #tag tapped in a note can set it. */
     val noteSearch = kotlinx.coroutines.flow.MutableStateFlow("")
 

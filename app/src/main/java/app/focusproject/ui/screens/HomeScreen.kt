@@ -63,6 +63,12 @@ import app.focusproject.ui.rememberNow
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Add
 import java.time.LocalDate
+import app.focusproject.ui.NotesButton
+import app.focusproject.ui.CardsButton
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,10 +92,32 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
     val allRows = remember(everyRow, project?.id) { everyRow.filter { it.projectId == project?.id } }
     val todayStats = remember(todayRows, sessions, reviews, now) { Stats.compute(todayRows, sessions, reviews, today, now) }
     val streak = remember(allRows) { Stats.streaks(allRows).first }
+    // The last 16 weeks of focus, as on the Stats screen.
+    val heat = remember(allRows, sessions, reviews, today.from) {
+        val end = LocalDate.now()
+        val start = end.minusWeeks(16).plusDays(1)
+        val zone = java.time.ZoneId.systemDefault()
+        val w = app.focusproject.stats.Window(start.atStartOfDay(zone).toInstant().toEpochMilli(),
+            end.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), start, end)
+        Stats.compute(allRows, sessions, reviews, w, System.currentTimeMillis()).byDay
+    }
+    val collapsed by vm.collapsedHabits.collectAsStateWithLifecycle()
+    val noteCounts by vm.noteCounts.collectAsStateWithLifecycle()
+    val cardCounts by vm.cardCounts.collectAsStateWithLifecycle()
+    val subtasks by vm.subtasks.collectAsStateWithLifecycle()
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var moving by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
+    fun select(id: String) { selected = if (id in selected) selected - id else selected + id }
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            if (selected.isNotEmpty()) app.focusproject.ui.TaskSelectionBar(selected.size,
+                onClose = { selected = emptySet() }, onMove = { moving = true },
+                onDone = { val ids = selected.toList(); selected = emptySet(); vm.run { vm.repo.setTasksDone(ids, true) } },
+                onDelete = { confirmDelete = true },
+            ) else TopAppBar(
                 title = { ProjectSwitcher(vm, nav, project) },
                 actions = {
                     IconButton(onClick = { nav.navigate(Routes.PROJECTS) }) { Icon(Icons.Outlined.FolderSpecial, "Projects") }
@@ -138,6 +166,10 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
                     }
                 }
             }
+            if (heat.any { it.second > 0 }) item {
+                SectionTitle("Last 16 weeks")
+                Box(Modifier.clickable { nav.navigate(Routes.CALENDAR) }) { Heatmap(heat, MaterialTheme.colorScheme.primary) }
+            }
             item { SectionTitle("Start a session") }
             if (habits.isEmpty()) {
                 item {
@@ -148,13 +180,23 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
             habits.forEach { h ->
                 // Locked tasks wait in Plan until what they depend on is done.
                 val open = tasks.filter { it.habitId == h.id && it.status != TaskStatus.DONE && it.id !in locks }
+                val shut = h.id in collapsed
                 item(key = h.id) {
-                    Row(Modifier.padding(top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clickable { vm.toggleCollapsed(h.id) }.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(habitIcon(h.icon), null, tint = h.color.asColor())
                         HGap(8)
-                        Text(h.name, style = MaterialTheme.typography.titleMedium)
+                        Column(Modifier.weight(1f)) {
+                            Text(h.name, style = MaterialTheme.typography.titleMedium)
+                            if (shut) Text("${open.size} open task" + if (open.size == 1) "" else "s", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { nav.navigate(Routes.habit(h.id)) }) {
+                            Icon(Icons.AutoMirrored.Outlined.MenuBook, "Notes and cards of ${h.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        app.focusproject.ui.CollapseButton(shut, h.name) { vm.toggleCollapsed(h.id) }
                     }
                 }
+                if (shut) return@forEach
                 if (app.focusproject.data.Repository.isReviewHabit(h.id)) item(key = h.id + "-study") {
                     // This habit has no tasks: studying the cards is the work, and its time is recorded here.
                     androidx.compose.material3.TextButton(onClick = { nav.navigate(Routes.study("all")) }, modifier = Modifier.padding(start = 24.dp)) {
@@ -164,26 +206,47 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
                     Text("No open tasks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 32.dp, bottom = 4.dp))
                 }
-                items(open, key = { it.id }) { t ->
-                    Card(
-                        Modifier.fillMaxWidth().padding(vertical = 3.dp)
-                            .clickable(enabled = running == null) { nav.navigate(Routes.start(t.id)) },
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    ) {
-                        Row(Modifier.padding(start = 4.dp, end = 16.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            // Tick a task done straight from Home; it moves to Completed in Plan.
-                            androidx.compose.material3.Checkbox(checked = false, onCheckedChange = { vm.toggleTask(t) })
-                            Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
-                                Text(t.title, style = MaterialTheme.typography.bodyLarge)
-                                if (t.status == TaskStatus.DOING) Text("In progress", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                if (open.isNotEmpty()) item(key = h.id + "-tasks") {
+                    Card(Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                        open.forEachIndexed { i, t ->
+                            if (i > 0) HorizontalDivider(Modifier.padding(start = 48.dp, end = 12.dp))
+                            val sel = t.id in selected
+                            Row(Modifier.fillMaxWidth()
+                                .background(if (sel) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                                .combinedClickable(
+                                    onClick = { if (selected.isNotEmpty()) select(t.id) else if (running == null) nav.navigate(Routes.start(t.id)) else nav.navigate(Routes.task(t.id)) },
+                                    onLongClick = { select(t.id) }, onLongClickLabel = "Select")
+                                .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                // Tick a task done straight from Home; it moves to Completed in Plan.
+                                androidx.compose.material3.Checkbox(checked = false, onCheckedChange = { vm.toggleTask(t) })
+                                Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                                    Text(t.title, style = MaterialTheme.typography.bodyLarge)
+                                    if (t.status == TaskStatus.DOING) Text("In progress", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                }
+                                NotesButton(noteCounts[t.id] ?: 0) { nav.navigate(Routes.task(t.id, "notes")) }
+                                CardsButton(cardCounts[t.id] ?: 0) { nav.navigate(Routes.task(t.id, "cards")) }
+                                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                                    if (running == null && selected.isEmpty()) Icon(Icons.Outlined.PlayArrow, "Start", tint = h.color.asColor())
+                                }
                             }
-                            if (running == null) Icon(Icons.Outlined.PlayArrow, "Start", tint = h.color.asColor())
+                            app.focusproject.ui.SubtaskChecklist(vm, subtasks[t.id].orEmpty(), startPadding = 48)
                         }
                     }
                 }
             }
         }
     }
+    if (moving) app.focusproject.ui.MoveTasksDialog(vm, selected, onDone = { moving = false; selected = emptySet() }, onDismiss = { moving = false })
+    if (confirmDelete) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text("Delete ${selected.size} task" + if (selected.size == 1) "?" else "s?") },
+        text = { Text("Logged sessions are kept, and the recycle bin can bring them back.") },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = {
+            val ids = selected.toList(); selected = emptySet(); confirmDelete = false; vm.run { vm.repo.deleteTasks(ids) }
+        }) { Text("Delete") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+    )
 }
 
 @Composable

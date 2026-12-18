@@ -19,15 +19,18 @@ import java.util.Locale
  * Tasks keep their order from the Plan; finished ones are marked.
  */
 object HabitExport {
-    data class Item(val number: Int, val title: String, val done: Boolean, val minutes: Int?, val due: Long?, val description: String)
+    data class Item(val number: Int, val title: String, val done: Boolean, val minutes: Int?, val due: Long?, val description: String,
+                    val subtasks: List<Pair<String, Boolean>> = emptyList())
     data class Doc(val habit: String, val where: String, val items: List<Item>) {
         val done get() = items.count { it.done }
     }
 
-    fun doc(habit: String, project: String?, phase: String?, tasks: List<TaskItem>): Doc {
+    fun doc(habit: String, project: String?, phase: String?, tasks: List<TaskItem>,
+            subtasks: Map<String, List<app.focusproject.data.Subtask>> = emptyMap()): Doc {
         val list = tasks.filter { it.deletedAt == null }.sortedWith(compareBy({ it.sortOrder }, { it.createdAt }))
         return Doc(habit.trim(), listOfNotNull(project?.trim()?.ifBlank { null }, phase?.trim()?.ifBlank { null }).joinToString("  ›  "),
-            list.mapIndexed { i, t -> Item(i + 1, t.title.trim(), t.status == TaskStatus.DONE, t.estimateMinutes, t.dueDate, t.notes.trim()) })
+            list.mapIndexed { i, t -> Item(i + 1, t.title.trim(), t.status == TaskStatus.DONE, t.estimateMinutes, t.dueDate, t.notes.trim(),
+                subtasks[t.id].orEmpty().filter { it.deletedAt == null }.sortedBy { it.sortOrder }.map { it.title.trim() to it.done }) })
     }
 
     private val dateFmt get() = SimpleDateFormat("d MMM yyyy", Locale.getDefault())
@@ -50,6 +53,7 @@ object HabitExport {
             details(i).takeIf { it.isNotEmpty() }?.let { append("  (").append(it).append(')') }
             append('\n')
             if (i.description.isNotEmpty()) i.description.lines().forEach { append("    ").append(it).append('\n') }
+            i.subtasks.forEach { (t, done) -> append("    ").append(if (done) "[x] " else "[ ] ").append(t).append('\n') }
         }
     }.trimEnd() + "\n"
 
@@ -102,6 +106,7 @@ object HabitExport {
             if (i.description.isNotEmpty()) i.description.split(Regex("\n\\s*\n")).forEach { para ->
                 draw(layout(para.trim(), bodyP, 18f), 18f, 4f)
             }
+            i.subtasks.forEach { (t, done) -> draw(layout((if (done) "\u2611  " else "\u2610  ") + t, bodyP, 30f), 30f, 2f) }
             y += 10f
         }
         page?.let { finish(pdf, it, n, d.habit, footP, w, h, margin) }

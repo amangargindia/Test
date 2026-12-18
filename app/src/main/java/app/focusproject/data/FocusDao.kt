@@ -343,4 +343,17 @@ interface FocusDao {
     // ---------- trash purge (30 days) ----------
     @Query("DELETE FROM notes WHERE deletedAt IS NOT NULL AND deletedAt < :before") suspend fun purgeNotes(before: Long)
     @Query("DELETE FROM tasks WHERE deletedAt IS NOT NULL AND deletedAt < :before AND id NOT IN (SELECT taskId FROM sessions)") suspend fun purgeTasks(before: Long)
+
+    // ----- subtasks (version 6) -----
+    @Query("SELECT * FROM subtasks WHERE taskId = :taskId AND deletedAt IS NULL ORDER BY sortOrder, createdAt")
+    fun observeSubtasks(taskId: String): kotlinx.coroutines.flow.Flow<List<Subtask>>
+    @Query("SELECT * FROM subtasks WHERE deletedAt IS NULL ORDER BY sortOrder, createdAt")
+    fun observeAllSubtasks(): kotlinx.coroutines.flow.Flow<List<Subtask>>
+    @Query("SELECT * FROM subtasks WHERE taskId = :taskId AND deletedAt IS NULL ORDER BY sortOrder, createdAt")
+    suspend fun subtasksOf(taskId: String): List<Subtask>
+    @Query("SELECT * FROM subtasks WHERE id = :id") suspend fun subtask(id: String): Subtask?
+    @Query("SELECT * FROM subtasks") suspend fun allSubtasks(): List<Subtask>
+    @Upsert suspend fun upsertSubtask(s: Subtask)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertSubtasks(l: List<Subtask>)
+    @Query("DELETE FROM subtasks") suspend fun clearSubtasks()
 }

@@ -172,6 +172,7 @@ class Repository(private val db: AppDatabase) {
 
     suspend fun deleteHabit(id: String, source: String = SRC_USER) =
         command("deleteHabit", source, mapOf("id" to id)) {
+            require(!isReviewHabit(id)) { "The \"$REVIEW_HABIT_NAME\" habit keeps your study time and cannot be deleted" }
             val h = dao.habit(id) ?: error("Habit not found")
             val t = now()
             dao.tasksOfHabit(id).forEach { dao.upsertTask(it.copy(deletedAt = t, updatedAt = t)) }
@@ -331,6 +332,71 @@ class Repository(private val db: AppDatabase) {
         command("deleteTask", source, mapOf("id" to id)) {
             val t = dao.task(id) ?: error("Task not found")
             dao.upsertTask(t.copy(deletedAt = now(), updatedAt = now()))
+        }
+
+    /** Moves tasks to another habit (any phase of the same project, or another project). Their notes and cards follow. */
+    suspend fun moveTasks(ids: List<String>, habitId: String, source: String = SRC_USER) =
+        command("moveTasks", source, mapOf("ids" to ids.size, "habitId" to habitId)) {
+            require(!isReviewHabit(habitId)) { "Tasks cannot go into the flashcard review habit" }
+            val h = dao.habit(habitId) ?: error("Habit not found")
+            var order = dao.tasksOfHabit(habitId).size
+            val t = now()
+            for (id in ids) {
+                val task = dao.task(id) ?: continue
+                if (task.habitId == habitId) continue
+                dao.upsertTask(task.copy(habitId = h.id, phaseId = h.phaseId, projectId = h.projectId, sortOrder = order++, updatedAt = t))
+                dao.allNotes().filter { it.taskId == id }.forEach { dao.upsertNote(it.copy(habitId = h.id, phaseId = h.phaseId, projectId = h.projectId, updatedAt = t)) }
+                dao.allDecks().filter { it.taskId == id }.forEach { dao.upsertDeck(it.copy(habitId = h.id, projectId = h.projectId, updatedAt = t)) }
+                dao.allCards().filter { it.taskId == id && it.habitId != null }.forEach { dao.upsertCard(it.copy(habitId = h.id, updatedAt = t)) }
+            }
+        }
+
+    suspend fun setTasksDone(ids: List<String>, done: Boolean, source: String = SRC_USER) =
+        command("setTasksDone", source, mapOf("ids" to ids.size, "done" to done)) {
+            val t = now()
+            for (id in ids) {
+                val task = dao.task(id) ?: continue
+                if ((task.status == TaskStatus.DONE) == done) continue
+                dao.upsertTask(task.copy(status = if (done) TaskStatus.DONE else TaskStatus.TODO, completedAt = if (done) t else null, updatedAt = t))
+            }
+        }
+
+    suspend fun deleteTasks(ids: List<String>, source: String = SRC_USER) =
+        command("deleteTasks", source, mapOf("ids" to ids.size)) {
+            val t = now()
+            ids.forEach { id -> dao.task(id)?.let { dao.upsertTask(it.copy(deletedAt = t, updatedAt = t)) } }
+        }
+
+    // =================== Subtasks ===================
+
+    suspend fun addSubtask(taskId: String, title: String, source: String = SRC_USER): Subtask =
+        command("addSubtask", source, mapOf("taskId" to taskId)) {
+            require(title.isNotBlank()) { "The subtask is empty" }
+            dao.task(taskId) ?: error("Task not found")
+            Subtask(taskId = taskId, title = title.trim(), sortOrder = dao.subtasksOf(taskId).size).also { dao.upsertSubtask(it) }
+        }
+
+    suspend fun updateSubtask(id: String, title: String? = null, done: Boolean? = null, source: String = SRC_USER) =
+        command("updateSubtask", source, mapOf("id" to id, "done" to done)) {
+            val st = dao.subtask(id) ?: error("Subtask not found")
+            dao.upsertSubtask(st.copy(title = title?.trim()?.ifBlank { null } ?: st.title, done = done ?: st.done, updatedAt = now()))
+        }
+
+    suspend fun deleteSubtask(id: String, source: String = SRC_USER) =
+        command("deleteSubtask", source, mapOf("id" to id)) {
+            val st = dao.subtask(id) ?: error("Subtask not found")
+            dao.upsertSubtask(st.copy(deletedAt = now(), updatedAt = now()))
+        }
+
+    suspend fun moveSubtask(id: String, up: Boolean, source: String = SRC_USER) =
+        command("moveSubtask", source, mapOf("id" to id, "up" to up)) {
+            val st = dao.subtask(id) ?: error("Subtask not found")
+            val list = dao.subtasksOf(st.taskId).toMutableList()
+            val i = list.indexOfFirst { it.id == id }; val j = if (up) i - 1 else i + 1
+            if (i >= 0 && j in list.indices) {
+                java.util.Collections.swap(list, i, j)
+                list.forEachIndexed { idx, x -> dao.upsertSubtask(x.copy(sortOrder = idx)) }
+            }
         }
 
     // =================== Reviewing flashcards (a habit without tasks) ===================
@@ -860,7 +926,7 @@ class Repository(private val db: AppDatabase) {
 
     suspend fun replaceAll(snapshot: Snapshot) {
         db.withTransaction {
-            dao.clearRewards(); dao.clearCardReviews(); dao.clearCards(); dao.clearDecks(); dao.clearDependencies()
+            dao.clearSubtasks(); dao.clearRewards(); dao.clearCardReviews(); dao.clearCards(); dao.clearDecks(); dao.clearDependencies()
             dao.clearEvents(); dao.clearReviews(); dao.clearSegments(); dao.clearSessions(); dao.clearNotes()
             dao.clearTasks(); dao.clearHabits(); dao.clearPhases(); dao.clearProjects()
             dao.insertProjects(snapshot.projects); dao.insertPhases(snapshot.phases); dao.insertHabits(snapshot.habits)
@@ -868,6 +934,7 @@ class Repository(private val db: AppDatabase) {
             dao.insertReviews(snapshot.reviews); dao.insertNotes(snapshot.notes); dao.insertEvents(snapshot.events)
             dao.insertDependencies(snapshot.dependencies); dao.insertDecks(snapshot.decks)
             dao.insertCards(snapshot.cards); dao.insertCardReviews(snapshot.cardReviews); dao.insertRewards(snapshot.rewards)
+            dao.insertSubtasks(snapshot.subtasks)
             dao.log(EventLog(source = SRC_SYSTEM, command = "restore", payload = "{\"exportedAt\":\"${snapshot.exportedAt}\"}"))
         }
         onDataChanged?.invoke()
@@ -880,6 +947,7 @@ class Repository(private val db: AppDatabase) {
             sessions = dao.allSessions(), segments = dao.allSegments(), reviews = dao.allReviews(), notes = dao.allNotes(),
             events = dao.allEvents(),
             dependencies = dao.allDependencies(), decks = dao.allDecks(), cards = dao.allCards(), cardReviews = dao.allCardReviews(), rewards = dao.allRewards(),
+            subtasks = dao.allSubtasks(),
         )
     }
 
@@ -919,8 +987,10 @@ data class Snapshot(
     val cardReviews: List<CardReview> = emptyList(),
     // Version 4.
     val rewards: List<Reward> = emptyList(),
+    // Version 5 (database 6).
+    val subtasks: List<Subtask> = emptyList(),
 ) {
-    companion object { const val SCHEMA_VERSION = 4 }
+    companion object { const val SCHEMA_VERSION = 5 }
 }
 
 /** Changes exchanged with another device, such as the Kindle companion. See docs/SYNC.md. */

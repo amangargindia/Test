@@ -130,9 +130,20 @@ class CloudSync(private val app: FocusApp, private val cloudFor: (String) -> Sta
 
     fun runSoon() {
         if (!prefs.cloudEnabled) return
+        val net = if (prefs.cloudWifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
         val work = OneTimeWorkRequestBuilder<CloudWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(net).build()).build()
         WorkManager.getInstance(app).enqueueUniqueWork(ONCE, ExistingWorkPolicy.REPLACE, work)
+    }
+
+    private var lastOpenSync = 0L
+    /** Called when the app comes to the front: a sync, unless one ran in the last five minutes. */
+    fun onAppOpened() {
+        if (!prefs.cloudEnabled || !prefs.cloudOnOpen || token.isBlank()) return
+        val now = System.currentTimeMillis()
+        if (now - lastOpenSync < 5 * 60_000 || now - prefs.cloudLastOk < 5 * 60_000) return
+        lastOpenSync = now
+        runSoon()
     }
 
     companion object {

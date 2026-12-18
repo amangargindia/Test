@@ -30,6 +30,10 @@ class Prefs(context: Context) {
     var cloudEveryHours: Int
         get() = sp.getInt("cloudEveryHours", 1)
         set(v) { sp.edit { putInt("cloudEveryHours", v) }; bump() }
+    /** Sync with the Kindle cloud each time the app is opened (at most every five minutes). */
+    var cloudOnOpen: Boolean
+        get() = sp.getBoolean("cloudOnOpen", true)
+        set(v) { sp.edit { putBoolean("cloudOnOpen", v) }; bump() }
     var cloudWifiOnly: Boolean
         get() = sp.getBoolean("cloudWifiOnly", false)
         set(v) { sp.edit { putBoolean("cloudWifiOnly", v) }; bump() }

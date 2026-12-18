@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Coming back from the "draw over other apps" screen starts the bubble if it was asked for.
         if ((application as FocusApp).prefs.bubble) app.focusproject.bubble.BubbleService.start(this)
+        runCatching { (application as FocusApp).cloud.onAppOpened() }
     }
 
     override fun onNewIntent(intent: Intent) {

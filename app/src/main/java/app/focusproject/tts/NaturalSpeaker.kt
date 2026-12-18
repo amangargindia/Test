@@ -119,11 +119,14 @@ class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () 
         if (samples.isEmpty()) return
         val t = track?.takeIf { it.sampleRate == rate } ?: run {
             track?.release()
-            val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
+            // The buffer must be a whole number of samples (4 bytes each): a Piper voice at 22050 Hz gave
+            // 22050 bytes, which Android refused with "Invalid audio buffer size".
+            val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT).coerceAtLeast(0)
+            val bytes = (maxOf(min, rate) + 3) / 4 * 4
             AudioTrack.Builder()
                 .setAudioAttributes(attrs)
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                .setBufferSizeInBytes(maxOf(min, rate)) // about a quarter of a second
+                .setBufferSizeInBytes(bytes) // about a quarter of a second
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build().also { track = it }
         }

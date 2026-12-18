@@ -1,5 +1,11 @@
 package app.focusproject.bubble
 
+import app.focusproject.data.Repository
+
+import app.focusproject.data.Habit
+
+import androidx.compose.material.icons.outlined.AddTask
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -131,6 +137,9 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
     private var front by mutableStateOf("")
     private var back by mutableStateOf("")
     private var note by mutableStateOf("")
+    private var taskTitle by mutableStateOf("")
+    private var taskNotes by mutableStateOf("")
+    private var taskHabit by mutableStateOf<String?>(null)
     private var target by mutableStateOf<String?>(null)
     private var msg by mutableStateOf<Pair<Boolean, String>?>(null)
 
@@ -140,7 +149,7 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
     private var writing by mutableStateOf(false)
     private var level by mutableFloatStateOf(0f)
     private var recordStart by mutableStateOf(0L)
-    /** Field the words go into: 0 question, 1 answer, 2 note. */
+    /** Field the words go into: 0 question, 1 answer, 2 note, 3 new task, 4 its description. */
     private var field by mutableStateOf(0)
     private var lastCardField = 0
     /** The note being drafted: its id is fixed so recordings made for it are kept with it. */
@@ -155,7 +164,7 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
         saved.performRestore(null)
         super.onCreate()
         wm = getSystemService(WindowManager::class.java)
-        tab = if (app.prefs.bubbleTab == "note") 1 else 0
+        tab = when (app.prefs.bubbleTab) { "note" -> 1; "task" -> 2; else -> 0 }
         target = app.prefs.bubbleTaskId
         // Anything recorded before the phone stopped is written out now if Whisper is ready.
         lifecycleScope.launch { runCatching { PendingTranscripts.run(app) } }
@@ -244,8 +253,9 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
     /** The mic was tapped: stop, or ask the invisible screen to get the permission and start recording. */
     private fun toggleMic() {
         if (listening) { stopRecording(); return }
-        field = if (tab == 1) 2 else lastCardField
-        if (tab == 0 && PendingTranscripts.whisperConfig(app) == null) {
+        // Words go only where the tapped mic is (set by the button), never where the keyboard happens to be.
+        if (tab == 1) field = 2
+        if (tab != 1 && PendingTranscripts.whisperConfig(app) == null) {
             msg = false to (app.whisper.unsupportedReason ?: "Download a Whisper model first: Focus, Settings, Voice typing")
             return
         }
@@ -300,6 +310,8 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
         when (field) {
             0 -> front = insertPhrase(front, front.length, text).first
             1 -> back = insertPhrase(back, back.length, text).first
+            3 -> taskTitle = insertPhrase(taskTitle, taskTitle.length, text).first
+            4 -> taskNotes = insertPhrase(taskNotes, taskNotes.length, text).first
             else -> note = insertPhrase(note, note.length, text).first
         }
     }
@@ -316,11 +328,15 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
         listening = false
         writing = false
         input = null
-        recordingNow?.let { f -> draftRecordings[f] = recordingLive && !w.transcriptionFailed }
+        // A recording whose writing was stopped early is written out in full later.
+        recordingNow?.let { f -> draftRecordings[f] = recordingLive && !w.transcriptionFailed && !cancelled }
+        cancelled = false
         recordingNow = null
         foreground(mic = false)
     }
 
+    /** "Stop writing" was tapped: the rest of the recording is written out later instead. */
+    private var cancelled = false
     /** The current recording is being written out as it goes (a Whisper model is ready). */
     private var recordingLive = true
 
@@ -419,6 +435,7 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
         val scope = rememberCoroutineScope()
         var tasks by remember { mutableStateOf<List<TaskItem>>(emptyList()) }
         var habits by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+        var phaseHabits by remember { mutableStateOf<List<Habit>>(emptyList()) }
         var choosing by remember { mutableStateOf(false) }
         var saving by remember { mutableStateOf(false) }
         LaunchedEffect(timer?.taskId) {
@@ -426,6 +443,8 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
             val locks = p?.let { app.repo.currentLocks(it.id).keys }.orEmpty()
             val all = p?.let { app.repo.dao.allTasksOfProject(it.id) }.orEmpty().filter { it.deletedAt == null }
             habits = p?.let { pr -> app.repo.dao.allHabits().filter { it.projectId == pr.id }.associate { it.id to it.name } }.orEmpty()
+            phaseHabits = p?.selectedPhaseId?.let { app.repo.dao.habits(it) }.orEmpty()
+                .filter { it.deletedAt == null && !Repository.isReviewHabit(it.id) }
             // The running task always counts, even if it is in another phase or locked.
             // The running task may belong to another open project.
             val runningTask = timer?.taskId?.let { id -> all.firstOrNull { it.id == id } ?: app.repo.dao.task(id) }
@@ -478,14 +497,14 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
                 }
                 Column(Modifier.padding(end = 8.dp).heightIn(max = maxH).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        listOf("Flashcard" to Icons.Outlined.Style, "Note" to Icons.Outlined.EditNote).forEachIndexed { i, (label, icon) ->
-                            SegmentedButton(tab == i, { if (!listening) { tab = i; app.prefs.bubbleTab = if (i == 1) "note" else "card" } },
-                                SegmentedButtonDefaults.itemShape(i, 2), icon = { Icon(icon, null, Modifier.size(18.dp)) }, enabled = !listening || tab == i) { Text(label) }
+                        listOf("Card" to Icons.Outlined.Style, "Note" to Icons.Outlined.EditNote, "Task" to Icons.Outlined.AddTask).forEachIndexed { i, (label, icon) ->
+                            SegmentedButton(tab == i, { if (!listening) { tab = i; app.prefs.bubbleTab = when (i) { 1 -> "note"; 2 -> "task"; else -> "card" } } },
+                                SegmentedButtonDefaults.itemShape(i, 3), icon = { Icon(icon, null, Modifier.size(18.dp)) }, enabled = !listening || tab == i) { Text(label) }
                         }
                     }
                     // Where it goes: the running task by default.
                     val t = tasks.firstOrNull { it.id == target }
-                    Row(Modifier.fillMaxWidth().clickable { choosing = !choosing }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (tab != 2) Row(Modifier.fillMaxWidth().clickable { choosing = !choosing }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.TaskAlt, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                         Column(Modifier.weight(1f).padding(start = 8.dp)) {
                             Text(t?.title ?: "No task", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -497,7 +516,7 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
                         }
                         Text(if (choosing) "Done" else "Change", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     }
-                    if (choosing) Column {
+                    if (choosing && tab != 2) Column {
                         tasks.forEach { x ->
                             Row(Modifier.fillMaxWidth().clickable { target = x.id; choosing = false }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 androidx.compose.material3.RadioButton(target == x.id, { target = x.id; choosing = false })
@@ -511,12 +530,10 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
                     }
                     if (listening || writing) MicStatus()
                     if (tab == 0) {
-                        OutlinedTextField(front, { front = it }, Modifier.fillMaxWidth().focusRequester(focus)
-                            .onFocusChanged { if (it.isFocused) { lastCardField = 0; if (!listening) field = 0 } },
-                            label = { Text("Question") }, maxLines = 4, trailingIcon = { if (!listening) MicButton(0) })
-                        OutlinedTextField(back, { back = it }, Modifier.fillMaxWidth()
-                            .onFocusChanged { if (it.isFocused) { lastCardField = 1; if (!listening) field = 1 } },
-                            label = { Text("Answer") }, maxLines = 6, trailingIcon = { if (!listening) MicButton(1) })
+                        OutlinedTextField(front, { front = it }, Modifier.fillMaxWidth().focusRequester(focus),
+                            label = { Text(if (listening && field == 0) "Question (speaking here)" else "Question") }, maxLines = 4, trailingIcon = { if (!listening) MicButton(0) })
+                        OutlinedTextField(back, { back = it }, Modifier.fillMaxWidth(),
+                            label = { Text(if (listening && field == 1) "Answer (speaking here)" else "Answer") }, maxLines = 6, trailingIcon = { if (!listening) MicButton(1) })
                         if (listening) Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Speaking into the ${if (field == 0) "question" else "answer"}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                             TextButton(onClick = { field = 1 - field }) { Text(if (field == 0) "Switch to answer" else "Switch to question") }
@@ -529,6 +546,30 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
                                         { false to (it.message ?: "Not saved") })
                             }
                         }, modifier = Modifier.fillMaxWidth()) { Text("Save card") }
+                    } else if (tab == 2) {
+                        // A new task in the shown phase, under the chosen habit.
+                        val habit = taskHabit?.takeIf { id -> phaseHabits.any { it.id == id } } ?: t?.habitId?.takeIf { id -> phaseHabits.any { it.id == id } }
+                            ?: phaseHabits.firstOrNull()?.id
+                        OutlinedTextField(taskTitle, { taskTitle = it }, Modifier.fillMaxWidth().focusRequester(focus),
+                            label = { Text(if (listening && field == 3) "Task (speaking here)" else "Task") }, singleLine = true,
+                            trailingIcon = { if (!listening) MicButton(3) })
+                        OutlinedTextField(taskNotes, { taskNotes = it }, Modifier.fillMaxWidth(),
+                            label = { Text(if (listening && field == 4) "Description (speaking here)" else "Description (optional)") }, maxLines = 4,
+                            trailingIcon = { if (!listening) MicButton(4) })
+                        if (phaseHabits.isEmpty()) Text("Add a habit in Plan first", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            phaseHabits.forEach { h ->
+                                androidx.compose.material3.FilterChip(habit == h.id, { taskHabit = h.id }, label = { Text(h.name) })
+                            }
+                        }
+                        Button(enabled = taskTitle.isNotBlank() && habit != null && !writing, onClick = {
+                            val hid = habit ?: return@Button
+                            scope.launch {
+                                msg = runCatching { app.repo.createTask(hid, taskTitle.trim(), taskNotes.trim(), null) }
+                                    .fold({ taskTitle = ""; taskNotes = ""; field = 3; if (!listening) focus.requestFocus(); true to "Task added to ${phaseHabits.firstOrNull { it.id == hid }?.name ?: "the habit"}" },
+                                        { false to (it.message ?: "Not saved") })
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("Add task") }
                     } else {
                         OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text("Note") },
                             placeholder = { Text("The first line becomes the title") }, minLines = 4, maxLines = 10,
@@ -555,7 +596,7 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
     @Composable
     private fun MicButton(forField: Int) {
         IconButton(onClick = { field = forField; if (forField < 2) lastCardField = forField; toggleMic() }) {
-            Icon(Icons.Outlined.Mic, when (forField) { 0 -> "Speak the question"; 1 -> "Speak the answer"; else -> "Speak the note" })
+            Icon(Icons.Outlined.Mic, when (forField) { 0 -> "Speak the question"; 1 -> "Speak the answer"; 3 -> "Speak the task"; 4 -> "Speak the description"; else -> "Speak the note" })
         }
     }
 
@@ -579,6 +620,7 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
                             color = MaterialTheme.colorScheme.onErrorContainer)
                     }
                 }
+                if (!listening) TextButton(onClick = { cancelled = true; input?.stop() }) { Text("Stop writing") }
                 if (listening) FilledTonalIconButton(onClick = { stopRecording() },
                     colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = MaterialTheme.colorScheme.error)) {
                     Icon(Icons.Outlined.Stop, "Stop recording", tint = MaterialTheme.colorScheme.onError)
