@@ -28,7 +28,20 @@ import java.time.ZoneId
  * original cloud id. Times are compared in whole seconds, so an item applied from the cloud is "equal", not newer.
  */
 object StackDoc {
-    class Local(val decks: List<Deck>, val cards: List<Card>, val notes: List<Note>, val projectId: String?)
+    class Local(val decks: List<Deck>, val cards: List<Card>, val notes: List<Note>, val projectId: String?,
+                /** Task id -> names, so a note tells the Kindle which task, habit and phase it belongs to. */
+                val tasks: Map<String, TaskInfo> = emptyMap())
+
+    /** What the Kindle needs to group a note: the task's title and its habit and phase names. */
+    data class TaskInfo(val title: String, val habit: String, val phase: String, val habitId: String?, val phaseId: String?)
+
+    /** The task fields of a note in the cloud: tid (task id), tk (task), hb (habit), ph (phase). */
+    private val TASK_KEYS = setOf("tid", "tk", "hb", "ph")
+
+    private fun taskFields(n: Note, tasks: Map<String, TaskInfo>): Map<String, String> {
+        val t = n.taskId?.let { tasks[it] } ?: return emptyMap()
+        return mapOf("tid" to n.taskId, "tk" to t.title, "hb" to t.habit, "ph" to t.phase)
+    }
 
     class Result(
         val doc: JsonObject,
@@ -112,21 +125,38 @@ object StackDoc {
                 if (e != null && !e.dead() && cs <= n.deletedAt / 1000) notes[cid] = tomb(e, n.deletedAt)
                 continue
             }
-            if (e != null && ls(n.updatedAt) <= cs) continue
+            val own = !n.id.startsWith("kn:") || e?.str("k") == "a"
+            val fields = if (own) taskFields(n, local.tasks) else emptyMap()
+            // The note moved to another task (or the task was renamed): send it again, newer than the cloud copy.
+            val taskMoved = e != null && own && TASK_KEYS.any { k -> e.str(k) != fields[k] }
+            if (e != null && ls(n.updatedAt) <= cs && !taskMoved) continue
+            if (e != null && ls(n.updatedAt) <= cs) {
+                // Only the task changed: keep the cloud's text (it may hold an edit from the Kindle), update the task.
+                notes[cid] = buildJsonObject {
+                    e.forEach { (k, v) -> if (k !in setOf("ts", "src") && k !in TASK_KEYS) put(k, v) }
+                    fields.forEach { (k, v) -> put(k, v) }
+                    put("src", "android"); put("ts", iso((cs + 1) * 1000))
+                }
+                continue
+            }
+            val ts = n.updatedAt
             notes[cid] = when {
                 e == null -> buildJsonObject {
                     put("b", n.title); put("k", "a"); put("t", n.body)
-                    put("src", "android"); put("ts", iso(n.updatedAt))
+                    fields.forEach { (k, v) -> put(k, v) }
+                    put("src", "android"); put("ts", iso(ts))
                 }
                 // A note written on the Kindle (kind "a") carries its title; a highlight keeps its book as "b".
                 n.id.startsWith("kn:") && e.str("k") == "a" -> buildJsonObject {
-                    e.forEach { (k, v) -> if (k !in setOf("b", "t", "ts", "src")) put(k, v) }
-                    put("b", n.title); put("t", n.body); put("src", "android"); put("ts", iso(n.updatedAt))
+                    e.forEach { (k, v) -> if (k !in setOf("b", "t", "ts", "src") && k !in TASK_KEYS) put(k, v) }
+                    put("b", n.title); put("t", n.body); fields.forEach { (k, v) -> put(k, v) }
+                    put("src", "android"); put("ts", iso(ts))
                 }
-                n.id.startsWith("kn:") -> withText(e, n.body, n.updatedAt)
+                n.id.startsWith("kn:") -> withText(e, n.body, ts)
                 else -> buildJsonObject {
                     put("b", n.title); put("k", "a"); put("t", n.body)
-                    put("src", "android"); put("ts", iso(n.updatedAt))
+                    fields.forEach { (k, v) -> put(k, v) }
+                    put("src", "android"); put("ts", iso(ts))
                 }
             }
         }
@@ -183,10 +213,17 @@ object StackDoc {
             val text = e.str("t") ?: continue
             if (cur == null) {
                 if (cid.startsWith("a:") || local.projectId == null || text.isBlank() || e.str("k") == "b") continue
-                changedNotes += Note(id = lid, projectId = local.projectId, title = kindleTitle(e), body = text, createdAt = cs * 1000, updatedAt = cs * 1000)
+                // A note written on the Kindle inside a task's notebook comes to that task.
+                val tid = e.str("tid")?.takeIf { it in local.tasks }
+                val info = tid?.let { local.tasks[it] }
+                changedNotes += Note(id = lid, projectId = local.projectId, title = kindleTitle(e), body = text, createdAt = cs * 1000, updatedAt = cs * 1000,
+                    taskId = tid, habitId = info?.habitId, phaseId = info?.phaseId)
             } else if (cur.deletedAt == null && cs > cur.updatedAt / 1000) {
                 val own = !lid.startsWith("kn:") || e.str("k") == "a"
-                changedNotes += cur.copy(title = if (own) (e.str("b") ?: cur.title) else cur.title, body = text, updatedAt = cs * 1000)
+                val tid = e.str("tid")?.takeIf { cur.taskId == null && it in local.tasks }
+                val info = tid?.let { local.tasks[it] }
+                changedNotes += cur.copy(title = if (own) (e.str("b") ?: cur.title) else cur.title, body = text, updatedAt = cs * 1000,
+                    taskId = tid ?: cur.taskId, habitId = info?.habitId ?: cur.habitId, phaseId = info?.phaseId ?: cur.phaseId)
             }
         }
 

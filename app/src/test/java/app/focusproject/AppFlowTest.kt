@@ -1,5 +1,6 @@
 package app.focusproject
 
+import app.focusproject.data.Repository
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -92,7 +93,7 @@ class AppFlowTest {
         click("Save")
         waitText("Class 6")
         val phaseId = runBlocking { dao.activeProject()!!.selectedPhaseId!! }
-        val habit = runBlocking { dao.habits(phaseId).single() }
+        val habit = runBlocking { dao.habits(phaseId).single { !Repository.isReviewHabit(it.id) } }
         val task = runBlocking { dao.tasksOfHabit(habit.id).single() }
         assertEquals(phaseId, task.phaseId)
 

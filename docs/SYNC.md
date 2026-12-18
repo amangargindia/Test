@@ -73,3 +73,11 @@ Both sides read and write one JSON document, `stack` (format: RusReader `docs/ki
   above, the Kindle's individual answers are not replayed through FSRS, so a card reviewed on both devices keeps the
   schedule of whichever device changed it last.
 * Not synced: tasks, habits, review history, and Kindle bookmarks without text. Everything else in every project is sent.
+
+## The task of a note (plugin 0.13.0)
+
+A note attached to a task goes to the cloud with `tid` (task id), `tk` (task title), `hb` (habit) and `ph` (phase), so
+the Kindle can list notes by task. When the task changes or is renamed, the note is sent again with a newer `ts`; if the
+cloud copy's text is newer (an edit on the Kindle), that text is kept and only the task fields change. A note written on
+the Kindle inside a task's list carries that `tid` and is filed under the task here. Code: `StackDoc.taskFields`,
+`StackDoc.TaskInfo`, `Repository.cloudLocal`. Tests: `CloudSyncTest`.

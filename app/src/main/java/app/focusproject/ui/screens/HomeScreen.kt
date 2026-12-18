@@ -151,7 +151,6 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
             habits.forEach { h ->
                 // Locked tasks wait in Plan until what they depend on is done.
                 val open = tasks.filter { it.habitId == h.id && it.status != TaskStatus.DONE && it.id !in locks }
-                val waiting = tasks.count { it.habitId == h.id && it.status != TaskStatus.DONE && it.id in locks }
                 item(key = h.id) {
                     Row(Modifier.padding(top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(habitIcon(h.icon), null, tint = h.color.asColor())
@@ -159,8 +158,13 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
                         Text(h.name, style = MaterialTheme.typography.titleMedium)
                     }
                 }
-                if (open.isEmpty()) item(key = h.id + "-empty") {
-                    Text(if (waiting > 0) "$waiting locked task${if (waiting == 1) "" else "s"}, waiting on others" else "No open tasks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (app.focusproject.data.Repository.isReviewHabit(h.id)) item(key = h.id + "-study") {
+                    // This habit has no tasks: studying the cards is the work, and its time is recorded here.
+                    androidx.compose.material3.TextButton(onClick = { nav.navigate(Routes.study("all")) }, modifier = Modifier.padding(start = 24.dp)) {
+                        Text("Study flashcards")
+                    }
+                } else if (open.isEmpty()) item(key = h.id + "-empty") {
+                    Text("No open tasks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 32.dp, bottom = 4.dp))
                 }
                 items(open, key = { it.id }) { t ->
@@ -169,8 +173,10 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
                             .clickable(enabled = running == null) { nav.navigate(Routes.start(t.id)) },
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     ) {
-                        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
+                        Row(Modifier.padding(start = 4.dp, end = 16.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            // Tick a task done straight from Home; it moves to Completed in Plan.
+                            androidx.compose.material3.Checkbox(checked = false, onCheckedChange = { vm.toggleTask(t) })
+                            Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
                                 Text(t.title, style = MaterialTheme.typography.bodyLarge)
                                 if (t.status == TaskStatus.DOING) Text("In progress", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                             }

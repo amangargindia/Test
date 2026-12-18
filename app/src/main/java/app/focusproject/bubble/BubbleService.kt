@@ -28,10 +28,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.outlined.Coffee
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material3.Button
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -120,18 +132,36 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
         wm.addView(v, params)
     }
 
-    /** Collapsed: the window must not take the keyboard. Open: it must, so the fields can be typed in. */
+    /**
+     * Collapsed: a small bubble where the user left it, which must not take the keyboard.
+     * Open: a full-width panel near the top of the screen (so it is never cut off at an edge and the
+     * keyboard does not cover it), which takes the keyboard so the fields can be typed in.
+     */
     private fun setOpen(open: Boolean) {
         val v = view ?: return
-        params.flags = if (open) WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-            else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        if (open) {
+            params.flags = WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            params.width = WindowManager.LayoutParams.MATCH_PARENT
+            params.x = 0
+            params.y = (resources.displayMetrics.density * 40).toInt()
+            params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+        } else {
+            params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            params.gravity = Gravity.TOP or Gravity.START
+            params.width = WindowManager.LayoutParams.WRAP_CONTENT
+            params.x = app.prefs.bubbleX
+            params.y = app.prefs.bubbleY
+        }
         runCatching { wm.updateViewLayout(v, params) }
     }
 
     private fun moveBy(dx: Float, dy: Float) {
         val v = view ?: return
-        params.x = (params.x + dx).toInt().coerceAtLeast(0)
-        params.y = (params.y + dy).toInt().coerceAtLeast(0)
+        val m = resources.displayMetrics
+        val size = (72 * m.density).toInt()
+        params.x = (params.x + dx).toInt().coerceIn(0, (m.widthPixels - size).coerceAtLeast(0))
+        params.y = (params.y + dy).toInt().coerceIn(0, (m.heightPixels - size).coerceAtLeast(0))
         runCatching { wm.updateViewLayout(v, params) }
     }
 
@@ -178,64 +208,123 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
     @Composable
     private fun Panel(timer: TimerLine?, onClose: () -> Unit) {
         val scope = rememberCoroutineScope()
+        var tab by remember { mutableStateOf(if (app.prefs.bubbleTab == "note") 1 else 0) }
         var front by remember { mutableStateOf("") }
         var back by remember { mutableStateOf("") }
         var note by remember { mutableStateOf("") }
-        var msg by remember { mutableStateOf<String?>(null) }
+        var msg by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+        var saved by remember { mutableStateOf(0) }
         var tasks by remember { mutableStateOf<List<TaskItem>>(emptyList()) }
+        var habits by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+        // Cards and notes go to the running task unless another is chosen.
         var target by remember { mutableStateOf(timer?.taskId ?: app.prefs.bubbleTaskId) }
+        var choosing by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
             val p = app.repo.dao.activeProject()
             val locks = p?.let { app.repo.currentLocks(it.id).keys }.orEmpty()
-            tasks = p?.let { app.repo.dao.allTasksOfProject(it.id) }.orEmpty()
-                .filter { it.deletedAt == null && it.status != TaskStatus.DONE && it.id !in locks && it.phaseId == p?.selectedPhaseId }
+            val all = p?.let { app.repo.dao.allTasksOfProject(it.id) }.orEmpty().filter { it.deletedAt == null }
+            habits = p?.let { pr -> app.repo.dao.allHabits().filter { it.projectId == pr.id }.associate { it.id to it.name } }.orEmpty()
+            // The running task always counts, even if it is in another phase or locked.
+            tasks = all.filter { it.id == timer?.taskId || (it.status != TaskStatus.DONE && it.id !in locks && it.phaseId == p?.selectedPhaseId) }
+                .sortedBy { it.id != timer?.taskId }
             if (target == null || tasks.none { it.id == target }) target = timer?.taskId ?: tasks.firstOrNull()?.id
         }
-        Card(Modifier.width(320.dp).padding(6.dp)) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LaunchedEffect(msg) { if (msg != null) { delay(2500); msg = null } }
+        val maxH = (resources.displayMetrics.heightPixels / resources.displayMetrics.density * 0.5f).dp
+        val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+        LaunchedEffect(tab) { runCatching { delay(150); focus.requestFocus() } }
+        Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp), elevation = androidx.compose.material3.CardDefaults.cardElevation(8.dp)) {
+            Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 10.dp)) {
+                // Header: the timer and break / resume.
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (timer == null) "Quick add" else timer.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.weight(1f)) {
+                        if (timer != null) {
+                            Text(if (timer.onBreak) "On break" else clock(timer.focusMs), style = MaterialTheme.typography.titleLarge)
+                            Text(timer.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } else Text("Quick add", style = MaterialTheme.typography.titleLarge)
+                    }
+                    if (timer != null) {
+                        if (timer.onBreak) IconButton(onClick = { scope.launch { runCatching { app.timer.resume(BreakReason.REST, "") } } }) {
+                            Icon(Icons.Outlined.PlayArrow, "Resume")
+                        } else IconButton(onClick = { scope.launch { runCatching { app.timer.startBreak(BreakReason.REST) } } }) {
+                            Icon(Icons.Outlined.Coffee, "Take a break")
+                        }
+                    }
+                    IconButton(onClick = { onClose(); startActivity(Intent(this@BubbleService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) {
+                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Open Focus")
+                    }
                     IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close") }
                 }
-                if (timer != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (timer.onBreak) "On break" else clock(timer.focusMs) + " focused", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-                    if (timer.onBreak) TextButton(onClick = { scope.launch { runCatching { app.timer.resume(BreakReason.REST, "") } } }) {
-                        Icon(Icons.Outlined.PlayArrow, null); Text(" Resume")
-                    } else TextButton(onClick = { scope.launch { runCatching { app.timer.startBreak(BreakReason.REST) } } }) {
-                        Icon(Icons.Outlined.Coffee, null); Text(" Break")
+                Column(Modifier.padding(end = 8.dp).heightIn(max = maxH).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        listOf("Flashcard" to Icons.Outlined.Style, "Note" to Icons.Outlined.EditNote).forEachIndexed { i, (label, icon) ->
+                            SegmentedButton(tab == i, { tab = i; app.prefs.bubbleTab = if (i == 1) "note" else "card" },
+                                SegmentedButtonDefaults.itemShape(i, 2), icon = { Icon(icon, null, Modifier.size(18.dp)) }) { Text(label) }
+                        }
                     }
-                }
-                HorizontalDivider()
-                Text("New flashcard", style = MaterialTheme.typography.labelLarge)
-                if (tasks.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    tasks.forEach { t -> FilterChip(target == t.id, { target = t.id }, label = { Text(t.title, maxLines = 1) }) }
-                }
-                OutlinedTextField(front, { front = it }, Modifier.fillMaxWidth(), label = { Text("Question") }, maxLines = 3)
-                OutlinedTextField(back, { back = it }, Modifier.fillMaxWidth(), label = { Text("Answer") }, maxLines = 4)
-                Button(enabled = front.isNotBlank() && target != null, onClick = {
-                    val t = target ?: return@Button
-                    scope.launch {
-                        msg = runCatching { app.repo.createCard(null, front, back, taskId = t) }
-                            .fold({ app.prefs.bubbleTaskId = t; front = ""; back = ""; "Card saved" }, { it.message ?: "Not saved" })
+                    // Where it goes: the running task by default.
+                    val t = tasks.firstOrNull { it.id == target }
+                    Row(Modifier.fillMaxWidth().clickable { choosing = !choosing }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.TaskAlt, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                            Text(t?.title ?: "No task", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(when {
+                                t == null -> "Open a phase with tasks in Focus"
+                                t.id == timer?.taskId -> "Running now" + (habits[t.habitId]?.let { "  ·  $it" } ?: "")
+                                else -> habits[t.habitId] ?: ""
+                            }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(if (choosing) "Done" else "Change", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     }
-                }, modifier = Modifier.fillMaxWidth()) { Text("Save card") }
-                HorizontalDivider()
-                OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("Quick note") }, maxLines = 4)
-                TextButton(enabled = note.isNotBlank(), onClick = {
-                    scope.launch {
-                        msg = runCatching {
-                            val p = app.repo.dao.activeProject() ?: error("No project")
-                            val task = target?.let { app.repo.dao.task(it) }
-                            app.repo.saveNote(Note(projectId = p.id, title = note.lineSequence().first().take(60), body = note,
-                                taskId = task?.id, habitId = task?.habitId, phaseId = task?.phaseId))
-                        }.fold({ note = ""; "Note saved" }, { it.message ?: "Not saved" })
+                    if (choosing) Column {
+                        tasks.forEach { x ->
+                            Row(Modifier.fillMaxWidth().clickable { target = x.id; choosing = false }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.RadioButton(target == x.id, { target = x.id; choosing = false })
+                                Column {
+                                    Text(x.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text((if (x.id == timer?.taskId) "Running now  ·  " else "") + (habits[x.habitId] ?: ""),
+                                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
                     }
-                }) { Text("Save note") }
-                msg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
-                Row {
-                    TextButton(onClick = { onClose(); startActivity(Intent(this@BubbleService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Open Focus") }
-                    TextButton(onClick = { app.prefs.bubble = false; stopSelf() }) { Text("Hide bubble") }
+                    if (tab == 0) {
+                        OutlinedTextField(front, { front = it }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text("Question") }, maxLines = 4)
+                        OutlinedTextField(back, { back = it }, Modifier.fillMaxWidth(), label = { Text("Answer") }, maxLines = 6)
+                        Button(enabled = front.isNotBlank() && target != null, onClick = {
+                            val id = target ?: return@Button
+                            scope.launch {
+                                msg = runCatching { app.repo.createCard(null, front.trim(), back.trim(), taskId = id) }
+                                    .fold({ app.prefs.bubbleTaskId = id; front = ""; back = ""; saved++; focus.requestFocus(); true to "Card saved. Write the next one." },
+                                        { false to (it.message ?: "Not saved") })
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("Save card") }
+                    } else {
+                        OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text("Note") },
+                            placeholder = { Text("The first line becomes the title") }, minLines = 4, maxLines = 10)
+                        Button(enabled = note.isNotBlank(), onClick = {
+                            scope.launch {
+                                msg = runCatching {
+                                    val p = app.repo.dao.activeProject() ?: error("No project")
+                                    val task = target?.let { app.repo.dao.task(it) }
+                                    val first = note.lineSequence().first().trim().removePrefix("#").trim()
+                                    app.repo.saveNote(Note(projectId = p.id, title = first.take(60), body = note.trim(),
+                                        taskId = task?.id, habitId = task?.habitId, phaseId = task?.phaseId ?: p.selectedPhaseId))
+                                    task?.id?.let { app.prefs.bubbleTaskId = it }
+                                }.fold({ note = ""; true to "Note saved" + (target?.let { id -> tasks.firstOrNull { it.id == id }?.let { " to ${it.title}" } } ?: "") },
+                                    { false to (it.message ?: "Not saved") })
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("Save note") }
+                    }
+                    msg?.let { (ok, text) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(if (ok) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, null, Modifier.size(18.dp),
+                                tint = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                            Text("  $text", style = MaterialTheme.typography.bodySmall, color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    TextButton(onClick = { app.prefs.bubble = false; stopSelf() }) { Text("Hide the bubble") }
                 }
             }
         }

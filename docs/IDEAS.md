@@ -126,7 +126,7 @@
   version too (warm dark paper). Selectable in Settings next to the project colour theme.
 - Not started.
 
-## Fix: the floating bubble panel does not fit the screen (reported on the phone, 1.6.0)
+## Done in 1.7.0: the floating bubble panel does not fit the screen (reported on the phone, 1.6.0)
 - When the bubble sits at the right edge and is tapped, its panel (quick card, quick note, Open Focus)
   opens to the right of the bubble and is cut off past the screen edge: only the first letters of
   "Quick card", the task chip, the question and answer fields and "Save" are visible.

@@ -51,6 +51,7 @@ import app.focusproject.ui.backOrHome
 fun HabitBookScreen(vm: AppViewModel, nav: NavHostController, habitId: String) {
     val habitById by vm.habitById.collectAsStateWithLifecycle()
     val habit = habitById[habitId]
+    val taskById by vm.taskById.collectAsStateWithLifecycle()
     val notes by remember(habitId) { vm.repo.dao.observeNotesOfHabit(habitId) }.collectAsState(emptyList())
     val cards by remember(habitId) { vm.repo.dao.observeCardsOfHabit(habitId) }.collectAsState(emptyList())
     var deckId by remember { mutableStateOf<String?>(null) }
@@ -74,9 +75,9 @@ fun HabitBookScreen(vm: AppViewModel, nav: NavHostController, habitId: String) {
             }
             item { SectionTitle("Notes") }
             if (notes.isEmpty()) item {
-                EmptyState(Icons.AutoMirrored.Outlined.MenuBook, "No habit notes", "Notes for the whole habit, such as a formula sheet, live here. Notes for one task stay in its notebook.")
+                EmptyState(Icons.AutoMirrored.Outlined.MenuBook, "No habit notes", "Notes for this habit and for any of its tasks appear here.")
             }
-            items(notes, key = { it.id }) { n -> NoteCard(n, "", null, null) { nav.navigate(Routes.note(n.id)) } }
+            items(notes, key = { it.id }) { n -> NoteCard(n, "", n.taskId?.let { taskById[it]?.title }, null) { nav.navigate(Routes.note(n.id)) } }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SectionTitle("Flashcards", Modifier.weight(1f))
@@ -91,6 +92,7 @@ fun HabitBookScreen(vm: AppViewModel, nav: NavHostController, habitId: String) {
             items(cards, key = { it.id }) { c ->
                 Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { nav.navigate(Routes.card(c.deckId, c.id)) }) {
                     Column(Modifier.padding(14.dp)) {
+                        c.taskId?.let { taskById[it] }?.let { Text(it.title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
                         Text(c.front, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (c.back.isNotBlank()) Text(c.back, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)

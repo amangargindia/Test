@@ -54,6 +54,24 @@ class RepositoryTest {
         return Triple(p.id, h.id, t.id)
     }
 
+    @Test fun flashcardReviewTimeGoesToTheReviewHabit() = runBlocking {
+        val (projectId, _, taskId) = seed()
+        val h = repo.ensureReviewHabit(projectId)!!
+        assertEquals(Repository.REVIEW_HABIT_NAME, h.name)
+        assertEquals(h.id, repo.ensureReviewHabit(projectId)!!.id) // made once
+        assertNull(repo.recordReviewTime(projectId, 1_000L, 500L, 1)) // under a second: nothing
+        val s = repo.recordReviewTime(projectId, 10_000L, 120_000L, 12)!!
+        assertEquals(Repository.reviewTaskId(h.id), s.taskId)
+        assertEquals(h.id, s.habitId)
+        assertEquals(SessionState.ENDED, s.state)
+        assertEquals(120_000L, s.focusMs)
+        assertTrue(Repository.isReviewTask(s.taskId))
+        // While the timer runs the time already counts for the running task, so nothing more is recorded.
+        repo.startSession(taskId, SessionMode.STOPWATCH, "work", null, null)
+        assertNull(repo.recordReviewTime(projectId, 200_000L, 60_000L, 3))
+        assertEquals(1, repo.dao.allSessions().count { it.habitId == h.id })
+    }
+
     @Test fun hierarchyIsEnforcedAndDenormalised() = runBlocking {
         val (projectId, habitId, taskId) = seed()
         val project = repo.dao.project(projectId)!!

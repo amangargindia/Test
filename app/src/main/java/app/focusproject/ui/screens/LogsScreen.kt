@@ -151,7 +151,7 @@ fun LogsScreen(vm: AppViewModel, nav: NavHostController) {
                             ColorDot(h?.color?.asColor() ?: MaterialTheme.colorScheme.outline)
                             HGap(12)
                             Column(Modifier.weight(1f)) {
-                                Text("${h?.name ?: ""} · ${taskById[s.taskId]?.title ?: ""}", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${h?.name ?: ""} · ${(taskById[s.taskId]?.title ?: if (app.focusproject.data.Repository.isReviewTask(s.taskId)) "Flashcard study" else "")}", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(s.goal, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("${formatTime(s.startedAt)} to ${s.endedAt?.let { formatTime(it) } ?: ""} · ${if (s.mode == SessionMode.POMODORO) "Pomodoro" else "Stopwatch"}",
                                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -198,7 +198,7 @@ fun LogDetailScreen(vm: AppViewModel, nav: NavHostController, sessionId: String)
         if (s == null || s.deletedAt != null) return@Scaffold
         val h = habitById[s.habitId]
         Column(Modifier.padding(pad).padding(16.dp).fillMaxSize().verticalScroll(rememberScrollState())) {
-            Text("${h?.name ?: ""} · ${taskById[s.taskId]?.title ?: ""}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${h?.name ?: ""} · ${(taskById[s.taskId]?.title ?: if (app.focusproject.data.Repository.isReviewTask(s.taskId)) "Flashcard study" else "")}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(formatDay(s.startedAt.toLocalDate()), style = MaterialTheme.typography.headlineSmall)
             Text("${formatDuration(s.focusMs)} focus · ${formatDuration(s.breakMs)} breaks", style = MaterialTheme.typography.bodyLarge)
             Gap(12)
@@ -305,7 +305,7 @@ object Exporter {
             sb.appendLine(listOf(
                 seg.id, s.id, seg.type, Instant.ofEpochMilli(seg.startedAt).toString(), Instant.ofEpochMilli(seg.endedAt!!).toString(),
                 "%.2f".format((seg.endedAt - seg.startedAt) / 60000.0), seg.reasonCategory ?: "", q(seg.reasonText),
-                q(projects[s.projectId]?.name ?: ""), q(phases[s.phaseId]?.name ?: ""), q(habits[s.habitId]?.name ?: ""), q(tasks[s.taskId]?.title ?: ""),
+                q(projects[s.projectId]?.name ?: ""), q(phases[s.phaseId]?.name ?: ""), q(habits[s.habitId]?.name ?: ""), q(tasks[s.taskId]?.title ?: if (app.focusproject.data.Repository.isReviewTask(s.taskId)) "Flashcard study" else ""),
                 s.mode, q(s.goal), r?.goalOutcome ?: "", r?.focusRating?.toString() ?: "", r?.energyRating?.toString() ?: "",
                 r?.satisfactionRating?.toString() ?: "", q(r?.reflection ?: ""),
             ).joinToString(","))

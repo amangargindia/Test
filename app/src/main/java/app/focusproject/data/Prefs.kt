@@ -205,6 +205,10 @@ class Prefs(context: Context) {
     var bubbleTaskId: String?
         get() = sp.getString("bubbleTaskId", null)
         set(v) { sp.edit { putString("bubbleTaskId", v) } }
+    /** The bubble panel's last tab: "card" or "note". */
+    var bubbleTab: String
+        get() = sp.getString("bubbleTab", "card") ?: "card"
+        set(v) { sp.edit { putString("bubbleTab", v) } }
 
     var animationScale: Float
         get() = sp.getFloat("animationScale", 0.5f)

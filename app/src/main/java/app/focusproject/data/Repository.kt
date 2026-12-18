@@ -333,6 +333,48 @@ class Repository(private val db: AppDatabase) {
             dao.upsertTask(t.copy(deletedAt = now(), updatedAt = now()))
         }
 
+    // =================== Reviewing flashcards (a habit without tasks) ===================
+
+    /**
+     * Every project has a habit "Reviewing flashcards". It has no tasks: time spent studying cards is recorded as
+     * sessions on the habit itself (their task id is [reviewTaskId], which is not a real task). The habit follows
+     * the selected phase so it is always shown in Plan. Returns null when the project has no phase yet.
+     */
+    suspend fun ensureReviewHabit(projectId: String): Habit? {
+        val project = dao.project(projectId) ?: return null
+        val phases = dao.phases(projectId).filter { it.deletedAt == null }
+        val phase = phases.firstOrNull { it.id == project.selectedPhaseId } ?: phases.lastOrNull() ?: return null
+        val id = reviewHabitId(projectId)
+        val h = dao.habit(id)
+        return when {
+            h == null -> Habit(id = id, phaseId = phase.id, projectId = projectId, name = REVIEW_HABIT_NAME, color = project.color,
+                icon = "cards", sortOrder = 10_000).also { dao.upsertHabit(it) }
+            h.phaseId != phase.id || h.deletedAt != null || h.archived ->
+                h.copy(phaseId = phase.id, deletedAt = null, archived = false, updatedAt = now()).also { dao.upsertHabit(it) }
+            else -> h
+        }
+    }
+
+    /**
+     * Records [activeMs] of flashcard study, started at [startedAt], as a finished session of the project's
+     * "Reviewing flashcards" habit. Skipped while the timer runs (that time already counts for the running task).
+     * Returns the session, or null when nothing was recorded.
+     */
+    suspend fun recordReviewTime(projectId: String, startedAt: Long, activeMs: Long, cards: Int): Session? {
+        if (activeMs < 1000 || dao.runningSession() != null) return null
+        return command("recordReviewTime", SRC_USER, mapOf("ms" to activeMs, "cards" to cards)) {
+            val h = ensureReviewHabit(projectId) ?: return@command null
+            val end = startedAt + activeMs
+            val s = Session(taskId = reviewTaskId(h.id), habitId = h.id, phaseId = h.phaseId, projectId = projectId,
+                mode = SessionMode.STOPWATCH, goal = "Reviewed $cards card${if (cards == 1) "" else "s"}",
+                state = SessionState.ENDED, startedAt = startedAt, endedAt = end, focusMs = activeMs,
+                zoneId = ZoneId.systemDefault().id, lastHeartbeat = end, reviewed = true)
+            dao.upsertSession(s)
+            dao.upsertSegment(Segment(sessionId = s.id, type = SegmentType.FOCUS, startedAt = startedAt, endedAt = end))
+            s
+        }
+    }
+
     // =================== Sessions (timer) ===================
 
     suspend fun startSession(taskId: String, mode: String, goal: String, focusMinutes: Int?, breakMinutes: Int?, source: String = SRC_USER): Session =
@@ -717,7 +759,12 @@ class Repository(private val db: AppDatabase) {
 
     /** What the Kindle cloud sync compares against: every deck, card and note, deleted ones included. */
     suspend fun cloudLocal(): app.focusproject.cloud.StackDoc.Local = db.withTransaction {
-        app.focusproject.cloud.StackDoc.Local(dao.allDecks(), dao.allCards(), dao.allNotes(), dao.activeProject()?.id)
+        val habits = dao.allHabits().associateBy { it.id }
+        val phases = dao.allPhases().associateBy { it.id }
+        val tasks = dao.allTasks().filter { it.deletedAt == null }.associate { t ->
+            t.id to app.focusproject.cloud.StackDoc.TaskInfo(t.title, habits[t.habitId]?.name ?: "", phases[t.phaseId]?.name ?: "", t.habitId, t.phaseId)
+        }
+        app.focusproject.cloud.StackDoc.Local(dao.allDecks(), dao.allCards(), dao.allNotes(), dao.activeProject()?.id, tasks)
     }
 
     /** Stores changes that came from the Kindle through the cloud, keeping the times they carry (so they are not sent back). */
@@ -841,6 +888,12 @@ class Repository(private val db: AppDatabase) {
         const val SRC_AI = "ai"
         const val SRC_SYSTEM = "system"
         const val SRC_SYNC = "sync"
+        const val REVIEW_HABIT_NAME = "Reviewing flashcards"
+        fun reviewHabitId(projectId: String) = "review-habit:$projectId"
+        /** The task id of flashcard study sessions: not a real task, it stands for the habit itself. */
+        fun reviewTaskId(habitId: String) = "review:$habitId"
+        fun isReviewHabit(habitId: String) = habitId.startsWith("review-habit:")
+        fun isReviewTask(taskId: String) = taskId.startsWith("review:")
         val json = Json { ignoreUnknownKeys = true; prettyPrint = false; encodeDefaults = true }
     }
 }

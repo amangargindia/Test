@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ViewTimeline
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.MoreVert
@@ -133,6 +134,7 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
             TopAppBar(
                 title = { Text("Plan") },
                 actions = {
+                    IconButton(onClick = { nav.navigate(Routes.CALENDAR) }) { Icon(Icons.Outlined.CalendarMonth, "Calendar") }
                     IconButton(onClick = { nav.navigate(Routes.ROADMAP) }) { Icon(Icons.Outlined.AccountTree, "Roadmap") }
                     IconButton(onClick = { nav.navigate(Routes.TIMELINE) }) { Icon(Icons.Outlined.ViewTimeline, "Timeline") }
                     if (phase != null) Box {
@@ -271,7 +273,10 @@ private fun HabitCard(
     val done = tasks.filter { it.status == TaskStatus.DONE }.sortedByDescending { it.completedAt ?: 0 }
     val locked = tasks.filter { it.status != TaskStatus.DONE && it.id in locks }
     val open = tasks.filter { it.status != TaskStatus.DONE && it.id !in locks }
-    val total = tasks.sumOf { times[it.id]?.focusMs ?: 0 }
+    // The "Reviewing flashcards" habit has no tasks: its time is the flashcard study recorded on it.
+    val reviewHabit = app.focusproject.data.Repository.isReviewHabit(h.id)
+    val reviewTime = times[app.focusproject.data.Repository.reviewTaskId(h.id)]
+    val total = tasks.sumOf { times[it.id]?.focusMs ?: 0 } + (reviewTime?.focusMs ?: 0)
     val color = h.color.asColor()
 
     Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -281,7 +286,8 @@ private fun HabitCard(
                 HGap(12)
                 Column(Modifier.weight(1f)) {
                     Text(h.name, style = MaterialTheme.typography.titleMedium)
-                    Text("${formatDuration(total)} total  ·  ${done.size} of ${tasks.size} done",
+                    Text(if (reviewHabit) "${formatDuration(total)} total  ·  ${reviewTime?.sessions ?: 0} study sessions"
+                        else "${formatDuration(total)} total  ·  ${done.size} of ${tasks.size} done",
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = onHabitBook) { Icon(Icons.AutoMirrored.Outlined.MenuBook, "Notes and cards of ${h.name}") }

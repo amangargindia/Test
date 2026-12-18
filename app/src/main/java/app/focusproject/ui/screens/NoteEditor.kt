@@ -317,8 +317,13 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                 }
             } else {
                 val scheme = MaterialTheme.colorScheme
-                val styler = remember(scheme, find) {
-                    MarkdownStyle(scheme.primary, scheme.secondary, scheme.tertiary, scheme.outline, scheme.surfaceVariant, scheme.tertiaryContainer, find)
+                // The lines under the cursor keep their Markdown marks; every other line shows only the result.
+                val txt = body.text
+                val revealFrom = txt.lastIndexOf('\n', (body.selection.min - 1).coerceAtLeast(-1)).let { if (body.selection.min == 0) 0 else it + 1 }
+                val revealTo = txt.indexOf('\n', body.selection.max).let { if (it < 0) txt.length else it }
+                val styler = remember(scheme, find, revealFrom, revealTo) {
+                    MarkdownStyle(scheme.primary, scheme.secondary, scheme.tertiary, scheme.outline, scheme.surfaceVariant, scheme.tertiaryContainer, find,
+                        reveal = revealFrom..revealTo)
                 }
                 TextField(body, { body = it },
                     placeholder = { Text("Write in Markdown: # heading, **bold**, - [ ] to-do, [[another note]], #tag") },

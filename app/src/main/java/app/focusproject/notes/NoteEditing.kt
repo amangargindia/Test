@@ -25,9 +25,85 @@ class MarkdownStyle(
     private val codeBackground: Color,
     private val highlight: Color,
     private val find: String = "",
+    /** Lines (by character range) where the markup stays visible: the ones being edited. Null shows all markup. */
+    private val reveal: IntRange? = null,
 ) : VisualTransformation {
 
-    override fun filter(text: AnnotatedString): TransformedText = TransformedText(style(text.text), OffsetMapping.Identity)
+    override fun filter(text: AnnotatedString): TransformedText {
+        val styled = style(text.text)
+        if (reveal == null) return TransformedText(styled, OffsetMapping.Identity)
+        val (hidden, bullets) = concealed(text.text, reveal)
+        if (hidden.isEmpty() && bullets.isEmpty()) return TransformedText(styled, OffsetMapping.Identity)
+        val b = AnnotatedString.Builder()
+        var at = 0
+        fun copy(to: Int) {
+            var i = at
+            while (i < to) {
+                if (i in bullets) { b.append(styled.subSequence(i, i + 1).let { AnnotatedString("\u2022", it.spanStyles) }); i++ }
+                else { val next = bullets.filter { it in (i + 1) until to }.minOrNull() ?: to; b.append(styled.subSequence(i, next)); i = next }
+            }
+        }
+        for (r in hidden) { copy(r.first); at = r.last + 1 }
+        copy(text.length)
+        return TransformedText(b.toAnnotatedString(), Concealed(hidden, text.length))
+    }
+
+    /** Maps cursor positions between the full text and the text with markup taken out. */
+    class Concealed(private val hidden: List<IntRange>, private val length: Int) : OffsetMapping {
+        private val removed = hidden.sumOf { it.last - it.first + 1 }
+        override fun originalToTransformed(offset: Int): Int {
+            var sub = 0
+            for (r in hidden) { if (offset <= r.first) break; sub += minOf(offset, r.last + 1) - r.first }
+            return (offset - sub).coerceIn(0, length - removed)
+        }
+        override fun transformedToOriginal(offset: Int): Int {
+            var o = offset
+            for (r in hidden) { if (r.first < o) o += r.last - r.first + 1 else break }
+            return o.coerceIn(0, length)
+        }
+    }
+
+    /**
+     * What to take out on lines outside [reveal] (heading and quote marks, the `**`, `*`, `~~`, `==`
+     * and backticks around words, `[[ ]]`, and a link's address), and where a list dash becomes a dot.
+     */
+    fun concealed(s: String, reveal: IntRange): Pair<List<IntRange>, Set<Int>> {
+        val out = mutableListOf<IntRange>()
+        val bullets = mutableSetOf<Int>()
+        var lineStart = 0
+        var inCode = false
+        for (line in s.split('\n')) {
+            val end = lineStart + line.length
+            val t = line.trimStart()
+            val open = reveal.first <= end && reveal.last >= lineStart
+            when {
+                t.startsWith("```") -> inCode = !inCode
+                inCode || open || image.matches(line) -> {}
+                else -> {
+                    heading.find(line)?.let { m -> out += lineStart until lineStart + m.groupValues[1].length + 1 }
+                    quote.find(line)?.let { m -> out += lineStart + m.range.first..lineStart + m.range.last }
+                    plainBullet.find(line)?.let { m -> bullets += lineStart + m.groups[1]!!.range.first }
+                    fun pair(re: Regex, mark: Int) = re.findAll(line).forEach { m ->
+                        out += lineStart + m.range.first until lineStart + m.range.first + mark
+                        out += lineStart + m.range.last + 1 - mark..lineStart + m.range.last
+                    }
+                    pair(bold, 2); pair(italic, 1); pair(strike, 2); pair(mark, 2); pair(code, 1); pair(noteLink, 2)
+                    mdLink.findAll(line).forEach { m ->
+                        out += lineStart + m.range.first until lineStart + m.range.first + 1
+                        out += lineStart + m.groups[1]!!.range.last + 1..lineStart + m.range.last
+                    }
+                }
+            }
+            lineStart = end + 1
+        }
+        // Sort and merge, so overlapping marks (a link inside bold) never count twice.
+        val merged = mutableListOf<IntRange>()
+        for (r in out.filter { !it.isEmpty() }.sortedBy { it.first }) {
+            val last = merged.lastOrNull()
+            if (last != null && r.first <= last.last + 1) merged[merged.size - 1] = last.first..maxOf(last.last, r.last) else merged += r
+        }
+        return merged to bullets.filter { b -> merged.none { b in it } }.toSet()
+    }
 
     fun style(s: String): AnnotatedString {
         val b = AnnotatedString.Builder(s)
@@ -90,6 +166,9 @@ class MarkdownStyle(
         private val noteLink = Regex("\\[\\[[^\\]\\n]+]]")
         private val link = Regex("(?<!!)\\[[^\\]\\n]+]\\([^)\\n]+\\)|https?://\\S+")
         private val tag = Regex("(?<![\\w#])#[A-Za-z][\\w-]*")
+        private val quote = Regex("^\\s*> ?")
+        private val plainBullet = Regex("^\\s*([-*+])\\s(?!\\[[ xX]])")
+        private val mdLink = Regex("(?<!!)\\[([^\\]\\n]+)]\\([^)\\n]+\\)")
     }
 }
 

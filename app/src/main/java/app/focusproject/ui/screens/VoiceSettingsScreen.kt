@@ -198,7 +198,7 @@ fun VoiceSettingsScreen(vm: AppViewModel, nav: NavHostController) {
                     Toggle("Fast mode for short phrases", cfg.fastMode) { set(cfg.copy(fastMode = it)) }
                     Toggle("Fast attention maths (turn off if text is garbled)", cfg.flashAttention) { app.whisper.release(); set(cfg.copy(flashAttention = it)) }
                     Toggle("Keep the model loaded between dictations", cfg.keepLoaded) { if (!it) app.whisper.release(); set(cfg.copy(keepLoaded = it)) }
-                    Toggle("Read recognised cards aloud in the card assistant", cfg.speakBack) { set(cfg.copy(speakBack = it)) }
+                    Toggle("Beep in the card assistant when it is ready for the answer", cfg.speakBack) { set(cfg.copy(speakBack = it)) }
                     var keepAudio by remember { mutableStateOf(app.prefs.keepDictationAudio) }
                     Toggle("Keep a recording of note dictation, to write it out again later", keepAudio) { keepAudio = it; app.prefs.keepDictationAudio = it }
                     TextButton(onClick = { set(VoiceConfig(engine = cfg.engine, model = cfg.model)) }) { Text("Reset to recommended") }

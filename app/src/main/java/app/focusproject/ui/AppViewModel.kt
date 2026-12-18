@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -93,6 +94,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val autoOpenedReviews: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
 
     /** Run a command; any failure is shown as a message instead of crashing. */
+    init {
+        // Every project has its "Reviewing flashcards" habit, in the selected phase.
+        viewModelScope.launch {
+            dao.observeActiveProject().map { p -> p?.let { it.id to it.selectedPhaseId } }.distinctUntilChanged().collect { key ->
+                key?.let { runCatching { repo.ensureReviewHabit(it.first) } }
+            }
+        }
+    }
+
     fun run(block: suspend () -> Unit) {
         viewModelScope.launch {
             try { block() } catch (t: Throwable) { messages.tryEmit(t.message ?: "Something went wrong") }

@@ -8,6 +8,10 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Button
 
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Cancel
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 
 import androidx.compose.material.icons.outlined.AutoAwesome
 
@@ -119,10 +123,15 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
     val beep = remember { runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 60) }.getOrNull() }
     DisposableEffect(Unit) { onDispose { beep?.release() } }
 
+    /**
+     * The assistant's reply is flashed across the whole screen for a moment (a tick for saved, a
+     * cross for a problem) instead of spoken: speaking closed the microphone while it talked.
+     */
+    var flash by remember { mutableStateOf<Flash?>(null) }
     fun say(text: String?) {
         if (text.isNullOrBlank()) return
         reply = text
-        if (VoiceConfig.load(app.prefs).speakBack) app.speaker.say(text, force = true)
+        flash = Flash(Flash.kindOf(text), text)
     }
 
     /**
@@ -378,7 +387,7 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
                             "\"Next card\" or \"save\"" to "saves and starts the next one",
                             "\"Undo\" / \"scratch that\"" to "clears the side you are saying (saved cards are kept)",
                             "\"Remove card\"" to "deletes the card being made, or else the last saved card (it goes to the recycle bin)",
-                            "\"Read it back\"" to "reads the card in progress",
+                            "\"Read it back\"" to "shows the card in progress in large text",
                             "Speak freely, then \"make cards from that\"" to (if (ai.ready) "the AI writes cards in your style for you to check" else "turns sentences like \"X is Y\" into cards; set up the AI writer for messy notes"),
                             "\"Save all\"" to "keeps the cards waiting to be checked",
                             "\"Stop\" or \"I'm done\"" to "saves and stops listening",
@@ -397,5 +406,64 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
             }
         }
     }
+    FlashOverlay(flash) { flash = null }
     if (needModel) ModelSetupDialog(app, onDismiss = { needModel = false }, onReady = { needModel = false; toggle() })
+}
+
+/** A short full-screen message: what the assistant would have said aloud. */
+data class Flash(val kind: Kind, val text: String, val at: Long = System.nanoTime()) {
+    enum class Kind { OK, NO, INFO }
+    companion object {
+        private val ok = listOf("saved", "reverse card added", "card removed", "last saved card removed", "tidied", "i wrote", "ready", "cleared", "dropped", "making cards", "reverse card too")
+        private val no = listOf("nothing", "no card", "make a card first", "did not work", "could not", "say the answer first", "say what the cards", "allow")
+        fun kindOf(text: String): Kind {
+            val t = text.lowercase()
+            return when {
+                no.any { t.startsWith(it) } || listOf("did not work", "could not", "first").any { it in t } -> Kind.NO
+                ok.any { t.startsWith(it) } || t.contains(" ready") -> Kind.OK
+                else -> Kind.INFO
+            }
+        }
+        /** Long enough to read: about a second and a half, longer for long text, at most four seconds. */
+        fun showMs(text: String): Long = (1300L + text.length * 35L).coerceAtMost(4000L)
+    }
+}
+
+@Composable
+fun FlashOverlay(flash: Flash?, onDone: () -> Unit) {
+    var shown by remember { mutableStateOf<Flash?>(null) }
+    androidx.compose.runtime.LaunchedEffect(flash) {
+        if (flash == null) return@LaunchedEffect
+        shown = flash
+        kotlinx.coroutines.delay(Flash.showMs(flash.text))
+        shown = null
+        kotlinx.coroutines.delay(250)
+        onDone()
+    }
+    androidx.compose.animation.AnimatedVisibility(shown != null,
+        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(120)) +
+            androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(160), initialScale = 0.85f),
+        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220))) {
+        val f = shown ?: flash ?: return@AnimatedVisibility
+        val scheme = MaterialTheme.colorScheme
+        val (bg, fg) = when (f.kind) {
+            Flash.Kind.OK -> scheme.primaryContainer to scheme.onPrimaryContainer
+            Flash.Kind.NO -> scheme.errorContainer to scheme.onErrorContainer
+            Flash.Kind.INFO -> scheme.surfaceContainerHighest to scheme.onSurface
+        }
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(bg.copy(alpha = 0.96f))
+            .clickable(interactionSource = null, indication = null) { shown = null; onDone() }
+            .padding(32.dp), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                when (f.kind) {
+                    Flash.Kind.OK -> Icon(Icons.Outlined.CheckCircle, "Done", Modifier.size(120.dp), tint = fg)
+                    Flash.Kind.NO -> Icon(Icons.Outlined.Cancel, "Not done", Modifier.size(120.dp), tint = fg)
+                    Flash.Kind.INFO -> {}
+                }
+                Gap(20)
+                Text(f.text, style = if (f.text.length < 40) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineSmall,
+                    color = fg, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+    }
 }

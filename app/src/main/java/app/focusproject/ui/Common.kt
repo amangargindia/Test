@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.SelfImprovement
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Work
@@ -62,6 +63,7 @@ val BreakColor = Color(0xFF616161)
 /** Vector icons a habit can use. All Material Symbols, no emoji. */
 val HabitIcons: List<Pair<String, ImageVector>> = listOf(
     "book" to Icons.Outlined.MenuBook,
+    "cards" to Icons.Outlined.Style,
     "math" to Icons.Outlined.Calculate,
     "science" to Icons.Outlined.Science,
     "code" to Icons.Outlined.Code,

@@ -113,4 +113,29 @@ class CloudSyncTest {
         val e = StackDoc.merge(renamed, StackDoc.Local(emptyList(), emptyList(), listOf(phone), "p"), utc).doc.item("notes", "k:a:9f")!!
         assertEquals("Phone title", e["b"]!!.toString().trim('"')); assertEquals("a", e["k"]!!.toString().trim('"'))
     }
+
+    private val tasks = mapOf("t1" to StackDoc.TaskInfo("Chapter 3", "Reading", "Phase 1", "h1", "p1"))
+    private fun JsonObject.s(k: String) = this[k]?.toString()?.trim('"')
+
+    @Test fun notesTellTheKindleTheirTaskAndOldNotesAreResent() {
+        val note = Note(id = "n1", projectId = "p", title = "Idea", body = "text", taskId = "t1", updatedAt = ms("2026-12-17T10:00:00Z"))
+        val first = StackDoc.merge(null, StackDoc.Local(emptyList(), emptyList(), listOf(note), "p", tasks), utc)
+        val e = first.doc.item("notes", "a:n1")!!
+        assertEquals("t1", e.s("tid")); assertEquals("Chapter 3", e.s("tk")); assertEquals("Reading", e.s("hb")); assertEquals("Phase 1", e.s("ph"))
+        // Sent before the task fields existed: the next sync adds them with a newer time, keeping the text.
+        val old = json("""{"v":1,"notes":{"a:n1":{"b":"Idea","k":"a","t":"edited on the Kindle","src":"kindle","ts":"2026-12-17T11:00:00Z"}},"cards":{}}""")
+        val r = StackDoc.merge(old, StackDoc.Local(emptyList(), emptyList(), listOf(note), "p", tasks), utc)
+        val sent = r.doc.item("notes", "a:n1")!!
+        assertEquals("Chapter 3", sent.s("tk")); assertEquals("edited on the Kindle", sent.s("t")); assertEquals("2026-12-17T11:00:01Z", sent.s("ts"))
+        assertEquals("edited on the Kindle", r.notes.single().body)
+        // And it then stays put.
+        val again = StackDoc.merge(r.doc, StackDoc.Local(emptyList(), emptyList(), r.notes, "p", tasks), utc)
+        assertFalse(again.docChanged)
+    }
+
+    @Test fun aNoteWrittenOnTheKindleInATaskComesToThatTask() {
+        val cloud = json("""{"v":1,"notes":{"k:a:1":{"b":"From Kindle","k":"a","t":"hi","tid":"t1","tk":"Chapter 3","src":"kindle","ts":"2026-12-17T09:00:00Z"}},"cards":{}}""")
+        val n = StackDoc.merge(cloud, StackDoc.Local(emptyList(), emptyList(), emptyList(), "p", tasks), utc).notes.single()
+        assertEquals("t1", n.taskId); assertEquals("h1", n.habitId); assertEquals("p1", n.phaseId)
+    }
 }

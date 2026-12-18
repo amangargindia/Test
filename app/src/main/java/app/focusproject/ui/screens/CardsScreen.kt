@@ -1,6 +1,7 @@
 package app.focusproject.ui.screens
 
 import app.focusproject.ui.ConfirmDelete
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.TaskAlt
@@ -132,6 +134,7 @@ fun CardsScreen(vm: AppViewModel, nav: NavHostController) {
     Scaffold(
         topBar = {
             TopAppBar(title = { Text("Flashcards") }, actions = {
+                IconButton(onClick = { nav.navigate(Routes.CARD_STATS) }) { Icon(Icons.Outlined.BarChart, "Statistics") }
                 IconButton(onClick = { settings = true }) { Icon(Icons.Outlined.Settings, "Study settings") }
             })
         },
@@ -491,6 +494,18 @@ fun StudyScreen(vm: AppViewModel, nav: NavHostController, scope: String) {
     var shownAt by remember { mutableLongStateOf(0L) }
     var again by remember { mutableIntStateOf(0) }
     var total by remember { mutableIntStateOf(0) }
+    // Study time goes to the project's "Reviewing flashcards" habit: the time before each answer, at most a
+    // minute per card (as Anki counts it), so a card left open while away does not count.
+    val started = remember { System.currentTimeMillis() }
+    var activeMs by remember { mutableLongStateOf(0L) }
+    var answers by remember { mutableIntStateOf(0) }
+    val latest by androidx.compose.runtime.rememberUpdatedState(Triple(project?.id, activeMs, answers))
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            val (pid, ms, n) = latest
+            if (pid != null && ms > 0) vm.app.appScope.launch { runCatching { vm.repo.recordReviewTime(pid, started, ms, n) } }
+        }
+    }
     LaunchedEffect(scope, project?.id) {
         val now = System.currentTimeMillis()
         val pool = when {
@@ -563,6 +578,7 @@ fun StudyScreen(vm: AppViewModel, nav: NavHostController, scope: String) {
                         val click = {
                             vm.run {
                                 val took = System.currentTimeMillis() - shownAt
+                                activeMs += took.coerceAtMost(60_000L); answers++
                                 val next = vm.repo.reviewCard(c.id, g, durationMs = took)
                                 if (g == Fsrs.AGAIN) again++
                                 val now = System.currentTimeMillis()

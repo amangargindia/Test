@@ -98,7 +98,7 @@ private val VERSION = longPreferencesKey("version")
 /** Refreshes every widget shortly after data changes (several quick changes cause one refresh). */
 object WidgetUpdater {
     private var job: Job? = null
-    private val all: List<GlanceAppWidget> get() = listOf(TimerWidget(), TodayWidget(), TasksWidget(), CardsWidget(), QuickWidget())
+    private val all: List<GlanceAppWidget> get() = listOf(TimerWidget(), TodayWidget(), TasksWidget(), CardsWidget(), QuickWidget(), CalendarWidget())
 
     fun request(app: FocusApp, delayMs: Long = 1200) {
         synchronized(this) {
@@ -524,7 +524,7 @@ class TasksWidget : GlanceAppWidget() {
                         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(GlanceModifier.defaultWeight().clickable(openApp(context, route = Routes.PLAN))) {
                                 Title(s.phase, 16.sp)
-                                Label("${s.items.size} open" + (if (s.waiting > 0) ", ${s.waiting} locked" else "") + "  ·  ${s.done} of ${s.total} done")
+                                Label("${s.items.size} open  ·  ${s.done} of ${s.total} done")
                             }
                             CircleIconButton(ImageProvider(R.drawable.ic_w_add), "Plan a task", openApp(context, route = Routes.ROADMAP),
                                 backgroundColor = GlanceTheme.colors.secondaryContainer, contentColor = GlanceTheme.colors.onSecondaryContainer)
@@ -696,3 +696,88 @@ class QuickWidget : GlanceAppWidget() {
 }
 
 class QuickWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = QuickWidget() }
+
+// =============================== Calendar ===============================
+
+/** This month as a heat map of focus time, with a dot on days that have tasks due. Tap to open the calendar. */
+class CalendarWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
+    private data class State(val month: java.time.YearMonth, val weeks: List<List<LocalDate>>, val levels: Map<LocalDate, Int>,
+                             val due: Set<LocalDate>, val total: Long, val seed: Color)
+
+    private suspend fun load(context: Context): State {
+        val a = app(context)
+        val dao = a.repo.dao
+        val project = dao.activeProject()
+        val month = java.time.YearMonth.now()
+        val weeks = app.focusproject.stats.DayTotals.grid(month)
+        val from = weeks.first().first(); val to = weeks.last().last()
+        val rows = dao.observeSegmentRows(startOfDay(from), startOfDay(to.plusDays(1))).first().filter { it.projectId == project?.id }
+        val focus = app.focusproject.stats.DayTotals.focusByDay(rows, from, to, System.currentTimeMillis())
+        val tasks = project?.let { dao.allTasksOfProject(it.id) }.orEmpty().filter { it.status != TaskStatus.DONE }
+        val due = app.focusproject.stats.DayTotals.dueByDay(tasks).keys
+        return State(month, weeks, focus.mapValues { app.focusproject.stats.DayTotals.level(it.value) }, due,
+            focus.filterKeys { it.month == month.month }.values.sum(), Color((project?.color ?: 0xFF4F6D7AL).toInt()))
+    }
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val colors = colors(context)
+        provideContent {
+            Themed(colors) {
+                val s = rememberWidgetData { load(context) } ?: return@Themed Loading()
+                val size = LocalSize.current
+                val light = dynamicColorScheme(s.seed, false, style = PaletteStyle.Fidelity)
+                val dark = dynamicColorScheme(s.seed, true, style = PaletteStyle.Fidelity)
+                fun heat(level: Int): ColorProvider = when (level) {
+                    0 -> androidx.glance.color.ColorProvider(light.surfaceVariant.copy(alpha = 0.6f), dark.surfaceVariant.copy(alpha = 0.6f))
+                    1 -> androidx.glance.color.ColorProvider(light.primary.copy(alpha = 0.22f), dark.primary.copy(alpha = 0.25f))
+                    2 -> androidx.glance.color.ColorProvider(light.primary.copy(alpha = 0.42f), dark.primary.copy(alpha = 0.45f))
+                    3 -> androidx.glance.color.ColorProvider(light.primary.copy(alpha = 0.68f), dark.primary.copy(alpha = 0.7f))
+                    else -> androidx.glance.color.ColorProvider(light.primary, dark.primary)
+                }
+                val today = LocalDate.now()
+                val cellH = ((size.height.value - 58) / s.weeks.size).coerceIn(12f, 44f)
+                Panel(GlanceModifier.clickable(openApp(context, route = Routes.CALENDAR))) {
+                    Column(GlanceModifier.fillMaxSize()) {
+                        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Title(s.month.format(java.time.format.DateTimeFormatter.ofPattern("MMMM")), 15.sp, GlanceModifier.defaultWeight())
+                            Label(if (s.total > 0) "${fmt(s.total)} focused" else "No focus yet", 11.sp)
+                        }
+                        Spacer(GlanceModifier.height(4.dp))
+                        Row(GlanceModifier.fillMaxWidth()) {
+                            java.time.DayOfWeek.entries.forEach { d ->
+                                Box(GlanceModifier.defaultWeight(), contentAlignment = Alignment.Center) {
+                                    Label(d.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault()), 10.sp)
+                                }
+                            }
+                        }
+                        s.weeks.forEach { week ->
+                            Row(GlanceModifier.fillMaxWidth()) {
+                                week.forEach { d ->
+                                    val level = s.levels[d] ?: 0
+                                    val inMonth = d.month == s.month.month
+                                    Box(GlanceModifier.defaultWeight().height(cellH.dp).padding(1.5.dp)) {
+                                        Box(GlanceModifier.fillMaxSize().cornerRadius(5.dp).background(if (inMonth) heat(level) else ColorProvider(Color.Transparent)),
+                                            contentAlignment = Alignment.Center) {
+                                            if (inMonth) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                if (cellH >= 22) Label("${d.dayOfMonth}", 10.sp,
+                                                    if (d == today) GlanceTheme.colors.primary.takeIf { level < 3 } ?: GlanceTheme.colors.onPrimary
+                                                    else if (level >= 3) GlanceTheme.colors.onPrimary else GlanceTheme.colors.onSurfaceVariant,
+                                                    bold = d == today)
+                                                if (d in s.due) Box(GlanceModifier.size(4.dp).cornerRadius(2.dp)
+                                                    .background(if (d.isBefore(today)) GlanceTheme.colors.error else GlanceTheme.colors.tertiary)) {}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+class CalendarWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = CalendarWidget() }

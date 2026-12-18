@@ -67,7 +67,9 @@ import app.focusproject.ui.SectionTitle
 import app.focusproject.ui.backOrHome
 import app.focusproject.ui.formatDate
 import app.focusproject.ui.formatTime
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @SuppressLint("BatteryLife")
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -80,14 +82,18 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
     @Suppress("UNUSED_VARIABLE") val tick by prefs.changes.collectAsState() // recompose when settings change
 
     // ---------- backup ----------
-    var backups by remember { mutableStateOf(app.backup.listAll()) }
+    // Listing the backup folder is slow (one storage query per file), so it happens off the main
+    // thread and only when the restore list is opened.
+    var backups by remember { mutableStateOf(emptyList<BackupManager.BackupEntry>()) }
+    var backupsLoading by remember { mutableStateOf(false) }
+    fun reloadBackups() { backupsLoading = true; scope.launch { backups = withContext(Dispatchers.IO) { app.backup.listAll() }; backupsLoading = false } }
     var showRestore by remember { mutableStateOf(false) }
     var pendingRestore by remember { mutableStateOf<(suspend () -> app.focusproject.data.Snapshot)?>(null) }
     var busy by remember { mutableStateOf(false) }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) {
             app.backup.setFolder(uri)
-            scope.launch { app.backup.backup(BackupManager.KIND_MANUAL); backups = app.backup.listAll() }
+            scope.launch { app.backup.backup(BackupManager.KIND_MANUAL); reloadBackups() }
         }
     }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -99,7 +105,7 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
     }
 
     // ---------- calendar ----------
-    var calendars by remember { mutableStateOf(app.calendar.calendars()) }
+    var calendars by remember { mutableStateOf(emptyList<CalendarSync.CalendarInfo>()) }
     var calPermission by remember { mutableStateOf(app.calendar.hasPermission()) }
     var showCalendars by remember { mutableStateOf(false) }
     val calPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -129,8 +135,11 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
             Gap(8)
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
-                    val folder = app.backup.folder()
-                    Text(if (folder != null) "Backup folder: ${folder.name ?: "connected"}" else "No backup folder connected",
+                    val folderName by androidx.compose.runtime.produceState<String?>(null, tick) {
+                        value = withContext(Dispatchers.IO) { app.backup.folder()?.let { it.name ?: "connected" } }
+                    }
+                    val folder = folderName
+                    Text(if (folder != null) "Backup folder: $folder" else "No backup folder connected",
                         style = MaterialTheme.typography.titleSmall,
                         color = if (folder != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
                     val last = prefs.lastBackupAt
@@ -147,13 +156,13 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                             busy = true
                             scope.launch {
                                 val err = app.backup.backup(BackupManager.KIND_MANUAL)
-                                backups = app.backup.listAll(); busy = false
+                                reloadBackups(); busy = false
                                 vm.toast(err?.let { "Saved in app storage. Folder: $it" } ?: "Backup saved")
                             }
                         }) { Text("Back up now") }
                     }
                     Row {
-                        TextButton(onClick = { backups = app.backup.listAll(); showRestore = true }) { Text("Restore a backup") }
+                        TextButton(onClick = { reloadBackups(); showRestore = true }) { Text("Restore a backup") }
                         TextButton(onClick = { pickFile.launch(arrayOf("application/json", "*/*")) }) { Text("Restore from file") }
                     }
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -336,7 +345,7 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
         onDismissRequest = { showRestore = false },
         title = { Text("Restore a backup") },
         text = {
-            if (backups.isEmpty()) Text("No backups yet.") else LazyColumn(Modifier.heightIn(max = 420.dp)) {
+            if (backupsLoading && backups.isEmpty()) Text("Loading backups...") else if (backups.isEmpty()) Text("No backups yet.") else LazyColumn(Modifier.heightIn(max = 420.dp)) {
                 items(backups) { e ->
                     Column(Modifier.fillMaxWidth().clickable { showRestore = false; pendingRestore = { app.backup.read(e) } }.padding(vertical = 10.dp)) {
                         Text("${formatDate(e.time)} ${formatTime(e.time)}", style = MaterialTheme.typography.titleSmall)
@@ -356,7 +365,7 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                 pendingRestore = null
                 scope.launch {
                     runCatching { app.backup.restore(loader()) }
-                        .onSuccess { vm.toast("Restored"); backups = app.backup.listAll() }
+                        .onSuccess { vm.toast("Restored"); reloadBackups() }
                         .onFailure { vm.toast("Restore failed: ${it.message}") }
                 }
             }) { Text("Restore") } },

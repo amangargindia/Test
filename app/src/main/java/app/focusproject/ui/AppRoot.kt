@@ -6,6 +6,8 @@ import app.focusproject.ui.screens.RewardEarnedDialog
 import app.focusproject.ui.screens.RoadmapScreen
 import app.focusproject.ui.screens.AiCardsScreen
 import app.focusproject.ui.screens.TimelineScreen
+import app.focusproject.ui.screens.CalendarScreen
+import app.focusproject.ui.screens.CardStatsScreen
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -86,6 +88,8 @@ object Routes {
     const val VOICE = "voice"
     const val ROADMAP = "roadmap"
     const val TIMELINE = "timeline"
+    const val CALENDAR = "calendar"
+    const val CARD_STATS = "card_stats"
     const val AI_CARDS = "ai_cards"
     const val TRASH = "trash"
     fun deck(deckId: String) = "deck/$deckId"
@@ -215,6 +219,8 @@ fun AppRoot(activity: MainActivity) {
             composable(Routes.VOICE) { VoiceSettingsScreen(vm, nav) }
             composable(Routes.ROADMAP) { RoadmapScreen(vm, nav) }
             composable(Routes.TIMELINE) { TimelineScreen(vm, nav) }
+            composable(Routes.CALENDAR) { CalendarScreen(vm, nav) }
+            composable(Routes.CARD_STATS) { CardStatsScreen(vm, nav) }
             composable(Routes.AI_CARDS) { AiCardsScreen(vm, nav) }
             composable(Routes.TRASH) { TrashScreen(vm, nav) }
             composable("start/{taskId}") { e -> StartSessionScreen(vm, nav, e.arguments?.getString("taskId")!!) }
