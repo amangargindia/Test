@@ -213,7 +213,8 @@ private data class Summary(
 
 private suspend fun todayFocus(a: FocusApp, now: Long): Long {
     val w = Stats.window(Period.DAY, LocalDate.now())
-    val rows = a.repo.dao.observeSegmentRows(w.from, w.to).first()
+    val pid = a.repo.dao.activeProject()?.id
+    val rows = a.repo.dao.observeSegmentRows(w.from, w.to).first().filter { it.projectId == pid }
     return rows.filter { it.type == SegmentType.FOCUS }.sumOf { minOf(it.endedAt ?: now, w.to) - maxOf(it.startedAt, w.from) }.coerceAtLeast(0)
 }
 
@@ -284,12 +285,12 @@ class TimerWidget : GlanceAppWidget() {
         val locks = Unlocks.locks(all, dao.dependencies(), dao.taskTimes().associateBy { it.taskId })
         val habits = all.map { it.habitId }.distinct().mapNotNull { dao.habit(it) }.associateBy { it.id }
         // Suggestions: the last task worked on, then overdue and due tasks, then the rest in plan order.
-        val lastId = dao.observeSessions().first().firstOrNull()?.taskId
+        val lastId = dao.observeSessions().first().firstOrNull { it.projectId == project?.id }?.taskId
         val today = startOfDay(LocalDate.now())
         val next = all.filter { it.status != TaskStatus.DONE && it.id !in locks && it.id != s?.taskId && it.phaseId == project?.selectedPhaseId }
             .sortedWith(compareBy({ it.id != lastId }, { it.dueDate ?: Long.MAX_VALUE }, { it.sortOrder }))
             .take(3).map { Next(it.id, it.title, habits[it.habitId]?.color?.let { c -> Color(c.toInt()) }) }
-        val streak = Stats.streaks(dao.observeSegmentRows(0, Long.MAX_VALUE).first(), LocalDate.now(), now).first
+        val streak = Stats.streaks(dao.observeSegmentRows(0, Long.MAX_VALUE).first().filter { it.projectId == project?.id }, LocalDate.now(), now).first
         if (s == null) return State(false, false, "", "", null, "", 0, false, todayFocus(a, now), streak, next)
         val task = dao.task(s.taskId)
         val habit = dao.habit(s.habitId)

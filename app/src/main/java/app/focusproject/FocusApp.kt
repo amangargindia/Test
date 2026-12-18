@@ -76,6 +76,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
             prefs.lastVersionCode = BuildConfig.VERSION_CODE
             timer.restoreAfterProcessStart()
             runCatching { repo.convertCardsToFsrs() }
+            if (!prefs.reviewTimeRepaired) runCatching { repo.repairReviewTimeProjects(); prefs.reviewTimeRepaired = true }
             calendar.requestSync()
             if (prefs.apiEnabled) app.focusproject.api.ApiService.sync(this@FocusApp)
         }

@@ -118,8 +118,8 @@ fun StatsScreen(vm: AppViewModel, nav: NavHostController) {
             Stats.compute(scoped, sessions, reviews, Window(prev.from, to, prev.startDate, end), now)
         }
     }
-    val deep = remember(result, previous, taskById, cardReviews) {
-        Insights.compute(result, window, sessions, reviews, taskById.values, cardReviews, previous, habitById.mapValues { it.value.name }, now)
+    val deep = remember(result, previous, taskById, cardReviews, project?.id) {
+        Insights.compute(result, window, sessions, reviews, taskById.values.filter { it.projectId == project?.id }, cardReviews, previous, habitById.mapValues { it.value.name }, now)
     }
     val streaks = remember(allRows, now) { Stats.streaks(allRows, now = now) }
     val primary = MaterialTheme.colorScheme.primary

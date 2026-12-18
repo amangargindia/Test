@@ -162,21 +162,19 @@ class Actions(private val app: FocusApp) {
 
     private suspend fun statsJson(period: Period, anchor: LocalDate): JsonObject {
         val project = dao.activeProject()
-        val all = dao.observeSegmentRows(0, Long.MAX_VALUE).first()
-        val rows = when (period) {
-            Period.PHASE -> all.filter { it.phaseId == project?.selectedPhaseId }
-            Period.PROJECT -> all.filter { it.projectId == project?.id }
-            else -> all
-        }
+        // Every period covers the active project only, as on the Stats screen.
+        val all = dao.observeSegmentRows(0, Long.MAX_VALUE).first().filter { it.projectId == project?.id }
+        val rows = if (period == Period.PHASE) all.filter { it.phaseId == project?.selectedPhaseId } else all
         val now = System.currentTimeMillis()
         val window = if (period == Period.PHASE || period == Period.PROJECT) Stats.spanOf(rows, now) else Stats.window(period, anchor)
-        val sessions = dao.observeSessions().first()
+        val sessions = dao.observeSessions().first().filter { it.projectId == project?.id }
         val reviews = dao.observeReviews().first().associateBy { it.sessionId }
         val r = Stats.compute(rows, sessions, reviews, window, now)
         val prev = Insights.previousWindow(period, anchor)?.let { Stats.compute(rows, sessions, reviews, it, now) }
         val habits = dao.allHabits().associateBy { it.id }
-        val tasks = dao.observeAllTasks().first()
-        val d = Insights.compute(r, window, sessions, reviews, tasks, dao.observeCardReviews().first(), prev, habits.mapValues { it.value.name }, now)
+        val tasks = dao.observeAllTasks().first().filter { it.projectId == project?.id }
+        val cardIds = project?.let { dao.cardsOfProject(it.id) }.orEmpty().map { it.id }.toHashSet()
+        val d = Insights.compute(r, window, sessions, reviews, tasks, dao.observeCardReviews().first().filter { it.cardId in cardIds }, prev, habits.mapValues { it.value.name }, now)
         val byTaskName = tasks.associateBy { it.id }
         return buildJsonObject {
             put("period", period.name); put("from", window.startDate.toString()); put("to", window.endDate.toString())
@@ -241,7 +239,7 @@ class Actions(private val app: FocusApp) {
             val p = dao.activeProject()
             val now = System.currentTimeMillis()
             val today = Stats.window(Period.DAY, LocalDate.now())
-            val todayMs = dao.observeSegmentRows(today.from, today.to).first().filter { it.type == "FOCUS" }
+            val todayMs = dao.observeSegmentRows(today.from, today.to).first().filter { it.type == "FOCUS" && it.projectId == p?.id }
                 .sumOf { minOf(it.endedAt ?: now, today.to) - maxOf(it.startedAt, today.from) }
             buildJsonObject {
                 put("app_version", BuildConfig.VERSION_NAME); put("now", iso(now)); put("time_zone", ZoneId.systemDefault().id)

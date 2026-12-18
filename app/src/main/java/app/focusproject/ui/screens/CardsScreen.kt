@@ -518,13 +518,15 @@ fun StudyScreen(vm: AppViewModel, nav: NavHostController, scope: String) {
     // Study time goes to the project's "Reviewing flashcards" habit: the time before each answer, at most a
     // minute per card (as Anki counts it), so a card left open while away does not count.
     val started = remember { System.currentTimeMillis() }
-    var activeMs by remember { mutableLongStateOf(0L) }
-    var answers by remember { mutableIntStateOf(0) }
-    val latest by androidx.compose.runtime.rememberUpdatedState(Triple(project?.id, activeMs, answers))
+    // Time and answers per project: each card's time goes to the project its deck belongs to, never to whichever
+    // project happens to be active when the screen closes.
+    val perProject = remember { java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Int>>() }
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose {
-            val (pid, ms, n) = latest
-            if (pid != null && ms > 0) vm.app.appScope.launch { runCatching { vm.repo.recordReviewTime(pid, started, ms, n) } }
+            val totals = perProject.toMap()
+            vm.app.appScope.launch {
+                totals.forEach { (pid, v) -> if (v.first > 0) runCatching { vm.repo.recordReviewTime(pid, started, v.first, v.second) } }
+            }
         }
     }
     LaunchedEffect(scope, project?.id) {
@@ -599,8 +601,12 @@ fun StudyScreen(vm: AppViewModel, nav: NavHostController, scope: String) {
                         val click = {
                             vm.run {
                                 val took = System.currentTimeMillis() - shownAt
-                                activeMs += took.coerceAtMost(60_000L); answers++
                                 val next = vm.repo.reviewCard(c.id, g, durationMs = took)
+                                // The answer is saved first; then its time is added to its card's project.
+                                runCatching {
+                                    val pid = c.deckId?.let { vm.repo.dao.deck(it)?.projectId } ?: project?.id
+                                    if (pid != null) perProject.merge(pid, took.coerceAtMost(60_000L) to 1) { x, y -> (x.first + y.first) to (x.second + y.second) }
+                                }
                                 if (g == Fsrs.AGAIN) again++
                                 val now = System.currentTimeMillis()
                                 q.answer(c, next, now)

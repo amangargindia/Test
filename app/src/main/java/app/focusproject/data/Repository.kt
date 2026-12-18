@@ -435,6 +435,29 @@ class Repository(private val db: AppDatabase) {
     }
 
     /**
+     * Before 1.11.2 flashcard study time went to the project that was active when the study screen closed, so it
+     * could land in a project whose cards were never studied. This moves each such session to the project whose
+     * cards were answered in it (most answers wins). Run once. Returns the number of sessions moved.
+     */
+    suspend fun repairReviewTimeProjects(): Int {
+        val deckProject = dao.allDecks().associate { it.id to it.projectId }
+        val cardProject = dao.allCards().mapNotNull { c -> c.deckId?.let { d -> deckProject[d]?.let { c.id to it } } }.toMap()
+        val answers = dao.allCardReviews().filter { it.deviceId != "kindle" }.sortedBy { it.at }
+        val study = dao.allSessions().filter { it.deletedAt == null && isReviewTask(it.taskId) }.sortedBy { it.startedAt }
+        var moved = 0
+        study.forEachIndexed { i, s ->
+            val until = minOf(study.getOrNull(i + 1)?.startedAt ?: Long.MAX_VALUE, s.startedAt + 6 * 3_600_000L)
+            val owner = answers.filter { it.at >= s.startedAt && it.at < until }.mapNotNull { cardProject[it.cardId] }
+                .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: return@forEachIndexed
+            if (owner == s.projectId) return@forEachIndexed
+            val h = ensureReviewHabit(owner) ?: return@forEachIndexed
+            dao.upsertSession(s.copy(projectId = owner, habitId = h.id, phaseId = h.phaseId, taskId = reviewTaskId(h.id), updatedAt = now()))
+            moved++
+        }
+        return moved
+    }
+
+    /**
      * Records [activeMs] of flashcard study, started at [startedAt], as a finished session of the project's
      * "Reviewing flashcards" habit. Skipped while the timer runs (that time already counts for the running task).
      * Returns the session, or null when nothing was recorded.

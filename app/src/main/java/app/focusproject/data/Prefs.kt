@@ -31,6 +31,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("cloudEveryHours", 1)
         set(v) { sp.edit { putInt("cloudEveryHours", v) }; bump() }
     /** Sync with the Kindle cloud each time the app is opened (at most every five minutes). */
+    /** True once old flashcard review time has been moved to the project of the cards studied (1.11.2). */
+    var reviewTimeRepaired: Boolean
+        get() = sp.getBoolean("reviewTimeRepaired", false)
+        set(v) { sp.edit { putBoolean("reviewTimeRepaired", v) } }
+
     var cloudOnOpen: Boolean
         get() = sp.getBoolean("cloudOnOpen", true)
         set(v) { sp.edit { putBoolean("cloudOnOpen", v) }; bump() }

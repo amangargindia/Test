@@ -72,6 +72,21 @@ class RepositoryTest {
         assertEquals(1, repo.dao.allSessions().count { it.habitId == h.id })
     }
 
+    @Test fun reviewTimeRecordedInTheWrongProjectIsMovedToTheCardsProject() = runBlocking {
+        val (projectA, _, taskA) = seed()
+        val card = repo.createCard(null, "hola", "hello", taskId = taskA).single()
+        val projectB = repo.createProject("Other", "", 0xFF009688, "Phase 1").id
+        // Old behaviour: cards of A studied, but the time went to B (active when the screen closed).
+        val s = repo.recordReviewTime(projectB, 1_000_000L, 90_000L, 1)!!
+        repo.dao.insertCardReview(app.focusproject.data.CardReview(cardId = card.id, at = 1_030_000L, grade = 3, intervalBefore = 0.0, intervalAfter = 1.0))
+        assertEquals(1, repo.repairReviewTimeProjects())
+        val moved = repo.dao.session(s.id)!!
+        assertEquals(projectA, moved.projectId); assertEquals(Repository.reviewHabitId(projectA), moved.habitId)
+        assertEquals(Repository.reviewTaskId(moved.habitId), moved.taskId)
+        assertEquals(0, repo.repairReviewTimeProjects())   // nothing left to move
+        Unit
+    }
+
     @Test fun kindleAnswersAreReplayedThroughFsrs() = runBlocking {
         val (projectId, _, taskId) = seed()
         val card = repo.createCard(null, "hola", "hello", taskId = taskId).single()
