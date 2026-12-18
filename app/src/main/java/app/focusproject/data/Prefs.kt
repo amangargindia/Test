@@ -193,6 +193,19 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("keepDictationAudio", true)
         set(v) { sp.edit { putBoolean("keepDictationAudio", v) }; bump() }
     /** Speed of screen changes: 1 normal, smaller is faster, 0 none. */
+    var bubble: Boolean
+        get() = sp.getBoolean("bubble", false)
+        set(v) { sp.edit { putBoolean("bubble", v) }; bump() }
+    var bubbleX: Int
+        get() = sp.getInt("bubbleX", 0)
+        set(v) { sp.edit { putInt("bubbleX", v) } }
+    var bubbleY: Int
+        get() = sp.getInt("bubbleY", 400)
+        set(v) { sp.edit { putInt("bubbleY", v) } }
+    var bubbleTaskId: String?
+        get() = sp.getString("bubbleTaskId", null)
+        set(v) { sp.edit { putString("bubbleTaskId", v) } }
+
     var animationScale: Float
         get() = sp.getFloat("animationScale", 0.5f)
         set(v) { sp.edit { putFloat("animationScale", v) }; bump() }

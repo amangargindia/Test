@@ -26,6 +26,12 @@ class MainActivity : ComponentActivity() {
         setContent { FocusTheme { AppRoot(this) } }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Coming back from the "draw over other apps" screen starts the bubble if it was asked for.
+        if ((application as FocusApp).prefs.bubble) app.focusproject.bubble.BubbleService.start(this)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)

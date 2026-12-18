@@ -79,6 +79,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
             calendar.requestSync()
             if (prefs.apiEnabled) app.focusproject.api.ApiService.sync(this@FocusApp)
         }
+        if (prefs.bubble) app.focusproject.bubble.BubbleService.start(this)
     }
 
     private fun createChannels() {

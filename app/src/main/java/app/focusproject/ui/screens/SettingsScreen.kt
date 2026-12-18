@@ -36,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Arrangement
+import app.focusproject.bubble.BubbleService
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -169,6 +170,17 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                 Column(Modifier.padding(16.dp)) {
                     ToggleRow("App colour follows the project colour", prefs.useProjectColor) { prefs.useProjectColor = it }
                     ToggleRow("Show previews for links in notes", prefs.linkPreviews) { prefs.linkPreviews = it }
+                    var bubbleOn by remember { mutableStateOf(prefs.bubble && BubbleService.canShow(ctx)) }
+                    ToggleRow("Floating bubble over other apps (timer, quick card, quick note)", bubbleOn) { on ->
+                        if (on && !BubbleService.canShow(ctx)) {
+                            ctx.startActivity(BubbleService.permissionIntent(ctx))
+                            prefs.bubble = true // starts once the permission is given and Settings is opened again
+                        } else {
+                            prefs.bubble = on
+                            if (on) BubbleService.start(ctx) else BubbleService.stop(ctx)
+                        }
+                        bubbleOn = on && BubbleService.canShow(ctx)
+                    }
                     var anim by remember { mutableStateOf(prefs.animationScale) }
                     Text("Screen animations", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
