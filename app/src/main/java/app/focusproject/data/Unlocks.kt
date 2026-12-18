@@ -62,3 +62,39 @@ object Unlocks {
     }
 }
 
+
+/**
+ * Phase dependencies: a phase stays locked until every phase in its `unlockAfter` list is done.
+ * A prerequisite that was deleted counts as done.
+ */
+object PhaseUnlocks {
+    fun prereqs(p: Phase): List<String> = p.unlockAfter.split(',').map { it.trim() }.filter { it.isNotEmpty() && it != p.id }
+
+    /** Prerequisites of [p] that are not done yet. */
+    fun waitingOn(p: Phase, phases: Collection<Phase>): List<Phase> {
+        val byId = phases.associateBy { it.id }
+        return prereqs(p).mapNotNull { byId[it] }.filter { it.deletedAt == null && it.status != PhaseStatus.DONE }
+    }
+
+    fun isLocked(p: Phase, phases: Collection<Phase>) = p.status != PhaseStatus.DONE && waitingOn(p, phases).isNotEmpty()
+
+    /** Phases that open now that [done] is finished: planned phases whose last prerequisite it was. */
+    fun openedBy(done: Phase, phases: Collection<Phase>): List<Phase> {
+        val after = phases.map { if (it.id == done.id) it.copy(status = PhaseStatus.DONE) else it }
+        return after.filter { it.deletedAt == null && it.status == PhaseStatus.PLANNED && done.id in prereqs(it) && waitingOn(it, after).isEmpty() }
+    }
+
+    /** True if [phaseId] opening after [after] would make phases wait on each other in a loop. */
+    fun wouldCycle(phaseId: String, after: Collection<String>, phases: Collection<Phase>): Boolean {
+        val edges = phases.associate { it.id to prereqs(it) }.toMutableMap()
+        edges[phaseId] = after.toList()
+        val seen = HashSet<String>()
+        val stack = ArrayDeque(after.toList())
+        while (stack.isNotEmpty()) {
+            val x = stack.removeLast()
+            if (x == phaseId) return true
+            if (seen.add(x)) edges[x]?.let { stack.addAll(it) }
+        }
+        return false
+    }
+}

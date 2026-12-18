@@ -313,9 +313,11 @@ class Actions(private val app: FocusApp) {
             enc(repo.createPhase(a.str("project_id"), a.str("name"), a.strOrNull("goal") ?: "", a.strOrNull("copy_habits_from_phase_id"), a.boolOrNull("select") ?: false, SRC_AI))
         },
         Action("select_phase", "Select the phase shown in the app.", listOf(s("project_id", "Project id", true), s("phase_id", "Phase id", true)), true) { a -> repo.selectPhase(a.str("project_id"), a.str("phase_id"), SRC_AI); ok() },
-        Action("update_phase", "Rename a phase or change its goal.", listOf(s("phase_id", "Phase id", true), s("name", "Name"), s("goal", "Goal")), true) { a ->
+        Action("update_phase", "Rename a phase, change its goal, or set the phases it opens after (comma-separated phase ids; empty for none).",
+            listOf(s("phase_id", "Phase id", true), s("name", "Name"), s("goal", "Goal"), s("unlock_after", "Phase ids this phase opens after, comma separated")), true) { a ->
             val ph = dao.phase(a.str("phase_id")) ?: throw IllegalArgumentException("Phase not found")
-            repo.updatePhase(ph.id, a.strOrNull("name") ?: ph.name, a.strOrNull("goal") ?: ph.goal, SRC_AI); ok()
+            repo.updatePhase(ph.id, a.strOrNull("name") ?: ph.name, a.strOrNull("goal") ?: ph.goal,
+                a.strOrNull("unlock_after")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }, source = SRC_AI); ok()
         },
         Action("set_phase_status", "Plan, start or finish a phase.", listOf(s("phase_id", "Phase id", true), s("status", "New status", true, listOf(PhaseStatus.PLANNED, PhaseStatus.ACTIVE, PhaseStatus.DONE))), true) { a ->
             repo.setPhaseStatus(a.str("phase_id"), a.str("status"), SRC_AI); ok()

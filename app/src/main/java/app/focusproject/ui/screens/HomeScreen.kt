@@ -70,6 +70,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
     val phase by vm.selectedPhase.collectAsStateWithLifecycle()
     val habits by vm.habits.collectAsStateWithLifecycle()
     val tasks by vm.tasks.collectAsStateWithLifecycle()
+    val locks by vm.locks.collectAsStateWithLifecycle()
     val running by vm.running.collectAsStateWithLifecycle()
     val everySession by vm.sessions.collectAsStateWithLifecycle()
     val sessions = remember(everySession, project?.id) { everySession.filter { it.projectId == project?.id } }
@@ -148,7 +149,9 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
                 }
             }
             habits.forEach { h ->
-                val open = tasks.filter { it.habitId == h.id && it.status != TaskStatus.DONE }
+                // Locked tasks wait in Plan until what they depend on is done.
+                val open = tasks.filter { it.habitId == h.id && it.status != TaskStatus.DONE && it.id !in locks }
+                val waiting = tasks.count { it.habitId == h.id && it.status != TaskStatus.DONE && it.id in locks }
                 item(key = h.id) {
                     Row(Modifier.padding(top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(habitIcon(h.icon), null, tint = h.color.asColor())
@@ -157,7 +160,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
                     }
                 }
                 if (open.isEmpty()) item(key = h.id + "-empty") {
-                    Text("No open tasks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Text(if (waiting > 0) "$waiting locked task${if (waiting == 1) "" else "s"}, waiting on others" else "No open tasks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 32.dp, bottom = 4.dp))
                 }
                 items(open, key = { it.id }) { t ->

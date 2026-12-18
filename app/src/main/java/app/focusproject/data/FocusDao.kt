@@ -161,7 +161,7 @@ interface FocusDao {
     @Query("SELECT * FROM notes WHERE habitId = :habitId AND taskId IS NULL AND deletedAt IS NULL ORDER BY pinned DESC, updatedAt DESC")
     fun observeNotesOfHabit(habitId: String): Flow<List<Note>>
 
-    @Query("SELECT * FROM cards WHERE habitId = :habitId AND deletedAt IS NULL ORDER BY createdAt")
+    @Query("SELECT * FROM cards WHERE habitId = :habitId AND taskId IS NULL AND reverseOf IS NULL AND deletedAt IS NULL ORDER BY createdAt")
     fun observeCardsOfHabit(habitId: String): Flow<List<Card>>
 
     @Query("SELECT * FROM decks WHERE habitId = :habitId AND taskId IS NULL AND deletedAt IS NULL LIMIT 1")

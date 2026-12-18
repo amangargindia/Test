@@ -90,10 +90,11 @@ class Repository(private val db: AppDatabase) {
 
     // =================== Phases ===================
 
-    suspend fun createPhase(projectId: String, name: String, goal: String, copyHabitsFromPhaseId: String?, select: Boolean, source: String = SRC_USER): Phase =
-        command("createPhase", source, mapOf("projectId" to projectId, "name" to name, "copyFrom" to copyHabitsFromPhaseId)) {
+    suspend fun createPhase(projectId: String, name: String, goal: String, copyHabitsFromPhaseId: String?, select: Boolean,
+                            source: String = SRC_USER, unlockAfter: List<String> = emptyList()): Phase =
+        command("createPhase", source, mapOf("projectId" to projectId, "name" to name, "copyFrom" to copyHabitsFromPhaseId, "unlockAfter" to unlockAfter)) {
             val order = dao.phases(projectId).size
-            val phase = Phase(projectId = projectId, name = name.trim(), goal = goal.trim(), sortOrder = order)
+            val phase = Phase(projectId = projectId, name = name.trim(), goal = goal.trim(), sortOrder = order, unlockAfter = unlockAfter.joinToString(","))
             dao.upsertPhase(phase)
             if (copyHabitsFromPhaseId != null) {
                 dao.habits(copyHabitsFromPhaseId).forEach { h ->
@@ -112,17 +113,19 @@ class Repository(private val db: AppDatabase) {
     private suspend fun selectPhaseInternal(projectId: String, phaseId: String) {
         val p = dao.project(projectId) ?: error("Project not found")
         val ph = dao.phase(phaseId) ?: error("Phase not found")
-        if (ph.status == PhaseStatus.PLANNED) dao.upsertPhase(ph.copy(status = PhaseStatus.ACTIVE, startedAt = now(), updatedAt = now()))
+        if (ph.status == PhaseStatus.PLANNED && !PhaseUnlocks.isLocked(ph, dao.phases(projectId))) dao.upsertPhase(ph.copy(status = PhaseStatus.ACTIVE, startedAt = now(), updatedAt = now()))
         dao.upsertProject(p.copy(selectedPhaseId = phaseId, updatedAt = now()))
     }
 
-    suspend fun updatePhase(id: String, name: String, goal: String, source: String = SRC_USER) =
-        command("updatePhase", source, mapOf("id" to id, "name" to name)) {
+    suspend fun updatePhase(id: String, name: String, goal: String, unlockAfter: List<String>? = null, source: String = SRC_USER) =
+        command("updatePhase", source, mapOf("id" to id, "name" to name, "unlockAfter" to unlockAfter)) {
             val ph = dao.phase(id) ?: error("Phase not found")
-            dao.upsertPhase(ph.copy(name = name.trim(), goal = goal.trim(), updatedAt = now()))
+            if (unlockAfter != null) require(!PhaseUnlocks.wouldCycle(id, unlockAfter, dao.phases(ph.projectId))) { "That would make phases wait on each other in a loop" }
+            dao.upsertPhase(ph.copy(name = name.trim(), goal = goal.trim(), unlockAfter = unlockAfter?.joinToString(",") ?: ph.unlockAfter, updatedAt = now()))
         }
 
-    suspend fun setPhaseStatus(id: String, status: String, source: String = SRC_USER) =
+    /** Sets a phase's status. Returns the phases that opened because this one is now done. */
+    suspend fun setPhaseStatus(id: String, status: String, source: String = SRC_USER): List<Phase> =
         command("setPhaseStatus", source, mapOf("id" to id, "status" to status)) {
             val ph = dao.phase(id) ?: error("Phase not found")
             val t = now()
@@ -135,6 +138,10 @@ class Repository(private val db: AppDatabase) {
                 )
             )
             if (status == PhaseStatus.DONE && ph.status != PhaseStatus.DONE) earn(RewardTarget.PHASE, ph.id, ph.name)
+            if (status != PhaseStatus.DONE) return@command emptyList()
+            PhaseUnlocks.openedBy(ph, dao.phases(ph.projectId)).map { o ->
+                o.copy(status = PhaseStatus.ACTIVE, startedAt = t, updatedAt = t).also { dao.upsertPhase(it) }
+            }
         }
 
     suspend fun deletePhase(id: String, source: String = SRC_USER) =

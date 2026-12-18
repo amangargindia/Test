@@ -215,8 +215,10 @@ fun TaskPickerDialog(vm: AppViewModel, title: String, onDismiss: () -> Unit, onP
     val project by vm.activeProject.collectAsStateWithLifecycle()
     val habitById by vm.habitById.collectAsStateWithLifecycle()
     val taskById by vm.taskById.collectAsStateWithLifecycle()
+    val locks by vm.locks.collectAsStateWithLifecycle()
     var q by remember { mutableStateOf("") }
-    val tasks = taskById.values.filter { it.projectId == project?.id && it.deletedAt == null && (q.isBlank() || it.title.contains(q, true)) }
+    var showLocked by remember { mutableStateOf(false) }
+    val tasks = taskById.values.filter { it.projectId == project?.id && it.deletedAt == null && (showLocked || it.id !in locks) && (q.isBlank() || it.title.contains(q, true)) }
         .sortedWith(compareBy({ habitById[it.habitId]?.sortOrder ?: 0 }, { it.status == "DONE" }, { it.sortOrder }))
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -224,6 +226,9 @@ fun TaskPickerDialog(vm: AppViewModel, title: String, onDismiss: () -> Unit, onP
         text = {
             Column {
                 OutlinedTextField(q, { q = it }, label = { Text("Search tasks") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (locks.isNotEmpty()) TextButton(onClick = { showLocked = !showLocked }) {
+                    Text(if (showLocked) "Hide locked tasks" else "Show ${locks.size} locked task${if (locks.size == 1) "" else "s"}")
+                }
                 Gap()
                 LazyColumn(Modifier.heightIn(max = 400.dp)) {
                     var last: String? = null

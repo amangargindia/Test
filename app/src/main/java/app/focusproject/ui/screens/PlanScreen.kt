@@ -60,6 +60,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -84,6 +87,7 @@ import androidx.navigation.NavHostController
 import app.focusproject.data.Habit
 import app.focusproject.data.Phase
 import app.focusproject.data.PhaseStatus
+import app.focusproject.data.PhaseUnlocks
 import app.focusproject.data.TaskItem
 import app.focusproject.data.TaskStatus
 import app.focusproject.ui.AppViewModel
@@ -138,7 +142,10 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
                             DropdownMenuItem(text = { Text("Reward for finishing this phase") }, onClick = { phaseMenu = false; rewardSpot = RewardSpot(app.focusproject.data.RewardTarget.PHASE, phase!!.id, phase!!.name) })
                             project?.let { p -> DropdownMenuItem(text = { Text("Reward for finishing the project") }, onClick = { phaseMenu = false; rewardSpot = RewardSpot(app.focusproject.data.RewardTarget.PROJECT, p.id, p.name) }) }
                             if (phase!!.status != PhaseStatus.DONE)
-                                DropdownMenuItem(text = { Text("Mark phase done") }, onClick = { phaseMenu = false; vm.run { vm.repo.setPhaseStatus(phase!!.id, PhaseStatus.DONE) } })
+                                DropdownMenuItem(text = { Text("Mark phase done") }, onClick = { phaseMenu = false; vm.run {
+                                    val opened = vm.repo.setPhaseStatus(phase!!.id, PhaseStatus.DONE)
+                                    if (opened.isNotEmpty()) vm.toast("Unlocked: " + opened.joinToString(", ") { it.name })
+                                } })
                             else
                                 DropdownMenuItem(text = { Text("Reopen phase") }, onClick = { phaseMenu = false; vm.run { vm.repo.setPhaseStatus(phase!!.id, PhaseStatus.ACTIVE) } })
                             DropdownMenuItem(text = { Text("Delete phase") }, onClick = {
@@ -166,10 +173,20 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
                         FilterChip(
                             selected = p.id == phase?.id,
                             onClick = { project?.let { pr -> vm.run { vm.repo.selectPhase(pr.id, p.id) } } },
-                            label = { Text(p.name + if (p.status == PhaseStatus.DONE) " (done)" else "") },
+                            label = { Text(p.name + when { p.status == PhaseStatus.DONE -> " (done)"; PhaseUnlocks.isLocked(p, phases) -> " (locked)"; else -> "" }) },
                         )
                     }
                     FilterChip(selected = false, onClick = { newPhase = true }, label = { Text("New phase") }, leadingIcon = { Icon(Icons.Outlined.Add, null) })
+                }
+                phase?.let { ph -> PhaseUnlocks.waitingOn(ph, phases).takeIf { ph.status != PhaseStatus.DONE && it.isNotEmpty() } }?.let { w ->
+                    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Lock, null)
+                            HGap(8)
+                            Text("Locked. Opens when ${w.joinToString(" and ") { it.name }} ${if (w.size == 1) "is" else "are"} done. You can still plan it.",
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                 }
                 phase?.goal?.takeIf { it.isNotBlank() }?.let {
                     Text("Goal: $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
@@ -194,6 +211,7 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
                         onToggle = { t -> vm.toggleTask(t) },
                         onTask = { editTask = it },
                         onStart = { nav.navigate(Routes.start(it.id)) },
+                        onHabitBook = { nav.navigate(Routes.habit(h.id)) },
                         onNotes = { nav.navigate(Routes.task(it.id, "notes")) },
                         onCards = { nav.navigate(Routes.task(it.id, "cards")) },
                     )
@@ -220,10 +238,11 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
             seriesFor = null
         }
     }
-    if (newPhase || editPhase != null) PhaseDialog(editPhase, phases, onDismiss = { newPhase = false; editPhase = null }) { name, goal, copyFrom ->
+    if (newPhase || editPhase != null) PhaseDialog(editPhase, phases, onDismiss = { newPhase = false; editPhase = null }) { name, goal, copyFrom, after ->
         val e = editPhase
         vm.run {
-            if (e == null) vm.repo.createPhase(project!!.id, name, goal, copyFrom, select = true) else vm.repo.updatePhase(e.id, name, goal)
+            if (e == null) vm.repo.createPhase(project!!.id, name, goal, copyFrom, select = after.isEmpty(), unlockAfter = after)
+            else vm.repo.updatePhase(e.id, name, goal, after)
         }
         newPhase = false; editPhase = null
     }
@@ -244,6 +263,7 @@ private fun HabitCard(
     noteCounts: Map<String, Int>, cardCounts: Map<String, Int>, runningTaskId: String?, canStart: Boolean, isFirst: Boolean, isLast: Boolean,
     onEdit: () -> Unit, onReward: () -> Unit, onMove: (Boolean) -> Unit, onDelete: () -> Unit, onAddTask: () -> Unit, onAddSeries: () -> Unit,
     onToggle: (TaskItem) -> Unit, onTask: (TaskItem) -> Unit, onStart: (TaskItem) -> Unit, onNotes: (TaskItem) -> Unit, onCards: (TaskItem) -> Unit,
+    onHabitBook: () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
     var showLocked by rememberSaveable(h.id) { mutableStateOf(false) }
@@ -264,9 +284,11 @@ private fun HabitCard(
                     Text("${formatDuration(total)} total  ·  ${done.size} of ${tasks.size} done",
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                IconButton(onClick = onHabitBook) { Icon(Icons.AutoMirrored.Outlined.MenuBook, "Notes and cards of ${h.name}") }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Habit options") }
                     DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { Text("Notes and flashcards") }, onClick = { menu = false; onHabitBook() })
                         DropdownMenuItem(text = { Text("Edit habit") }, onClick = { menu = false; onEdit() })
                         DropdownMenuItem(text = { Text("Reward for finishing it") }, onClick = { menu = false; onReward() })
                         DropdownMenuItem(text = { Text("Add a numbered series") }, onClick = { menu = false; onAddSeries() })
@@ -650,9 +672,12 @@ fun SeriesDialog(habit: Habit, lastTask: TaskItem?, onDismiss: () -> Unit, onSav
     )
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun PhaseDialog(existing: Phase?, phases: List<Phase>, onDismiss: () -> Unit, onSave: (String, String, String?) -> Unit) {
+fun PhaseDialog(existing: Phase?, phases: List<Phase>, onDismiss: () -> Unit, onSave: (String, String, String?, List<String>) -> Unit) {
     var name by remember { mutableStateOf(existing?.name ?: "Phase ${phases.size + 1}") }
+    var after by remember { mutableStateOf(existing?.let { PhaseUnlocks.prereqs(it) }.orEmpty().toSet()) }
+    val others = phases.filter { it.id != existing?.id && it.deletedAt == null }
     var goal by remember { mutableStateOf(existing?.goal ?: "") }
     val previous = phases.lastOrNull()
     var copy by remember { mutableStateOf(existing == null && previous != null) }
@@ -671,9 +696,22 @@ fun PhaseDialog(existing: Phase?, phases: List<Phase>, onDismiss: () -> Unit, on
                         Switch(copy, { copy = it })
                     }
                 }
+                if (others.isNotEmpty()) {
+                    Gap(12)
+                    Text("Opens after", style = MaterialTheme.typography.labelLarge)
+                    Text("This phase stays locked until the phases you pick are done, then starts by itself.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        others.forEach { o ->
+                            val loop = existing != null && o.id !in after && PhaseUnlocks.wouldCycle(existing.id, after + o.id, phases)
+                            FilterChip(o.id in after, { after = if (o.id in after) after - o.id else after + o.id }, enabled = !loop,
+                                label = { Text(o.name + if (loop) " (would loop)" else "") })
+                        }
+                    }
+                }
             }
         },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name, goal, if (copy) previous?.id else null) }) { Text("Save") } },
+        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name, goal, if (copy) previous?.id else null, after.toList()) }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

@@ -255,7 +255,7 @@ private suspend fun summary(a: FocusApp): Summary {
     val reviews = dao.observeReviews().first().associateBy { it.sessionId }
     val week = Stats.compute(rows, sessions, reviews, w, now)
     val tasks = project?.let { dao.allTasksOfProject(it.id) }.orEmpty()
-    val (due, overdue) = DueReminders.dueTasks(tasks, today)
+    val (due, overdue) = DueReminders.dueTasks(tasks, today, pid?.let { a.repo.currentLocks(it).keys }.orEmpty())
     return Summary(
         week.byDay.lastOrNull()?.second ?: 0, Stats.streaks(allRows, today, now).first,
         sessions.count { it.startedAt >= startOfDay(today) }, week.goalRate, week.byDay,
@@ -668,8 +668,9 @@ class QuickWidget : GlanceAppWidget() {
             Themed(colors) {
                 val s = rememberWidgetData {
                     val a = app(context)
-                    val tasks = a.repo.dao.activeProject()?.let { a.repo.dao.allTasksOfProject(it.id) }.orEmpty()
-                    val (due, over) = DueReminders.dueTasks(tasks)
+                    val p = a.repo.dao.activeProject()
+                    val tasks = p?.let { a.repo.dao.allTasksOfProject(it.id) }.orEmpty()
+                    val (due, over) = DueReminders.dueTasks(tasks, locked = p?.let { a.repo.currentLocks(it.id).keys }.orEmpty())
                     State(studyQueue(a)?.remaining ?: 0, due.size + over.size)
                 } ?: State(0, 0)
                 val narrow = LocalSize.current.width < 220.dp

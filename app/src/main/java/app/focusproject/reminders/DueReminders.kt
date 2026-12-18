@@ -39,18 +39,18 @@ object DueReminders {
     }
 
     /** Due today, then overdue, of open tasks with a due date. */
-    fun dueTasks(tasks: List<TaskItem>, today: LocalDate = LocalDate.now()): Pair<List<TaskItem>, List<TaskItem>> {
+    fun dueTasks(tasks: List<TaskItem>, today: LocalDate = LocalDate.now(), locked: Set<String> = emptySet()): Pair<List<TaskItem>, List<TaskItem>> {
         val zone = ZoneId.systemDefault()
         val start = today.atStartOfDay(zone).toInstant().toEpochMilli()
         val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val open = tasks.filter { it.deletedAt == null && it.status != TaskStatus.DONE && it.dueDate != null }
+        val open = tasks.filter { it.deletedAt == null && it.status != TaskStatus.DONE && it.dueDate != null && it.id !in locked }
         return open.filter { it.dueDate!! in start until end } to open.filter { it.dueDate!! < start }.sortedBy { it.dueDate }
     }
 
     suspend fun notify(context: Context) {
         val app = context.applicationContext as FocusApp
         val project = app.repo.dao.activeProject() ?: return
-        val (today, overdue) = dueTasks(app.repo.dao.allTasksOfProject(project.id))
+        val (today, overdue) = dueTasks(app.repo.dao.allTasksOfProject(project.id), locked = app.repo.currentLocks(project.id).keys)
         if (today.isEmpty() && overdue.isEmpty()) return
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Due dates", NotificationManager.IMPORTANCE_DEFAULT))

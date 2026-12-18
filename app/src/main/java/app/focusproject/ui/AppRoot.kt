@@ -55,6 +55,7 @@ import app.focusproject.ui.screens.VoiceSettingsScreen
 import app.focusproject.ui.screens.LogDetailScreen
 import app.focusproject.ui.screens.LogsScreen
 import app.focusproject.ui.screens.NoteEditorScreen
+import app.focusproject.ui.screens.HabitBookScreen
 import app.focusproject.ui.screens.CardsScreen
 import app.focusproject.ui.screens.DeckScreen
 import app.focusproject.ui.screens.CardEditorScreen
@@ -80,6 +81,7 @@ object Routes {
     fun note(noteId: String, taskId: String? = null, title: String? = null, voice: Boolean = false, ai: Boolean = false, habitId: String? = null) =
         "note/$noteId?taskId=${taskId ?: ""}&title=${android.net.Uri.encode(title ?: "")}&voice=${if (voice) "1" else ""}&ai=${if (ai) "1" else ""}&habitId=${habitId.orEmpty()}"
     fun notebook(taskId: String) = "notebook/$taskId"
+    fun habit(habitId: String) = "habit/$habitId"
     const val CARDS = "cards"
     const val VOICE = "voice"
     const val ROADMAP = "roadmap"
@@ -233,6 +235,7 @@ fun AppRoot(activity: MainActivity) {
             }
             composable("assistant/{taskId}") { e -> CardAssistantScreen(vm, nav, e.arguments?.getString("taskId")!!) }
             composable("study/{deckId}") { e -> StudyScreen(vm, nav, e.arguments?.getString("deckId")!!) }
+            composable("habit/{habitId}") { e -> HabitBookScreen(vm, nav, e.arguments?.getString("habitId")!!) }
             composable("notebook/{taskId}") { e -> TaskScreen(vm, nav, e.arguments?.getString("taskId")!!, "notes") }
             composable("log/{sessionId}") { e -> LogDetailScreen(vm, nav, e.arguments?.getString("sessionId")!!) }
             composable("cinematic/{projectId}") { e -> CinematicScreen(vm, nav, e.arguments?.getString("projectId")!!) }
