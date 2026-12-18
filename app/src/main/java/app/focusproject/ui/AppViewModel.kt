@@ -47,11 +47,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     val habits: StateFlow<List<Habit>> = StateFlowOf(
-        selectedPhase.flatMapLatest { ph -> if (ph == null) flowOf(emptyList()) else dao.observeHabits(ph.id) }, emptyList(),
+        selectedPhase.flatMapLatest { ph -> if (ph == null) flowOf(emptyList()) else dao.observeHabits(ph.id).map { l -> l.sortedByDescending { it.starred } } }, emptyList(),
     )
 
     val tasks: StateFlow<List<TaskItem>> = StateFlowOf(
-        selectedPhase.flatMapLatest { ph -> if (ph == null) flowOf(emptyList()) else dao.observeTasksOfPhase(ph.id) }, emptyList(),
+        selectedPhase.flatMapLatest { ph -> if (ph == null) flowOf(emptyList()) else dao.observeTasksOfPhase(ph.id).map { l -> l.sortedByDescending { it.starred } } }, emptyList(),
     )
 
     /** Lookup tables, including deleted items, so old logs always show names. */

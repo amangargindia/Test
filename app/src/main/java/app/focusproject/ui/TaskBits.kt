@@ -17,6 +17,8 @@ import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Style
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -63,6 +65,12 @@ fun CardsButton(count: Int, onClick: () -> Unit) {
     }
 }
 
+/** Small filled star shown before a starred task or habit. */
+@Composable
+fun StarMark(size: Int = 16) {
+    Icon(Icons.Filled.Star, "Starred", Modifier.padding(end = 4.dp).size(size.dp), tint = MaterialTheme.colorScheme.tertiary)
+}
+
 /** Chevron that folds a habit shut. */
 @Composable
 fun CollapseButton(collapsed: Boolean, name: String, onClick: () -> Unit) {
@@ -97,11 +105,12 @@ fun SubtaskChecklist(vm: AppViewModel, subs: List<Subtask>, startPadding: Int = 
 /** Top bar shown while tasks are selected with a long press. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TaskSelectionBar(count: Int, onClose: () -> Unit, onMove: () -> Unit, onDone: () -> Unit, onDelete: () -> Unit) {
+fun TaskSelectionBar(count: Int, onClose: () -> Unit, onMove: () -> Unit, onDone: () -> Unit, onDelete: () -> Unit, onStar: (() -> Unit)? = null) {
     TopAppBar(
         title = { Text("$count selected") },
         navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "End selection") } },
         actions = {
+            if (onStar != null) IconButton(onClick = onStar) { Icon(Icons.Outlined.StarOutline, "Star or unstar") }
             IconButton(onClick = onMove) { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, "Move to another habit") }
             IconButton(onClick = onDone) { Icon(Icons.Outlined.DoneAll, "Mark done") }
             IconButton(onClick = onDelete) { Icon(Icons.Outlined.DeleteOutline, "Delete") }

@@ -1,5 +1,15 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.foundation.layout.size
+
+import androidx.compose.foundation.layout.Spacer
+
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+
+import androidx.compose.material.icons.outlined.TaskAlt
+
+import androidx.compose.material.icons.outlined.Checklist
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,46 +66,88 @@ fun HabitBookScreen(vm: AppViewModel, nav: NavHostController, habitId: String) {
     val cards by remember(habitId) { vm.repo.dao.observeCardsOfHabit(habitId) }.collectAsState(emptyList())
     var deckId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(habitId, cards.size) { deckId = vm.repo.dao.deckOfHabit(habitId)?.id }
+    val noteCounts by vm.noteCounts.collectAsStateWithLifecycle()
+    val cardCounts by vm.cardCounts.collectAsStateWithLifecycle()
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    // Every task of the habit: open ones first (starred on top), then completed ones.
+    val tasks = remember(taskById, habitId) {
+        taskById.values.filter { it.habitId == habitId && it.deletedAt == null }
+            .sortedWith(compareBy<app.focusproject.data.TaskItem> { it.status == app.focusproject.data.TaskStatus.DONE }
+                .thenByDescending { it.starred }.thenBy { it.sortOrder })
+    }
+    val habitNotes = notes.filter { it.taskId == null }
     Scaffold(topBar = {
-        TopAppBar(
-            title = { Text(habit?.name ?: "Habit", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            navigationIcon = { IconButton(onClick = { nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
-        )
+        Column {
+            TopAppBar(
+                title = { Text(habit?.name ?: "Habit", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { IconButton(onClick = { nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
+            )
+            androidx.compose.material3.PrimaryTabRow(selectedTabIndex = tab) {
+                listOf("Tasks (${tasks.size})", "Habit notes (${habitNotes.size})", "Cards (${cards.size})").forEachIndexed { i, label ->
+                    androidx.compose.material3.Tab(tab == i, { tab = i }, text = { Text(label, maxLines = 1) })
+                }
+            }
+        }
     }) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 48.dp)) {
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { nav.navigate(Routes.note("new", habitId = habitId)) }, Modifier.weight(1f)) {
-                        Icon(Icons.Outlined.Add, null); Text(" Note")
-                    }
-                    OutlinedButton(onClick = { nav.navigate(Routes.card(null, "new", habitId = habitId)) }, Modifier.weight(1f)) {
-                        Icon(Icons.Outlined.Add, null); Text(" Flashcard")
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 48.dp)) {
+            when (tab) {
+                0 -> {
+                    if (tasks.isEmpty()) item { EmptyState(Icons.Outlined.Checklist, "No tasks yet", "Add tasks to this habit in Plan.") }
+                    var shownDoneHeader = false
+                    tasks.forEach { t ->
+                        val done = t.status == app.focusproject.data.TaskStatus.DONE
+                        if (done && !shownDoneHeader) { shownDoneHeader = true; item(key = "done-header") { SectionTitle("Completed") } }
+                        item(key = t.id) {
+                            Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { nav.navigate(Routes.task(t.id, "notes")) }) {
+                                Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(if (done) Icons.Outlined.TaskAlt else Icons.Outlined.RadioButtonUnchecked, if (done) "Done" else "Open",
+                                        Modifier.size(20.dp), tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(Modifier.size(12.dp))
+                                    if (t.starred) app.focusproject.ui.StarMark()
+                                    Text(t.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                        textDecoration = if (done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                                        color = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                                    app.focusproject.ui.NotesButton(noteCounts[t.id] ?: 0) { nav.navigate(Routes.task(t.id, "notes")) }
+                                    app.focusproject.ui.CardsButton(cardCounts[t.id] ?: 0) { nav.navigate(Routes.task(t.id, "cards")) }
+                                }
+                            }
+                        }
                     }
                 }
-            }
-            item { SectionTitle("Notes") }
-            if (notes.isEmpty()) item {
-                EmptyState(Icons.AutoMirrored.Outlined.MenuBook, "No habit notes", "Notes for this habit and for any of its tasks appear here.")
-            }
-            items(notes, key = { it.id }) { n -> NoteCard(n, "", n.taskId?.let { taskById[it]?.title }, null) { nav.navigate(Routes.note(n.id)) } }
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle("Flashcards", Modifier.weight(1f))
-                    deckId?.takeIf { cards.isNotEmpty() }?.let { d ->
-                        TextButton(onClick = { nav.navigate(Routes.study(d)) }) { Icon(Icons.Outlined.School, null); Text(" Study") }
+                1 -> {
+                    item {
+                        OutlinedButton(onClick = { nav.navigate(Routes.note("new", habitId = habitId)) }, Modifier.fillMaxWidth()) {
+                            Icon(Icons.Outlined.Add, null); Text(" Habit note")
+                        }
                     }
+                    if (habitNotes.isEmpty()) item {
+                        EmptyState(Icons.AutoMirrored.Outlined.MenuBook, "No habit notes", "Notes for the habit as a whole, not for one task, appear here.")
+                    }
+                    items(habitNotes, key = { it.id }) { n -> NoteCard(n, "", null, null) { nav.navigate(Routes.note(n.id)) } }
                 }
-            }
-            if (cards.isEmpty()) item {
-                EmptyState(Icons.Outlined.Style, "No habit flashcards", "Add cards here, or select text in a habit note and choose Make flashcard.")
-            }
-            items(cards, key = { it.id }) { c ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { nav.navigate(Routes.card(c.deckId, c.id)) }) {
-                    Column(Modifier.padding(14.dp)) {
-                        c.taskId?.let { taskById[it] }?.let { Text(it.title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
-                        Text(c.front, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (c.back.isNotBlank()) Text(c.back, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> {
+                    item {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(onClick = { nav.navigate(Routes.card(null, "new", habitId = habitId)) }, Modifier.weight(1f)) {
+                                Icon(Icons.Outlined.Add, null); Text(" Flashcard")
+                            }
+                            deckId?.takeIf { cards.isNotEmpty() }?.let { d ->
+                                TextButton(onClick = { nav.navigate(Routes.study(d)) }) { Icon(Icons.Outlined.School, null); Text(" Study") }
+                            }
+                        }
+                    }
+                    if (cards.isEmpty()) item {
+                        EmptyState(Icons.Outlined.Style, "No habit flashcards", "Add cards here, or select text in a habit note and choose Make flashcard.")
+                    }
+                    items(cards, key = { it.id }) { c ->
+                        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { nav.navigate(Routes.card(c.deckId, c.id)) }) {
+                            Column(Modifier.padding(14.dp)) {
+                                c.taskId?.let { taskById[it] }?.let { Text(it.title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
+                                Text(c.front, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                if (c.back.isNotBlank()) Text(c.back, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
             }

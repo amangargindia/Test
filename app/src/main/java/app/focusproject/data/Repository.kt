@@ -361,6 +361,19 @@ class Repository(private val db: AppDatabase) {
             }
         }
 
+    /** Stars or unstars tasks; starred tasks are listed first. */
+    suspend fun setTasksStarred(ids: List<String>, starred: Boolean, source: String = SRC_USER) =
+        command("setTasksStarred", source, mapOf("ids" to ids.size, "starred" to starred)) {
+            val t = now()
+            ids.forEach { id -> dao.task(id)?.takeIf { it.starred != starred }?.let { dao.upsertTask(it.copy(starred = starred, updatedAt = t)) } }
+        }
+
+    suspend fun setHabitStarred(id: String, starred: Boolean, source: String = SRC_USER) =
+        command("setHabitStarred", source, mapOf("id" to id, "starred" to starred)) {
+            val h = dao.habit(id) ?: error("Habit not found")
+            dao.upsertHabit(h.copy(starred = starred, updatedAt = now()))
+        }
+
     suspend fun deleteTasks(ids: List<String>, source: String = SRC_USER) =
         command("deleteTasks", source, mapOf("ids" to ids.size)) {
             val t = now()

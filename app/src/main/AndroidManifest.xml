@@ -121,6 +121,7 @@
 
         <receiver android:name=".timer.TimerAlarmReceiver" android:exported="false" />
         <receiver android:name=".timer.TimerActionReceiver" android:exported="false" />
+        <receiver android:name=".tts.ReadAloudNotice$StopReceiver" android:exported="false" />
         <receiver android:name=".timer.BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

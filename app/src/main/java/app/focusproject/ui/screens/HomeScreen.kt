@@ -116,6 +116,11 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
             if (selected.isNotEmpty()) app.focusproject.ui.TaskSelectionBar(selected.size,
                 onClose = { selected = emptySet() }, onMove = { moving = true },
                 onDone = { val ids = selected.toList(); selected = emptySet(); vm.run { vm.repo.setTasksDone(ids, true) } },
+                onStar = {
+                    val ids = selected.toList(); selected = emptySet()
+                    val star = ids.any { id -> tasks.firstOrNull { it.id == id }?.starred != true }
+                    vm.run { vm.repo.setTasksStarred(ids, star) }
+                },
                 onDelete = { confirmDelete = true },
             ) else TopAppBar(
                 title = { ProjectSwitcher(vm, nav, project) },
@@ -186,7 +191,10 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
                         Icon(habitIcon(h.icon), null, tint = h.color.asColor())
                         HGap(8)
                         Column(Modifier.weight(1f)) {
-                            Text(h.name, style = MaterialTheme.typography.titleMedium)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (h.starred) app.focusproject.ui.StarMark(18)
+                                Text(h.name, style = MaterialTheme.typography.titleMedium)
+                            }
                             if (shut) Text("${open.size} open task" + if (open.size == 1) "" else "s", style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -221,7 +229,10 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
                                 // Tick a task done straight from Home; it moves to Completed in Plan.
                                 androidx.compose.material3.Checkbox(checked = false, onCheckedChange = { vm.toggleTask(t) })
                                 Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
-                                    Text(t.title, style = MaterialTheme.typography.bodyLarge)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (t.starred) app.focusproject.ui.StarMark()
+                                        Text(t.title, style = MaterialTheme.typography.bodyLarge)
+                                    }
                                     if (t.status == TaskStatus.DOING) Text("In progress", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                 }
                                 NotesButton(noteCounts[t.id] ?: 0) { nav.navigate(Routes.task(t.id, "notes")) }

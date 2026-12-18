@@ -10,10 +10,10 @@ import androidx.room.RoomDatabase
     entities = [Project::class, Phase::class, Habit::class, TaskItem::class, Session::class,
         Segment::class, Review::class, Note::class, EventLog::class,
         TaskDependency::class, Deck::class, Card::class, CardReview::class, LinkPreview::class, Reward::class, Subtask::class],
-    version = 6,
+    version = 7,
     exportSchema = true,
     // Additive only: versions 2 and 6 add tables, versions 3 to 5 add columns. Every change has a tested migration.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3, spec = AppDatabase.V3::class), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3, spec = AppDatabase.V3::class), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): FocusDao

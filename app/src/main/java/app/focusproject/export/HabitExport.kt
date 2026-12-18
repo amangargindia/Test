@@ -33,6 +33,12 @@ object HabitExport {
                 subtasks[t.id].orEmpty().filter { it.deletedAt == null }.sortedBy { it.sortOrder }.map { it.title.trim() to it.done }) })
     }
 
+    /** The same document without completed tasks, descriptions or subtasks, as chosen; tasks are numbered again. */
+    fun filter(d: Doc, done: Boolean = true, descriptions: Boolean = true, subtasks: Boolean = true): Doc =
+        d.copy(items = d.items.filter { done || !it.done }.mapIndexed { i, it ->
+            it.copy(number = i + 1, description = if (descriptions) it.description else "", subtasks = if (subtasks) it.subtasks else emptyList())
+        })
+
     private val dateFmt get() = SimpleDateFormat("d MMM yyyy", Locale.getDefault())
 
     private fun details(i: Item): String = listOfNotNull(

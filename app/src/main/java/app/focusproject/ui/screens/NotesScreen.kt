@@ -101,6 +101,7 @@ import app.focusproject.ui.habitIcon
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.AddTask
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
@@ -249,14 +250,21 @@ internal fun NoteCard(n: Note, query: String, taskTitle: String?, color: Long?, 
             }
             if (snippet.text.isNotBlank()) Text(snippet, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val pictures = remember(n.body) { Regex("!\\[[^]]*]\\([^)]*\\)").findAll(n.body).count() }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                if (pictures > 0) {
+                    Icon(Icons.Outlined.Image, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.outline)
+                    Text(" $pictures  ·  ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, maxLines = 1, softWrap = false)
+                }
                 if (taskTitle != null) {
                     Icon(Icons.AutoMirrored.Outlined.MenuBook, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.outline)
                     HGap(4)
-                    Text(taskTitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-                    Text("  ·  ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                    // The place shortens with an ellipsis; the date always stays on one line.
+                    Text(taskTitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text("  ·  ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, maxLines = 1, softWrap = false)
                 }
-                Text(formatDate(n.updatedAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                Text(formatDate(n.updatedAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, maxLines = 1, softWrap = false)
             }
         }
     }

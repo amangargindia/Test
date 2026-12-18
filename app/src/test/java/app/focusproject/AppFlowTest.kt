@@ -113,8 +113,10 @@ class AppFlowTest {
         click("Save")
         waitDb { dao.activeProject()!!.selectedPhaseId!!.let { dao.habits(it).isNotEmpty() } }
         click("Add task")
-        type("Task, for example Chapter 2", "Class 6")
-        click("Save")
+        // The task sheet: title first, Save is the send button at the bottom right.
+        type("What do you need to do?", "Class 6")
+        rule.onNodeWithContentDescription("Save").performClick()
+        rule.waitForIdle()
         waitText("Class 6")
         val phaseId = runBlocking { dao.activeProject()!!.selectedPhaseId!! }
         val habit = runBlocking { dao.habits(phaseId).single { !Repository.isReviewHabit(it.id) } }

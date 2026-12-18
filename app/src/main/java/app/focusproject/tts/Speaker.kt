@@ -28,9 +28,14 @@ class Speaker(private val context: Context, private val prefs: Prefs, private va
     private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(attrs).build()
 
-    private val natural by lazy {
-        NaturalSpeaker(attrs, onIdle = { audio.abandonAudioFocusRequest(focusRequest) }, fallback = { text -> phoneSay(text) })
+    private val natural: NaturalSpeaker by lazy {
+        NaturalSpeaker(attrs, onIdle = { audio.abandonAudioFocusRequest(focusRequest); if (!naturalBusyOrPhone()) notice.hide() },
+            fallback = { text -> phoneSay(text) })
     }
+    /** Media notification with Stop while a note is read aloud. */
+    private val notice by lazy { ReadAloudNotice(context) }
+    private val phonePending = java.util.concurrent.atomic.AtomicInteger(0)
+    private fun naturalBusyOrPhone(): Boolean = phonePending.get() > 0 || (voices != null && natural.speaking)
 
     private fun phoneSay(text: String) = synchronized(this) {
         ensure()
@@ -79,9 +84,10 @@ class Speaker(private val context: Context, private val prefs: Prefs, private va
         (chosen ?: bestVoice(t))?.let { t.voice = it }
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
-            override fun onDone(id: String?) { audio.abandonAudioFocusRequest(focusRequest) }
+            override fun onDone(id: String?) { audio.abandonAudioFocusRequest(focusRequest); utteranceEnded() }
             @Deprecated("Deprecated in Java")
-            override fun onError(id: String?) { audio.abandonAudioFocusRequest(focusRequest) }
+            override fun onError(id: String?) { audio.abandonAudioFocusRequest(focusRequest); utteranceEnded() }
+            override fun onStop(id: String?, interrupted: Boolean) { utteranceEnded() }
         })
     }
 
@@ -92,8 +98,14 @@ class Speaker(private val context: Context, private val prefs: Prefs, private va
             .maxByOrNull { it.quality * 10 - it.latency + (if (it.isNetworkConnectionRequired) 0 else 1) }
     }.getOrNull()
 
+    private fun utteranceEnded() {
+        if (phonePending.decrementAndGet() <= 0) { phonePending.set(0); if (voices == null || !natural.speaking) notice.hide() }
+    }
+
+    /** Reading a note aloud (asked for by the person): shown as a media notification with Stop. */
     fun say(text: String, force: Boolean = false) {
         if (!prefs.ttsEnabled && !force) return
+        if (force && text.length > 40) runCatching { notice.show(text) }
         naturalChoice()?.let { (v, folder, p) ->
             if (natural.lastError == null) { // after a failure, the phone voice speaks until settings change
                 audio.requestAudioFocus(focusRequest)
@@ -106,10 +118,14 @@ class Speaker(private val context: Context, private val prefs: Prefs, private va
 
     private fun speakNow(text: String) {
         audio.requestAudioFocus(focusRequest)
-        tts?.speak(text, TextToSpeech.QUEUE_ADD, null, UUID.randomUUID().toString())
+        phonePending.incrementAndGet()
+        if (tts?.speak(text, TextToSpeech.QUEUE_ADD, null, UUID.randomUUID().toString()) != TextToSpeech.SUCCESS) utteranceEnded()
     }
 
-    fun stop() { tts?.stop(); if (naturalChoice() != null) natural.stop() }
+    fun stop() {
+        tts?.stop(); if (naturalChoice() != null) natural.stop()
+        phonePending.set(0); notice.hide()
+    }
 
     /** True while something is being spoken or waiting to be spoken. */
     fun isSpeaking(): Boolean = synchronized(this) { queue.isNotEmpty() } || tts?.isSpeaking == true ||

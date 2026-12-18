@@ -49,6 +49,13 @@ class TaskBatchTest {
         val text = HabitExport.text(HabitExport.doc(h.name, p.name, null, listOf(t), mapOf(t.id to repo.dao.subtasksOf(t.id))))
         assertTrue(text, text.contains("    [ ] Solve exercises\n    [x] Read chapter"))
 
+        repo.createTask(h.id, "Class 7", "Done already", null).also { repo.setTasksDone(listOf(it.id), true) }
+        val all = HabitExport.doc(h.name, p.name, null, repo.dao.tasksOfHabit(h.id).let { ts -> ts }, mapOf(t.id to repo.dao.subtasksOf(t.id)))
+        val open = HabitExport.filter(all, done = false, descriptions = false, subtasks = false)
+        assertEquals(listOf("Class 6"), open.items.map { it.title })
+        assertTrue(open.items.all { it.description.isEmpty() && it.subtasks.isEmpty() })
+        assertEquals(2, HabitExport.filter(all).items.size)
+
         val snap = repo.snapshot("test")
         assertEquals(2, snap.subtasks.size)
         repo.deleteSubtask(b.id)
@@ -84,5 +91,21 @@ class TaskBatchTest {
         val failed = runCatching { repo.deleteHabit(h.id) }.isFailure
         assertTrue(failed)
         assertEquals(null, repo.dao.habit(h.id)!!.deletedAt)
+    }
+
+    @Test fun starredTasksAndHabitsAreKeptAndBackedUp() = runBlocking {
+        val p = repo.createProject("Board exams", "", 0xFF3F51B5, "Phase 1")
+        val h = repo.createHabit(p.selectedPhaseId!!, "Mathematics", 0xFF33B679, "math")
+        val a = repo.createTask(h.id, "Class 6", "", null)
+        val b = repo.createTask(h.id, "Class 7", "", null)
+        repo.setTasksStarred(listOf(b.id), true)
+        repo.setHabitStarred(h.id, true)
+        assertTrue(repo.dao.task(b.id)!!.starred)
+        assertEquals(false, repo.dao.task(a.id)!!.starred)
+        assertTrue(repo.dao.habit(h.id)!!.starred)
+        val snap = repo.snapshot("test")
+        repo.setTasksStarred(listOf(b.id), false)
+        repo.replaceAll(snap)
+        assertTrue(repo.dao.task(b.id)!!.starred)
     }
 }

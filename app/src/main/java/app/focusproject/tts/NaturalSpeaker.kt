@@ -115,33 +115,67 @@ class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () 
         } finally { loading = false }
     }
 
-    private fun play(samples: FloatArray, rate: Int) {
-        if (samples.isEmpty()) return
-        val t = track?.takeIf { it.sampleRate == rate } ?: run {
-            track?.release()
-            // The buffer must be a whole number of samples (4 bytes each): a Piper voice at 22050 Hz gave
-            // 22050 bytes, which Android refused with "Invalid audio buffer size".
-            val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT).coerceAtLeast(0)
-            val bytes = (maxOf(min, rate) + 3) / 4 * 4
+    /** Whether [track] takes 16-bit samples (the fallback for phones that refuse float audio). */
+    private var trackPcm16 = false
+
+    /**
+     * Makes an audio track for [rate], trying the safest set-ups in turn. Some phones refused the
+     * first one with "Invalid audio buffer size", so a refusal tries the next instead of failing.
+     */
+    private fun newTrack(rate: Int): Pair<AudioTrack, Boolean> {
+        val errors = mutableListOf<String>()
+        fun build(encoding: Int, bytes: Int?): AudioTrack? = runCatching {
             AudioTrack.Builder()
                 .setAudioAttributes(attrs)
-                .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                .setBufferSizeInBytes(bytes) // about a quarter of a second
+                .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(encoding).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .apply { if (bytes != null) setBufferSizeInBytes(bytes) }
                 .setTransferMode(AudioTrack.MODE_STREAM)
-                .build().also { track = it }
+                .build().takeIf { it.state == AudioTrack.STATE_INITIALIZED } ?: error("not initialised")
+        }.onFailure { errors += it.message ?: it.javaClass.simpleName }.getOrNull()
+        fun size(encoding: Int, frame: Int): Int? {
+            val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, encoding)
+            if (min <= 0) return null
+            val want = maxOf(min, rate / 4 * frame)
+            return (want + frame - 1) / frame * frame
+        }
+        build(AudioFormat.ENCODING_PCM_FLOAT, size(AudioFormat.ENCODING_PCM_FLOAT, 4))?.let { return it to false }
+        build(AudioFormat.ENCODING_PCM_FLOAT, null)?.let { return it to false }
+        build(AudioFormat.ENCODING_PCM_16BIT, size(AudioFormat.ENCODING_PCM_16BIT, 2))?.let { return it to true }
+        build(AudioFormat.ENCODING_PCM_16BIT, null)?.let { return it to true }
+        error("The phone refused to play the voice at $rate Hz (${errors.distinct().joinToString("; ")})")
+    }
+
+    private fun play(samples: FloatArray, rate0: Int) {
+        if (samples.isEmpty()) return
+        // A voice that does not say its rate is played at the rate Piper and Kokoro voices mostly use.
+        val rate = if (rate0 in 4000..192000) rate0 else 22050
+        val t = track?.takeIf { it.sampleRate == rate } ?: run {
+            runCatching { track?.release() }
+            track = null
+            val (made, pcm16) = newTrack(rate)
+            trackPcm16 = pcm16
+            made.also { track = it }
         }
         t.play()
         val g = generation.get()
         var off = 0
         val chunk = rate / 10
+        val shorts = if (trackPcm16) ShortArray(chunk) else null
+        fun write(from: FloatArray, at: Int, n: Int): Int = if (shorts == null) t.write(from, at, n, AudioTrack.WRITE_BLOCKING) else {
+            for (k in 0 until n) shorts[k] = (from[at + k].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+            t.write(shorts, 0, n, AudioTrack.WRITE_BLOCKING)
+        }
         while (off < samples.size && g == generation.get()) {
-            val n = t.write(samples, off, minOf(chunk, samples.size - off), AudioTrack.WRITE_BLOCKING)
+            val n = write(samples, off, minOf(chunk, samples.size - off))
             if (n <= 0) break
             off += n
         }
+        // Sound came out, so an old error no longer applies.
+        if (off > 0) lastError = null
         // A short gap between sentences, then let the buffer drain.
         if (g == generation.get()) {
-            t.write(FloatArray(rate / 8), 0, rate / 8, AudioTrack.WRITE_BLOCKING)
+            val gap = FloatArray(minOf(rate / 8, chunk))
+            write(gap, 0, gap.size)
             Thread.sleep(150)
         }
     }

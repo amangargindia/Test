@@ -89,6 +89,8 @@ data class Habit(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val deletedAt: Long? = null,
+    /** Starred habits come first on Home and Plan (version 7). */
+    @androidx.room.ColumnInfo(defaultValue = "0") val starred: Boolean = false,
 )
 
 @Serializable
@@ -108,6 +110,8 @@ data class TaskItem(
     val updatedAt: Long = System.currentTimeMillis(),
     val completedAt: Long? = null,
     val deletedAt: Long? = null,
+    /** Starred tasks come first in their habit (version 7). */
+    @androidx.room.ColumnInfo(defaultValue = "0") val starred: Boolean = false,
 )
 
 @Serializable

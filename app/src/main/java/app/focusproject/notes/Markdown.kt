@@ -236,7 +236,8 @@ object Markdown {
     fun plainText(text: String): String = text.lines().joinToString(" ") { l ->
         l.replace(Regex("^\\s*(#{1,6}|>|[-*+]\\s+\\[[ xX]]|[-*+]|\\d+[.)])\\s*"), "")
     }.replace(Regex("\\[\\[([^]]+)]]"), "$1")
-        .replace(Regex("!?\\[([^]]*)]\\(([^)]*)\\)"), "$1")
+        .replace(Regex("!\\[[^]]*]\\([^)]*\\)"), " ")   // pictures are not words
+        .replace(Regex("\\[([^]]*)]\\(([^)]*)\\)"), "$1")
         .replace(Regex("(\\*\\*|__|~~|==|`)"), "")
         .replace(Regex("\\s+"), " ").trim()
 }
