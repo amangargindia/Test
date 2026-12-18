@@ -133,6 +133,8 @@ fun MarkdownView(
                         Row(if (r == 0) Modifier.background(scheme.surfaceVariant) else Modifier) {
                             (0 until cols).forEach { c ->
                                 Text(rich(row.getOrElse(c) { "" }), style = if (r == 0) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium,
+                                    textAlign = when (b.aligns.getOrNull(c)) { "center" -> androidx.compose.ui.text.style.TextAlign.Center
+                                        "right" -> androidx.compose.ui.text.style.TextAlign.End; else -> androidx.compose.ui.text.style.TextAlign.Start },
                                     modifier = Modifier.width(140.dp).padding(8.dp))
                             }
                         }

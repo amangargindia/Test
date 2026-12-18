@@ -16,7 +16,9 @@ object Markdown {
     data class Check(override val line: Int, val indent: Int, val text: String, val checked: Boolean) : Block
     data class Quote(override val line: Int, val text: String) : Block
     data class Code(override val line: Int, val lang: String, val text: String) : Block
-    data class Table(override val line: Int, val header: List<String>, val rows: List<List<String>>) : Block
+    /** [aligns] per column: "left", "center", "right" or null, from the rule line (`:--`, `:-:`, `--:`). */
+    data class Table(override val line: Int, val header: List<String>, val rows: List<List<String>>,
+                     val aligns: List<String?> = emptyList()) : Block
     data class Rule(override val line: Int) : Block
     /** A picture on its own line: `![alt](src)`. */
     data class Image(override val line: Int, val alt: String, val src: String) : Block
@@ -71,11 +73,14 @@ object Markdown {
                 line.contains('|') && i + 1 < lines.size && tableSep.matches(lines[i + 1]) -> {
                     val start = i
                     val header = cells(line)
+                    val aligns = cells(lines[i + 1]).map { c ->
+                        when { c.startsWith(':') && c.endsWith(':') -> "center"; c.endsWith(':') -> "right"; c.startsWith(':') -> "left"; else -> null }
+                    }
                     i += 2
                     val rows = ArrayList<List<String>>()
                     while (i < lines.size && lines[i].contains('|') && lines[i].isNotBlank()) { rows += cells(lines[i]); i++ }
                     i--
-                    out += Table(start, header, rows)
+                    out += Table(start, header, rows, aligns)
                 }
                 else -> {
                     val start = i

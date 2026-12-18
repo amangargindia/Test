@@ -96,5 +96,8 @@ class MegaBuildTest {
         assertFalse("code" in spoken)
         assertTrue("Some text" in spoken)
         assertTrue(Markdown.parse(md).any { it is Markdown.Image })
+        val t = Markdown.parse("| Word | Meaning | n |\n|:---|:---:|--:|\n| дом | house | 1 |\n\nafter").filterIsInstance<Markdown.Table>().single()
+        assertEquals(listOf("Word", "Meaning", "n"), t.header); assertEquals(listOf(listOf("дом", "house", "1")), t.rows)
+        assertEquals(listOf("left", "center", "right"), t.aligns)
     }
 }
