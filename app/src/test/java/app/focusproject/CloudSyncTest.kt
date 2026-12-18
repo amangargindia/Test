@@ -99,4 +99,18 @@ class CloudSyncTest {
         val e = r.doc.item("notes", "k:ab")!!
         assertEquals("edited", e["t"]!!.toString().trim('"')); assertEquals("h", e["k"]!!.toString().trim('"')); assertNotNull(e["l"])
     }
+
+    @Test fun notesWrittenOnTheKindleKeepTheirTitleBothWays() {
+        val cloud = json("""{"v":1,"notes":{"k:a:9f":{"b":"Kindle idea","k":"a","t":"Read more slowly","src":"kindle","ts":"2026-12-17T09:00:00Z"}},"cards":{}}""")
+        val r = StackDoc.merge(cloud, StackDoc.Local(emptyList(), emptyList(), emptyList(), "p"), utc)
+        val n = r.notes.single()
+        assertEquals("kn:k:a:9f", n.id); assertEquals("Kindle idea", n.title)
+        // Renamed on the Kindle later: the phone takes the new title.
+        val renamed = json("""{"v":1,"notes":{"k:a:9f":{"b":"Better title","k":"a","t":"Read more slowly","src":"kindle","ts":"2026-12-17T11:00:00Z"}},"cards":{}}""")
+        assertEquals("Better title", StackDoc.merge(renamed, StackDoc.Local(emptyList(), emptyList(), listOf(n), "p"), utc).notes.single().title)
+        // Renamed on the phone: the title goes back in "b".
+        val phone = n.copy(title = "Phone title", updatedAt = ms("2026-12-17T12:00:00Z"))
+        val e = StackDoc.merge(renamed, StackDoc.Local(emptyList(), emptyList(), listOf(phone), "p"), utc).doc.item("notes", "k:a:9f")!!
+        assertEquals("Phone title", e["b"]!!.toString().trim('"')); assertEquals("a", e["k"]!!.toString().trim('"'))
+    }
 }

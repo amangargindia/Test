@@ -155,8 +155,9 @@ class AppFlowTest {
         rule.onNodeWithContentDescription("New note").performClick()
         type("Title", "Formulas")
         rule.waitUntil(5_000) { runBlocking { dao.allNotes().isNotEmpty() } }
-        // Write with AI: without a key the dialog points to the AI writer settings.
-        rule.onNodeWithContentDescription("Write with AI").performClick()
+        // Write with AI (in the More menu): without a key the dialog points to the AI writer settings.
+        rule.onNodeWithContentDescription("More").performClick()
+        click("Write with AI")
         waitText("Add an API key in AI writer settings first")
         click("AI writer settings")
         waitText("AI writer")

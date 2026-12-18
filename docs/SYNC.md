@@ -63,6 +63,8 @@ Both sides read and write one JSON document, `stack` (format: RusReader `docs/ki
 
 * Phone cards go to `cards["a:<id>"]` (front `f`, back `k`, deck name as book `b`, ease `n`, interval `i`, reps `r`,
   due date `d`); phone notes to `notes["a:<id>"]` with kind `"a"` (title in `b`, body in `t`).
+* Notes written or edited in the Kindle's notes browser (kind `"a"`, ids `k:a:<hash>`) arrive as ordinary notes titled `b`;
+  renaming them on either side updates `b`.
 * Kindle highlights and cards come in as notes `kn:<cloud id>` and cards `kc:<cloud id>` inside decks named
   `Kindle · <book>` of the active project, and go back under their own cloud id.
 * The newer `ts` (whole seconds, UTC) wins per item; an item taken from the cloud keeps the cloud's time, so it is not

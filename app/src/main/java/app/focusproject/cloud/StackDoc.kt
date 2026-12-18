@@ -118,6 +118,11 @@ object StackDoc {
                     put("b", n.title); put("k", "a"); put("t", n.body)
                     put("src", "android"); put("ts", iso(n.updatedAt))
                 }
+                // A note written on the Kindle (kind "a") carries its title; a highlight keeps its book as "b".
+                n.id.startsWith("kn:") && e.str("k") == "a" -> buildJsonObject {
+                    e.forEach { (k, v) -> if (k !in setOf("b", "t", "ts", "src")) put(k, v) }
+                    put("b", n.title); put("t", n.body); put("src", "android"); put("ts", iso(n.updatedAt))
+                }
                 n.id.startsWith("kn:") -> withText(e, n.body, n.updatedAt)
                 else -> buildJsonObject {
                     put("b", n.title); put("k", "a"); put("t", n.body)
@@ -180,7 +185,7 @@ object StackDoc {
                 if (cid.startsWith("a:") || local.projectId == null || text.isBlank() || e.str("k") == "b") continue
                 changedNotes += Note(id = lid, projectId = local.projectId, title = kindleTitle(e), body = text, createdAt = cs * 1000, updatedAt = cs * 1000)
             } else if (cur.deletedAt == null && cs > cur.updatedAt / 1000) {
-                val own = !lid.startsWith("kn:")
+                val own = !lid.startsWith("kn:") || e.str("k") == "a"
                 changedNotes += cur.copy(title = if (own) (e.str("b") ?: cur.title) else cur.title, body = text, updatedAt = cs * 1000)
             }
         }
@@ -198,6 +203,7 @@ object StackDoc {
     private fun ls(ms: Long) = ms / 1000
 
     private fun kindleTitle(e: JsonObject): String {
+        if (e.str("k") == "a") return e.str("b")?.ifBlank { null } ?: e.str("t")?.lineSequence()?.firstOrNull()?.take(60)?.ifBlank { null } ?: "Kindle note"
         val book = e.str("b")?.ifBlank { null } ?: "Kindle"
         val loc = (e["l"] as? JsonArray)?.firstOrNull()?.let { (it as? JsonPrimitive)?.intOrNull }
         val where = loc?.let { "loc $it" } ?: e.str("p")?.let { "p. $it" }
