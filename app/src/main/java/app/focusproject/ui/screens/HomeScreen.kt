@@ -93,7 +93,9 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
     val todayRows = remember(todayEvery, project?.id) { todayEvery.filter { it.projectId == project?.id } }
     val allRows = remember(everyRow, project?.id) { everyRow.filter { it.projectId == project?.id } }
     val todayStats = remember(todayRows, sessions, reviews, now) { Stats.compute(todayRows, sessions, reviews, today, now) }
-    val streak = remember(allRows) { Stats.streaks(allRows).first }
+    val homeApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as app.focusproject.FocusApp
+    val homeOffChanges by homeApp.prefs.changes.collectAsState()
+    val streak = remember(allRows, homeOffChanges) { Stats.streaks(allRows, off = app.focusproject.data.OffDays.load(homeApp.prefs).keys).first }
     // The last 16 weeks of focus, as on the Stats screen.
     val heat = remember(allRows, sessions, reviews, today.from) {
         val end = LocalDate.now()

@@ -7,6 +7,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
@@ -207,5 +209,40 @@ object NoteLinks {
         val closing = if (after.startsWith("]]")) 2 else 0
         val out = text.substring(0, open) + "[[" + title + "]]" + after.substring(closing)
         return out to (open + title.length + 4)
+    }
+}
+
+/** Keeps a list going when Enter is pressed: `- `, `* `, `1. `, `- [ ] ` and `> ` carry over to the next line. */
+object ListContinue {
+    private val marker = Regex("^(\\s*)(?:([-*+])\\s+(?:\\[[ xX]]\\s+)?|(\\d+)([.)])\\s+|(>)\\s?)")
+
+    /**
+     * [old] is the text before the keystroke and [new] the text after it. When a single line break was typed at the end of
+     * a list line, returns the text with the next marker in place (or, on an empty item, with the marker removed so the
+     * list ends). Otherwise null, and [new] is used unchanged.
+     */
+    fun apply(old: TextFieldValue, new: TextFieldValue): TextFieldValue? {
+        if (!new.selection.collapsed || new.text.length != old.text.length + 1) return null
+        val at = new.selection.start - 1
+        if (at < 0 || new.text[at] != '\n' || new.text.removeRange(at, at + 1) != old.text) return null
+        val lineStart = new.text.lastIndexOf('\n', at - 1).let { it + 1 }
+        val line = new.text.substring(lineStart, at)
+        val m = marker.find(line) ?: return null
+        val content = line.substring(m.value.length)
+        if (content.isBlank()) {
+            // An empty item: Enter again ends the list.
+            val t = new.text.removeRange(lineStart, at + 1)
+            return TextFieldValue(t, TextRange(lineStart))
+        }
+        val next = when {
+            m.groups[5] != null -> "> "
+            m.groups[3] != null -> "${m.groupValues[1]}${m.groupValues[3].toInt() + 1}${m.groupValues[4]} "
+            else -> {
+                val box = if (Regex("^\\s*[-*+]\\s+\\[[ xX]]\\s").containsMatchIn(line)) "[ ] " else ""
+                "${m.groupValues[1]}${m.groupValues[2]} $box"
+            }
+        }
+        val t = new.text.substring(0, new.selection.start) + next + new.text.substring(new.selection.start)
+        return TextFieldValue(t, TextRange(new.selection.start + next.length))
     }
 }

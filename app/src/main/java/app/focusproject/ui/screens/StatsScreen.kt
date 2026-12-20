@@ -19,6 +19,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Card
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -121,7 +125,10 @@ fun StatsScreen(vm: AppViewModel, nav: NavHostController) {
     val deep = remember(result, previous, taskById, cardReviews, project?.id) {
         Insights.compute(result, window, sessions, reviews, taskById.values.filter { it.projectId == project?.id }, cardReviews, previous, habitById.mapValues { it.value.name }, now)
     }
-    val streaks = remember(allRows, now) { Stats.streaks(allRows, now = now) }
+    val offDaysApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as app.focusproject.FocusApp
+    val offChanges by offDaysApp.prefs.changes.collectAsState()
+    val offDays = remember(offChanges) { app.focusproject.data.OffDays.load(offDaysApp.prefs) }
+    val streaks = remember(allRows, now, offDays) { Stats.streaks(allRows, now = now, off = offDays.keys) }
     val primary = MaterialTheme.colorScheme.primary
     val habitColor = { id: String -> habitById[id]?.color?.asColor() ?: Color.Gray }
 
@@ -160,6 +167,7 @@ fun StatsScreen(vm: AppViewModel, nav: NavHostController) {
             }
 
             SummaryCard(result, previous, streaks)
+            OffDaysCard(offDaysApp.prefs, offDays)
 
             if (deep.insights.isNotEmpty()) {
                 SectionTitle("Insights")
@@ -446,6 +454,70 @@ private fun DayTimeline(r: StatsResult, habitColors: Map<String, Color>) {
                 Box(Modifier.width(12.dp).height(12.dp).background(BreakColor)); HGap(6)
                 Text("Break", style = MaterialTheme.typography.labelSmall)
             }
+        }
+    }
+}
+
+
+/** Days off with a reason: they keep the streak alive. Add one for any date, remove it again. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun OffDaysCard(prefs: app.focusproject.data.Prefs, offDays: Map<java.time.LocalDate, String>) {
+    var adding by remember { mutableStateOf(false) }
+    var all by remember { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Off days", style = MaterialTheme.typography.titleMedium)
+                    Text("A day off with a reason keeps your streak going.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = { adding = true }) { Text("Add") }
+            }
+            val shown = offDays.entries.sortedByDescending { it.key }.let { if (all) it else it.take(4) }
+            shown.forEach { (d, reason) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(d.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Text(reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    IconButton(onClick = { app.focusproject.data.OffDays.remove(prefs, d) }) { Icon(Icons.Outlined.Close, "Remove this off day") }
+                }
+            }
+            if (offDays.size > 4) TextButton(onClick = { all = !all }) { Text(if (all) "Show fewer" else "Show all ${offDays.size}") }
+        }
+    }
+    if (adding) {
+        var day by remember { mutableStateOf(java.time.LocalDate.now()) }
+        var reason by remember { mutableStateOf(app.focusproject.data.OffDays.REASONS.first()) }
+        var other by remember { mutableStateOf("") }
+        var picking by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { adding = false },
+            title = { Text("Mark a day off") },
+            text = {
+                Column {
+                    OutlinedButton(onClick = { picking = true }) { Text(day.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL))) }
+                    Gap(8)
+                    Text("Why?", style = MaterialTheme.typography.labelLarge)
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        app.focusproject.data.OffDays.REASONS.forEach { r -> FilterChip(reason == r, { reason = r }, label = { Text(r) }) }
+                    }
+                    if (reason == "Other") OutlinedTextField(other, { other = it }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true, label = { Text("Reason") })
+                }
+            },
+            confirmButton = { TextButton(onClick = {
+                app.focusproject.data.OffDays.set(prefs, day, if (reason == "Other") other.ifBlank { "Other" } else reason); adding = false
+            }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } },
+        )
+        if (picking) {
+            val st = androidx.compose.material3.rememberDatePickerState(initialSelectedDateMillis = day.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli())
+            androidx.compose.material3.DatePickerDialog(
+                onDismissRequest = { picking = false },
+                confirmButton = { TextButton(onClick = {
+                    st.selectedDateMillis?.let { day = java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate() }; picking = false
+                }) { Text("OK") } },
+                dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
+            ) { androidx.compose.material3.DatePicker(st) }
         }
     }
 }

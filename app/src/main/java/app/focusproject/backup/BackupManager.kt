@@ -80,6 +80,8 @@ class BackupManager(
                     folderError = writeFolder(name, bytes) ?: folderError
                 }
                 rotate()
+                val filesError = runCatching { mirrorFiles() }.exceptionOrNull()?.let { "Could not copy the attached files: ${it.message ?: it.javaClass.simpleName}" }
+                folderError = folderError ?: filesError
                 prefs.lastBackupAt = System.currentTimeMillis()
                 prefs.lastBackupError = folderError
                 folderError
@@ -89,6 +91,61 @@ class BackupManager(
                 msg
             }
         }
+    }
+
+    /** The folders of files that belong to the data but are not in the JSON: pictures and files in notes, source files, recordings. */
+    private fun fileRoots(): List<Pair<String, File>> = listOf(
+        "attachments" to File(context.filesDir, "attachments"),
+        "sources" to File(context.filesDir, "sources"),
+        "recordings" to File(context.filesDir, "recordings"),
+    )
+
+    private fun subdir(parent: DocumentFile, name: String): DocumentFile? = parent.findFile(name)?.takeIf { it.isDirectory } ?: parent.createDirectory(name)
+
+    /**
+     * Copies attachments, source files (PDFs and pages) and recordings into "focus-files" in the backup folder. Files
+     * already there with the same size are skipped, so each run only copies what is new. Nothing is ever deleted there.
+     */
+    private fun mirrorFiles() {
+        val dir = folder() ?: return
+        val root = subdir(dir, FILES_DIR) ?: return
+        for ((name, local) in fileRoots()) {
+            if (!local.isDirectory) continue
+            val target = subdir(root, name) ?: continue
+            for (f in local.walkTopDown().filter { it.isFile && !it.name.endsWith(".pending") }) {
+                val rel = f.relativeTo(local).path.split(File.separatorChar)
+                var d: DocumentFile? = target
+                for (part in rel.dropLast(1)) d = d?.let { subdir(it, part) }
+                if (d == null) continue
+                val existing = d.findFile(f.name)
+                if (existing != null && existing.length() == f.length()) continue
+                existing?.delete()
+                val out = d.createFile("application/octet-stream", f.name) ?: continue
+                context.contentResolver.openOutputStream(out.uri, "w")?.use { o -> f.inputStream().use { it.copyTo(o) } }
+            }
+        }
+    }
+
+    /** Brings back attachments, sources and recordings from the backup folder that this phone does not have. Returns how many. */
+    suspend fun restoreFiles(): Int = withContext(Dispatchers.IO) {
+        val dir = folder() ?: return@withContext 0
+        val root = dir.findFile(FILES_DIR)?.takeIf { it.isDirectory } ?: return@withContext 0
+        var n = 0
+        fun walk(d: DocumentFile, into: File) {
+            for (c in d.listFiles()) {
+                val nm = c.name ?: continue
+                if (nm.contains("..") || nm.contains('/')) continue
+                if (c.isDirectory) walk(c, File(into, nm).apply { mkdirs() })
+                else {
+                    val dest = File(into, nm)
+                    if (dest.exists() && dest.length() == c.length()) continue
+                    context.contentResolver.openInputStream(c.uri)?.use { i -> dest.outputStream().use { i.copyTo(it) } }
+                    n++
+                }
+            }
+        }
+        for ((name, local) in fileRoots()) root.findFile(name)?.takeIf { it.isDirectory }?.let { local.mkdirs(); walk(it, local) }
+        n
     }
 
     /** Writes a full copy to a document the user picked, for example in Google Drive. */
@@ -159,6 +216,7 @@ class BackupManager(
     suspend fun restore(snapshot: Snapshot) {
         backup(KIND_PRE_RESTORE)
         repo.replaceAll(snapshot)
+        runCatching { restoreFiles() }
         backup(KIND_AUTO)
     }
 
@@ -185,6 +243,7 @@ class BackupManager(
     }
 
     companion object {
+        const val FILES_DIR = "focus-files"
         const val KIND_AUTO = "auto"
         const val KIND_DAILY = "daily"
         const val KIND_MONTHLY = "monthly"

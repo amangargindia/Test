@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Coffee
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Stop
@@ -188,6 +189,7 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
     val now = rememberNow(250)
     var askReason by remember { mutableStateOf(false) }
     var confirmEnd by remember { mutableStateOf(false) }
+    var confirmAbandon by remember { mutableStateOf(false) }
     var editGoal by remember { mutableStateOf(false) }
 
     val request = activity.timerRequest.value
@@ -315,8 +317,18 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
             OutlinedButton(onClick = { confirmEnd = true }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
                 Icon(Icons.Outlined.Stop, null); HGap(8); Text("End session")
             }
+            TextButton(onClick = { confirmAbandon = true }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.Delete, null); HGap(8); Text("Abandon session")
+            }
         }
     }
+    if (confirmAbandon) AlertDialog(
+        onDismissRequest = { confirmAbandon = false },
+        title = { Text("Abandon this session?") },
+        text = { Text("The time is not counted and you are not asked for a review. It goes to the recycle bin, where you can restore it.") },
+        confirmButton = { TextButton(onClick = { confirmAbandon = false; vm.run { vm.app.timer.abandon() } }) { Text("Abandon") } },
+        dismissButton = { TextButton(onClick = { confirmAbandon = false }) { Text("Keep going") } },
+    )
 
     if (askReason) BreakReasonDialog(
         title = "Why did you take a break?",

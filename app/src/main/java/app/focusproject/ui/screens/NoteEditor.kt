@@ -55,6 +55,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Style
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.outlined.Title
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
@@ -97,6 +98,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
+import app.focusproject.notes.ListContinue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -157,6 +159,8 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
     var body by remember { mutableStateOf(TextFieldValue("")) }
     var pinned by remember { mutableStateOf(false) }
     var toLearn by remember { mutableStateOf(false) }
+    var cardsMade by remember { mutableStateOf(false) }
+    var practice by remember { mutableStateOf("") }
     var taskId by remember { mutableStateOf(newTaskId) }
     var habitId by remember { mutableStateOf(newHabitId) }
     var reading by remember { mutableStateOf(false) }
@@ -170,7 +174,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
     val allMistakes by vm.mistakes.collectAsStateWithLifecycle()
     val myMistakes = remember(mistakeLinks, allMistakes, id) { mistakeLinks.filter { it.noteId == id }.mapNotNull { l -> allMistakes.firstOrNull { it.id == l.mistakeId } } }
     // Two pages: the note, and (swipe to the left, or tap the tab) the sources and mistakes linked to it.
-    val pager = androidx.compose.foundation.pager.rememberPagerState { 2 }
+    val pager = androidx.compose.foundation.pager.rememberPagerState { 3 }
     val pagerScope = rememberCoroutineScope()
     val noteSources by vm.sourceLinks.collectAsStateWithLifecycle()
     val sourceCount = remember(noteSources, id) { noteSources.count { it.targetType == SourceTarget.NOTE && it.targetId == id } }
@@ -193,7 +197,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
     LaunchedEffect(newMistakeId) { newMistakeId?.let { runCatching { vm.repo.attachNoteToMistake(it, id) } } }
     LaunchedEffect(id) {
         vm.repo.dao.note(id)?.let { n ->
-            original = n; title = n.title; body = TextFieldValue(n.body); pinned = n.pinned; toLearn = n.toLearn; taskId = n.taskId; habitId = n.habitId
+            original = n; title = n.title; body = TextFieldValue(n.body); pinned = n.pinned; toLearn = n.toLearn; cardsMade = n.cardsMade; practice = n.practice; taskId = n.taskId; habitId = n.habitId
             reading = n.body.isNotBlank()
         }
         loaded = true
@@ -204,15 +208,15 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
         val habit = (task?.habitId ?: hid)?.let { habitById[it] }
         val projectId = o?.projectId ?: task?.projectId ?: habit?.projectId ?: pid ?: return null
         return (o ?: Note(id = id, projectId = projectId, title = t)).copy(
-            title = t, body = b, pinned = pin, taskId = tid, toLearn = toLearn,
+            title = t, body = b, pinned = pin, taskId = tid, toLearn = toLearn, cardsMade = cardsMade, practice = practice,
             habitId = task?.habitId ?: hid, phaseId = task?.phaseId ?: habit?.phaseId ?: o?.phaseId,
         )
     }
     fun changed(o: Note?, t: String, b: String, pin: Boolean, tid: String?, hid: String?) =
-        if (o == null) t.isNotBlank() || b.isNotBlank() else o.title != t || o.body != b || o.pinned != pin || o.toLearn != toLearn || o.taskId != tid || o.habitId != hid
+        if (o == null) t.isNotBlank() || b.isNotBlank() else o.title != t || o.body != b || o.pinned != pin || o.toLearn != toLearn || o.cardsMade != cardsMade || o.practice != practice || o.taskId != tid || o.habitId != hid
     fun saveNow() = vm.run { build(original, title, body.text, pinned, taskId, habitId, project?.id)?.let { vm.repo.saveNote(it); original = it } }
 
-    LaunchedEffect(title, body.text, pinned, toLearn, taskId, habitId, loaded) {
+    LaunchedEffect(title, body.text, pinned, toLearn, cardsMade, practice, taskId, habitId, loaded) {
         if (!loaded || !changed(original, title, body.text, pinned, taskId, habitId)) return@LaunchedEffect
         delay(500)
         build(original, title, body.text, pinned, taskId, habitId, project?.id)?.let { vm.repo.saveNote(it); original = it }
@@ -315,7 +319,19 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
         },
         confirmButton = {}, dismissButton = { TextButton(onClick = { choosePicture = false }) { Text("Cancel") } })
 
-    Scaffold(topBar = {
+    // Reading: scrolling the text up takes the bars away for a full-screen note; scrolling back down brings them back.
+    var barsHidden by remember { mutableStateOf(false) }
+    val hideBars = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (available.y < -12f) barsHidden = true else if (available.y > 12f) barsHidden = false
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
+    }
+    val fullScreen = barsHidden && reading && pager.currentPage == 0
+    Scaffold(modifier = Modifier.nestedScroll(hideBars), topBar = {
+      androidx.compose.animation.AnimatedVisibility(!fullScreen) {
         TopAppBar(
             title = {
                 val t = taskId?.let { taskById[it] }
@@ -374,6 +390,8 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                     })
                     DropdownMenuItem(text = { Text(if (toLearn) "Take off To learn" else "Mark To learn") }, leadingIcon = { Icon(Icons.Outlined.School, null) },
                         onClick = { menu = false; toLearn = !toLearn })
+                    DropdownMenuItem(text = { Text(if (cardsMade) "Take off Flashcards made" else "Mark Flashcards made") }, leadingIcon = { Icon(Icons.Outlined.Style, null) },
+                        onClick = { menu = false; cardsMade = !cardsMade })
                     DropdownMenuItem(text = { Text(if (pinned) "Unpin" else "Pin") }, leadingIcon = { Icon(if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin, null) },
                         onClick = { menu = false; pinned = !pinned })
                     DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Outlined.Share, null) }, onClick = {
@@ -387,6 +405,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                 }
             },
         )
+      }
     }, floatingActionButton = {
         // Always at hand, as in Google Keep: write or extend this note with AI.
         androidx.compose.material3.SmallFloatingActionButton(onClick = { aiOpen = true },
@@ -400,8 +419,20 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
         )
         val linkedCount = sourceCount + myMistakes.size
         Column(Modifier.padding(pad).fillMaxSize()) {
-        LinkedTabs(pager, "Note", sources = sourceCount, mistakes = myMistakes.size)
+        androidx.compose.animation.AnimatedVisibility(!fullScreen) {
+        LinkedTabs(pager, "Note", sources = sourceCount, mistakes = myMistakes.size, practice = practice.lines().count { it.isNotBlank() })
+        }
         androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.Top) { page ->
+        if (page == 2) {
+            Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
+                Text("Practice questions for this note. They stay on this page and never show in the note or the notes list. One per line; write the answer after it if you like.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+                androidx.compose.material3.TextField(practice, { v -> practice = v }, Modifier.fillMaxWidth().weight(1f),
+                    placeholder = { Text("What is ...?") }, colors = clear,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+            }
+            return@HorizontalPager
+        }
         if (page == 1) {
             val pid = original?.projectId ?: project?.id
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
@@ -493,7 +524,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                     MarkdownStyle(scheme.primary, scheme.secondary, scheme.tertiary, scheme.outline, scheme.surfaceVariant, scheme.tertiaryContainer, find,
                         reveal = revealFrom..revealTo)
                 }
-                androidx.compose.material3.TextField(body, { body = it },
+                androidx.compose.material3.TextField(body, { v -> body = ListContinue.apply(body, v) ?: v },
                     placeholder = { Text("Write in Markdown: # heading, **bold**, - [ ] to-do, [[another note]], #tag") },
                     textStyle = MaterialTheme.typography.bodyLarge, colors = clear, modifier = Modifier.fillMaxWidth().weight(1f),
                     visualTransformation = styler,
@@ -766,8 +797,8 @@ private fun NoteCardsDialog(
                             Row(Modifier.fillMaxWidth().clickable { keep = if (i in keep) keep - i else keep + i }.padding(vertical = 4.dp)) {
                                 Checkbox(i in keep, { keep = if (it) keep + i else keep - i })
                                 Column(Modifier.weight(1f).padding(top = 12.dp)) {
-                                    Text(d.front, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                    Text(d.back, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    MarkdownView(d.front, textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                                    MarkdownView(d.back, textStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
                                 }
                             }
                         }

@@ -135,8 +135,8 @@ object Stats {
         )
     }
 
-    /** Current and longest streak of days with any focus. */
-    fun streaks(rows: List<SegmentRow>, today: LocalDate = LocalDate.now(), now: Long = System.currentTimeMillis()): Pair<Int, Int> {
+    /** Current and longest streak of days with any focus. Days in [off] neither count nor break a streak. */
+    fun streaks(rows: List<SegmentRow>, today: LocalDate = LocalDate.now(), now: Long = System.currentTimeMillis(), off: Set<LocalDate> = emptySet()): Pair<Int, Int> {
         val days = java.util.TreeSet<LocalDate>()
         rows.filter { it.type == SegmentType.FOCUS }.forEach { r ->
             // Every calendar day the segment touches counts, so a session past midnight keeps the streak.
@@ -148,12 +148,17 @@ object Stats {
         var longest = 1; var run = 1
         val list = days.toList()
         for (i in 1 until list.size) {
-            run = if (list[i - 1].plusDays(1) == list[i]) run + 1 else 1
+            var gap = list[i - 1].plusDays(1)
+            while (gap.isBefore(list[i]) && gap in off) gap = gap.plusDays(1)
+            run = if (gap == list[i]) run + 1 else 1
             longest = maxOf(longest, run)
         }
         var current = 0
-        var cur = if (days.contains(today)) today else today.minusDays(1)
-        while (days.contains(cur)) { current++; cur = cur.minusDays(1) }
+        var cur = if (days.contains(today) || today in off) today else today.minusDays(1)
+        while (true) {
+            if (days.contains(cur)) current++ else if (cur !in off) break
+            cur = cur.minusDays(1)
+        }
         return current to longest
     }
 }

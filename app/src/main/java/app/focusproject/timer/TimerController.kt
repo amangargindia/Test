@@ -75,6 +75,14 @@ class TimerController(private val app: FocusApp) {
         return ended
     }
 
+    /** Abandons the running session: no review, nothing counted. It sits in the recycle bin. */
+    suspend fun abandon(source: String = "user") {
+        repo.abandonSession(source)
+        cancelAlarm()
+        TimerService.stop(app)
+        app.appScope.launch { app.backup.backup(BackupManager.KIND_AUTO) }
+    }
+
     /** Called by the alarm and by the service tick: performs any due Pomodoro transition. */
     suspend fun checkPomodoro() {
         val s = dao.runningSession() ?: return

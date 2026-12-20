@@ -51,7 +51,7 @@ fun LinkDots(sources: Int = 0, mistakes: Int = 0, notes: Int = 0, modifier: Modi
 
 /** The two tabs over a swipeable item page: the item itself, and what is linked to it (with its dots). */
 @Composable
-fun LinkedTabs(pager: PagerState, first: String, sources: Int = 0, mistakes: Int = 0, notes: Int = 0) {
+fun LinkedTabs(pager: PagerState, first: String, sources: Int = 0, mistakes: Int = 0, notes: Int = 0, practice: Int? = null) {
     val scope = rememberCoroutineScope()
     val n = sources + mistakes + notes
     SecondaryTabRow(pager.currentPage, Modifier.height(36.dp)) {
@@ -61,6 +61,10 @@ fun LinkedTabs(pager: PagerState, first: String, sources: Int = 0, mistakes: Int
                 Text(if (n > 0) "Linked ($n)" else "Linked", style = MaterialTheme.typography.labelLarge)
                 LinkDots(sources, mistakes, notes, Modifier.padding(start = 6.dp))
             }
+        }
+        // A third page, only on notes: practice questions that stay off the note itself.
+        if (practice != null) Tab(pager.currentPage == 2, { scope.launch { pager.animateScrollToPage(2) } }, Modifier.height(36.dp)) {
+            Text(if (practice > 0) "Practice ($practice)" else "Practice", style = MaterialTheme.typography.labelLarge)
         }
     }
 }

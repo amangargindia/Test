@@ -5,6 +5,7 @@ import app.focusproject.ui.ConfirmDelete
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -45,7 +46,6 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.Title
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -367,6 +367,7 @@ internal fun NoteCard(n: Note, query: String, taskTitle: String?, color: Long?, 
                 if (selected) Icon(Icons.Outlined.CheckCircle, "Selected", Modifier.padding(end = 6.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 if (n.pinned) Icon(Icons.Filled.PushPin, "Pinned", Modifier.padding(end = 6.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 if (n.toLearn) Icon(Icons.Outlined.School, "To learn", Modifier.padding(end = 6.dp).size(18.dp), tint = MaterialTheme.colorScheme.tertiary)
+                if (n.cardsMade) Icon(Icons.Outlined.Style, "Flashcards made", Modifier.padding(end = 6.dp).size(18.dp), tint = MaterialTheme.colorScheme.secondary)
                 Text(n.title.ifBlank { "Untitled" }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 app.focusproject.ui.LinkDots(sources = sources, mistakes = mistakes, modifier = Modifier.padding(horizontal = 6.dp))
                 color?.let { ColorDot(it.asColor()) }

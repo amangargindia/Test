@@ -191,6 +191,10 @@ data class Note(
     @androidx.room.ColumnInfo(defaultValue = "0") val syncSeq: Long = 0,
     /** Marked "To learn": still to be studied properly. */
     @androidx.room.ColumnInfo(defaultValue = "0") val toLearn: Boolean = false,
+    /** Marked "Flashcards made": the cards for this note exist already. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val cardsMade: Boolean = false,
+    /** Practice questions for this note, in Markdown. Kept on their own page: never shown in the note or the notes list. */
+    @androidx.room.ColumnInfo(defaultValue = "''") val practice: String = "",
 )
 
 /** Audit trail of every command, with its source (user, ai, system). */

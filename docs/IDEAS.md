@@ -139,3 +139,10 @@
 - A permanent life project with journal, money, trackers, habits to break, sleep, birthdays, goals,
   a collection, AI check-ins and more backups. All ideas are in [LIFE_PROJECT.md](LIFE_PROJECT.md).
 - Not started.
+
+## Dictation that keeps going in the background, in any text box
+- Anything dictated in any text box should keep transcribing in the background after leaving the screen, with the
+  audio attached to the box until the words are in.
+- Notes already do this for their recordings (`PendingTranscripts`). Ordinary fields (`VoiceFields.kt`, `MicButton`)
+  still drop unwritten words when the screen closes. Needs a recording file per field, a pending marker with a target
+  for the field, and a place to deliver the text when the screen is gone.

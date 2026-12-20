@@ -263,6 +263,15 @@ object Markdown {
      */
     private val blankLine = Regex("\n\\s*\n")
 
+    /** [text] with each formula replaced by its readable form (see [texToText]). */
+    fun withMathAsText(text: String): String {
+        if ('$' !in text && "\\(" !in text && "\\[" !in text) return text
+        val sb = StringBuilder()
+        var at = 0
+        for ((r, m) in mathRanges(text)) { sb.append(text, at, r.first).append(texToText(m.tex)); at = r.last + 1 }
+        return sb.append(text, at, text.length).toString()
+    }
+
     fun mathRanges(text: String): List<Pair<IntRange, Math>> {
         val out = ArrayList<Pair<IntRange, Math>>()
         // Code blocks are left alone.
@@ -381,8 +390,37 @@ object Markdown {
         return out.toString().replace(Regex("\n{3,}"), "\n\n").trim()
     }
 
-    /** Plain text for previews and search snippets. */
-    fun plainText(text: String): String = text.lines().joinToString(" ") { l ->
+    private val texWords = mapOf(
+        "alpha" to "α", "beta" to "β", "gamma" to "γ", "delta" to "δ", "epsilon" to "ε", "varepsilon" to "ε", "theta" to "θ", "lambda" to "λ", "mu" to "μ",
+        "pi" to "π", "rho" to "ρ", "sigma" to "σ", "tau" to "τ", "phi" to "φ", "varphi" to "φ", "omega" to "ω", "Delta" to "Δ", "Omega" to "Ω", "Sigma" to "Σ",
+        "Pi" to "Π", "Phi" to "Φ", "Theta" to "Θ", "cdot" to "·", "times" to "×", "div" to "÷", "pm" to "±", "mp" to "∓", "le" to "≤", "leq" to "≤", "ge" to "≥",
+        "geq" to "≥", "ne" to "≠", "neq" to "≠", "approx" to "≈", "equiv" to "≡", "infty" to "∞", "sum" to "∑", "prod" to "∏", "int" to "∫", "to" to "→",
+        "rightarrow" to "→", "Rightarrow" to "⇒", "leftarrow" to "←", "in" to "∈", "subset" to "⊂", "cup" to "∪", "cap" to "∩", "partial" to "∂", "nabla" to "∇",
+        "degree" to "°", "circ" to "°", "ldots" to "…", "dots" to "…", "sin" to "sin", "cos" to "cos", "tan" to "tan", "log" to "log", "ln" to "ln", "lim" to "lim",
+    )
+    private val sup = "0123456789+-=()n".zip("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿ").toMap()
+    private val sub = "0123456789+-=()".zip("₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎").toMap()
+
+    /** LaTeX turned into readable plain text for one-line previews: `\frac{a}{b}` becomes `(a)/(b)`, `x^2` becomes `x²`. */
+    fun texToText(tex: String): String {
+        var t = tex
+        repeat(4) {
+            t = t.replace(Regex("""\\[dt]?frac\s*\{([^{}]*)}\s*\{([^{}]*)}""")) { m -> "(${m.groupValues[1]})/(${m.groupValues[2]})" }
+            t = t.replace(Regex("""\\sqrt\s*\{([^{}]*)}""")) { m -> "√(${m.groupValues[1]})" }
+            t = t.replace(Regex("""\\(?:text|mathrm|mathbf|mathit|operatorname|vec|hat|bar|overline)\s*\{([^{}]*)}""")) { m -> m.groupValues[1] }
+            t = t.replace(Regex("""\^\{([^{}]*)}""")) { m -> m.groupValues[1].let { x -> if (x.all { it in sup }) x.map { sup[it] }.joinToString("") else "^($x)" } }
+            t = t.replace(Regex("""_\{([^{}]*)}""")) { m -> m.groupValues[1].let { x -> if (x.all { it in sub }) x.map { sub[it] }.joinToString("") else "_($x)" } }
+        }
+        t = t.replace(Regex("""\^([0-9n+\-])""")) { m -> sup[m.groupValues[1][0]]?.toString() ?: m.value }
+        t = t.replace(Regex("""_([0-9])""")) { m -> sub[m.groupValues[1][0]].toString() }
+        t = t.replace(Regex("""\\sqrt\s*(\w)""")) { m -> "√" + m.groupValues[1] }
+        t = t.replace(Regex("""\\left|\\right|\\[,;:! ]|\\quad|\\qquad"""), " ")
+        t = t.replace(Regex("""\\([A-Za-z]+)""")) { m -> texWords[m.groupValues[1]] ?: m.groupValues[1] }
+        return t.replace("{", "").replace("}", "").replace("""\\""", " ").replace(Regex("""\s+"""), " ").trim()
+    }
+
+    /** Plain text for previews and search snippets. Formulas are shown as readable text, not LaTeX. */
+    fun plainText(text: String): String = withMathAsText(text).lines().joinToString(" ") { l ->
         l.replace(Regex("^\\s*(#{1,6}|>|[-*+]\\s+\\[[ xX]]|[-*+]|\\d+[.)])\\s*"), "")
     }.replace(Regex("\\[\\[([^]]+)]]"), "$1")
         .replace(Regex("!\\[[^]]*]\\([^)]*\\)"), " ")   // pictures are not words

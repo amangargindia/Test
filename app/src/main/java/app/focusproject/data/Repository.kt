@@ -746,6 +746,21 @@ class Repository(private val db: AppDatabase) {
             ended
         }
 
+    /** Throws away the running session: it ends now and goes to the recycle bin, where it can be restored. Nothing is asked. */
+    suspend fun abandonSession(source: String = SRC_USER): Session? =
+        command("abandonSession", source, emptyMap()) {
+            val s = dao.runningSession() ?: return@command null
+            val t = now()
+            dao.openSegment(s.id)?.let { dao.upsertSegment(it.copy(endedAt = maxOf(t, it.startedAt), syncState = SyncState.NONE, updatedAt = t)) }
+            dao.segments(s.id).forEach {
+                dao.upsertSegment(it.copy(deletedAt = t, syncState = if (it.calendarEventId != null) SyncState.DELETE_PENDING else SyncState.NONE, updatedAt = t))
+            }
+            val gone = s.copy(state = SessionState.ENDED, endedAt = t, lastHeartbeat = t, reviewed = true, deletedAt = t, updatedAt = t)
+            dao.upsertSession(gone)
+            onSegmentsChanged?.invoke()
+            gone
+        }
+
     suspend fun submitReview(sessionId: String, outcome: String, focus: Int, energy: Int, satisfaction: Int, reflection: String, source: String = SRC_USER) =
         command("submitReview", source, mapOf("sessionId" to sessionId, "outcome" to outcome)) {
             val s = dao.session(sessionId) ?: error("Session not found")

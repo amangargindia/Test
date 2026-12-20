@@ -64,6 +64,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("driveEveryHours", 6)
         set(v) { sp.edit { putInt("driveEveryHours", v) }; bump() }
     /** The user's own break reasons, as JSON (see [BreakReasons]). */
+    /** Days marked off with a reason: JSON of date (yyyy-mm-dd) to reason. See [OffDays]. */
+    var offDays: String
+        get() = sp.getString("offDays", "") ?: ""
+        set(v) { sp.edit { putString("offDays", v) }; bump() }
+
     var customBreakReasons: String
         get() = sp.getString("customBreakReasons", "") ?: ""
         set(v) { sp.edit { putString("customBreakReasons", v) }; bump() }
@@ -142,6 +147,11 @@ class Prefs(context: Context) {
     var calendarName: String?
         get() = sp.getString("calendarName", null)
         set(v) { sp.edit { putString("calendarName", v) }; bump() }
+
+    /** Which colour scheme the calendar events were last written with. */
+    var calendarColorsVersion: Int
+        get() = sp.getInt("calendarColorsVersion", 0)
+        set(v) { sp.edit { putInt("calendarColorsVersion", v) } }
 
     var calendarSingleFocusColor: Boolean
         get() = sp.getBoolean("calendarSingleFocusColor", false)

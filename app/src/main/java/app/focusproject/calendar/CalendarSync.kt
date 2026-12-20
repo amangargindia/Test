@@ -82,7 +82,13 @@ class CalendarSync(private val context: Context, private val repo: Repository, p
         val calId = prefs.calendarId
         if (calId < 0 || !hasPermission()) return@withContext 0
         val cal = calendars().firstOrNull { it.id == calId } ?: return@withContext 0
-        val colors = eventColors(cal)
+        val colors = eventColors(cal).ifEmpty { GOOGLE_PALETTE }
+        // Colours changed (one colour per task, breaks in graphite): rewrite the events already in the calendar once.
+        if (prefs.calendarColorsVersion < COLORS_VERSION) {
+            repo.dao.allSegments().filter { it.endedAt != null && it.deletedAt == null && it.calendarEventId != null && it.syncState == SyncState.SYNCED }
+                .forEach { repo.dao.upsertSegment(it.copy(syncState = SyncState.PENDING)) }
+            prefs.calendarColorsVersion = COLORS_VERSION
+        }
         val dao = repo.dao
         var n = 0
         for (seg in dao.segmentsToSync()) {
@@ -117,7 +123,7 @@ class CalendarSync(private val context: Context, private val repo: Repository, p
             val colorArgb = when {
                 !isFocus -> GRAPHITE
                 prefs.calendarSingleFocusColor -> SAGE
-                else -> (habit?.color ?: SAGE.toLong()).toInt()
+                else -> taskColor(session.taskId)
             }
             val values = ContentValues().apply {
                 put(CalendarContract.Events.CALENDAR_ID, calId)
@@ -168,6 +174,23 @@ class CalendarSync(private val context: Context, private val repo: Repository, p
             val s = (startedAt + m / 2) / m * m
             val e = (endedAt + m / 2) / m * m
             return s to maxOf(e, s + m)
+        }
+
+        /** Google Calendar's eleven event colours (key, colour), used when the phone does not list them. */
+        val GOOGLE_PALETTE = listOf(
+            "1" to 0xFF7986CB.toInt(), "2" to 0xFF33B679.toInt(), "3" to 0xFF8E24AA.toInt(), "4" to 0xFFE67C73.toInt(),
+            "5" to 0xFFF6BF26.toInt(), "6" to 0xFFF4511E.toInt(), "7" to 0xFF039BE5.toInt(), "8" to 0xFF616161.toInt(),
+            "9" to 0xFF3F51B5.toInt(), "10" to 0xFF0B8043.toInt(), "11" to 0xFFD50000.toInt(),
+        )
+        /** Colours for tasks: every palette colour but graphite, which belongs to breaks. */
+        private val TASK_COLORS = GOOGLE_PALETTE.filter { it.first != "8" }.map { it.second }
+        const val COLORS_VERSION = 2
+
+        /** The same task always gets the same colour, on every phone. */
+        fun taskColor(taskId: String): Int {
+            var h = 0
+            for (c in taskId) h = h * 31 + c.code
+            return TASK_COLORS[Math.floorMod(h, TASK_COLORS.size)]
         }
 
         const val GOOGLE = "com.google"

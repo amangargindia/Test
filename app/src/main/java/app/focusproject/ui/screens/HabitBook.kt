@@ -146,8 +146,8 @@ fun HabitBookScreen(vm: AppViewModel, nav: NavHostController, habitId: String) {
                         Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { nav.navigate(Routes.card(c.deckId, c.id)) }) {
                             Column(Modifier.padding(14.dp)) {
                                 c.taskId?.let { taskById[it] }?.let { Text(it.title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
-                                Text(c.front, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                if (c.back.isNotBlank()) Text(c.back, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                Text(app.focusproject.notes.Markdown.plainText(c.front), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                if (c.back.isNotBlank()) Text(app.focusproject.notes.Markdown.plainText(c.back), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }

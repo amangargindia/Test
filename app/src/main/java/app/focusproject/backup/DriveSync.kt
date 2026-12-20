@@ -110,6 +110,8 @@ class DriveSync(private val app: FocusApp) {
     private fun explain(t: Throwable): String {
         val m = t.message.orEmpty()
         return when {
+            "UNREGISTERED_ON_API_CONSOLE" in m || m.startsWith("8:") || "[8]" in m ->
+                "Google does not know this build of the app (error 8, UNREGISTERED_ON_API_CONSOLE). In Google Cloud Console, in the project that has the Drive API turned on, create an OAuth client of type Android with package app.focusproject and this app's signing SHA-1, and add your Google account as a test user on the consent screen. The SHA-1 is in docs/DRIVE_SIGN_IN.md."
             "10:" in m || "DEVELOPER_ERROR" in m -> "Google rejected this app. The app's Google Cloud OAuth client is not set up yet (package app.focusproject and the signing SHA-1)."
             "7:" in m || "NETWORK" in m -> "No connection to Google"
             else -> m.ifBlank { t.javaClass.simpleName }
@@ -160,11 +162,16 @@ class DriveSync(private val app: FocusApp) {
             add("data.json", Repository.json.encodeToString(Snapshot.serializer(), snap).toByteArray())
             add("settings.json", prefs.exportAll().toString().toByteArray())
             File(app.applicationInfo.dataDir, "shared_prefs").listFiles().orEmpty().filter { it.isFile && it.name != "${AiSettings.SECRETS_FILE}.xml" }.forEach { add("shared_prefs/${it.name}", it.readBytes()) }
-            // Pictures in notes. Dictation recordings stay on the phone: they are large and the text is in the notes.
+            // Pictures in notes. Recordings are added below.
             Attachments.dir(app).listFiles().orEmpty().filter { it.isFile }.forEach { add("attachments/${it.name}", it.readBytes()) }
             // Source files (PDFs, HTML pages): streamed, as they can be large.
             SourceFiles.dir(app).listFiles().orEmpty().filter { it.isFile }.forEach { f ->
                 z.putNextEntry(ZipEntry("sources/${f.name}")); f.inputStream().use { it.copyTo(z) }; z.closeEntry()
+            }
+            // Dictation recordings too, streamed: they can be large.
+            File(app.filesDir, "recordings").walkTopDown().filter { it.isFile && !it.name.endsWith(".pending") }.forEach { f ->
+                z.putNextEntry(ZipEntry("recordings/" + f.relativeTo(File(app.filesDir, "recordings")).path.replace(File.separatorChar, '/')))
+                f.inputStream().use { it.copyTo(z) }; z.closeEntry()
             }
             add("README.txt", ("Focus backup made ${Date()} by app version ${BuildConfig.VERSION_NAME}.\n" +
                 "data.json holds all study data; settings.json holds the settings.\n" +
@@ -200,6 +207,9 @@ class DriveSync(private val app: FocusApp) {
                     else -> if (e.name.startsWith("attachments/") && !e.name.contains("..")) {
                         val f = File(Attachments.dir(app), e.name.substringAfter('/'))
                         if (f.name.isNotBlank()) f.writeBytes(z.readBytes())
+                    } else if (e.name.startsWith("recordings/") && !e.name.contains("..")) {
+                        val f = File(File(app.filesDir, "recordings"), e.name.substringAfter('/'))
+                        if (f.name.isNotBlank()) { f.parentFile?.mkdirs(); f.outputStream().use { z.copyTo(it) } }
                     } else if (e.name.startsWith("sources/") && !e.name.contains("..")) {
                         val f = File(SourceFiles.dir(app), e.name.substringAfter('/'))
                         if (f.name.isNotBlank()) f.outputStream().use { z.copyTo(it) }

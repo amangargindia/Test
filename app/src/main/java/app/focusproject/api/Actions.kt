@@ -400,6 +400,9 @@ class Actions(private val app: FocusApp) {
         Action("end_session", "Stop the running session. The app then asks the user for a review unless submit_review is called.", listOf(s("break_reason", "If ending during a break, its reason. $reasonHelp")), true) { a ->
             enc(app.timer.end(BreakReasons.parse(a.strOrNull("break_reason")), source = SRC_AI))
         },
+        Action("abandon_session", "Throw away the running session without a review. Nothing is counted; it goes to the trash and can be restored.", emptyList(), true) { a ->
+            app.timer.abandon(SRC_AI); ok()
+        },
         Action("submit_review", "Save the review of an ended session.", listOf(s("session_id", "Session id", true), s("goal_outcome", "Was the goal met", true, listOf(GoalOutcome.YES, GoalOutcome.PARTLY, GoalOutcome.NO)),
             i("focus", "1 to 5", true), i("energy", "1 to 5", true), i("satisfaction", "1 to 5", true), s("reflection", "Free text")), true) { a ->
             repo.submitReview(a.str("session_id"), a.str("goal_outcome"), a.int("focus").coerceIn(1, 5), a.int("energy").coerceIn(1, 5), a.int("satisfaction").coerceIn(1, 5), a.strOrNull("reflection") ?: "", SRC_AI); ok()

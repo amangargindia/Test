@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.MarkdownView
 import app.focusproject.ui.ConfirmDelete
 import androidx.compose.foundation.layout.Spacer
 
@@ -338,9 +339,9 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
                     val d = pending[i]
                     OutlinedCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 4.dp, bottom = 4.dp)) {
-                            Text(d.front, style = MaterialTheme.typography.bodyLarge)
+                            MarkdownView(d.front, textStyle = MaterialTheme.typography.bodyLarge)
                             Gap(4)
-                            Text(d.back, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            MarkdownView(d.back, textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 FilterChip(d.reverse, { pending[i] = d.copy(reverse = !d.reverse) }, label = { Text("Reverse too") },
                                     leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null) })
@@ -365,8 +366,8 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
                 Card(Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(c.front, style = MaterialTheme.typography.bodyLarge)
-                            Text(c.back, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            MarkdownView(c.front, textStyle = MaterialTheme.typography.bodyLarge)
+                            MarkdownView(c.back, textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
                             if (c.id in reverses) Text("With reverse card", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         }
                         IconButton(onClick = { nav.navigate(Routes.card(null, c.id)) }) { Icon(Icons.Outlined.Edit, "Edit card") }
