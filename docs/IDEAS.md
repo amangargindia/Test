@@ -134,3 +134,8 @@
   bubble is on the right), limit its width to the screen width minus a margin, and move it up when
   it would run past the bottom. Possibly show it as a centred card instead of beside the bubble.
 - Not started.
+
+## The Life project
+- A permanent life project with journal, money, trackers, habits to break, sleep, birthdays, goals,
+  a collection, AI check-ins and more backups. All ideas are in [LIFE_PROJECT.md](LIFE_PROJECT.md).
+- Not started.
