@@ -264,3 +264,118 @@ data class AssistantAction(
     val write: Boolean,
     val durationMs: Long = 0,
 )
+
+/*
+ * Schema version 11: AI tasks run on a schedule (the daily advice is one of them), and the notes index for
+ * meaning-based search.
+ */
+
+/** How often an [AiSchedule] runs. */
+object AiRepeat {
+    const val ONCE = "ONCE"; const val DAILY = "DAILY"; const val WEEKDAYS = "WEEKDAYS"; const val WEEKLY = "WEEKLY"
+    val all = listOf(ONCE, DAILY, WEEKDAYS, WEEKLY)
+}
+
+/**
+ * Something the assistant does by itself at a set time: it runs [prompt] in a new chat, may act (by the assistant's
+ * change mode), and posts a notification with its answer. [kind] ADVICE is the built-in daily advice.
+ */
+@Serializable
+@Entity(tableName = "ai_schedules")
+data class AiSchedule(
+    @PrimaryKey val id: String = newId(),
+    val title: String,
+    val prompt: String,
+    val repeat: String = AiRepeat.DAILY,
+    /** Minutes after midnight, local time. */
+    val minuteOfDay: Int = 8 * 60,
+    /** For WEEKLY: days as a bit set, Monday = bit 0. */
+    val days: Int = 0,
+    /** For ONCE: the day (epoch day). */
+    val onceDay: Long? = null,
+    val enabled: Boolean = true,
+    val kind: String = "TASK",
+    val nextRunAt: Long? = null,
+    val lastRunAt: Long? = null,
+    val lastChatId: String? = null,
+    val lastResult: String = "",
+    val createdBy: String = "user",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+/** A piece of a note, with its embedding (meaning vector) when the AI service gives one. */
+@Entity(tableName = "note_chunks", indices = [Index("noteId")])
+data class NoteChunk(
+    @PrimaryKey val id: String,
+    val noteId: String,
+    val ord: Int,
+    val text: String,
+    /** Little-endian float32 vector, or null when no embedding service is available. */
+    val vector: ByteArray? = null,
+    val model: String = "",
+    /** The note's updatedAt when this was made, to know when to redo it. */
+    val noteUpdatedAt: Long,
+)
+
+/** What a source is. */
+object SourceKind {
+    const val PDF = "PDF"
+    const val VIDEO = "VIDEO"
+    const val ARTICLE = "ARTICLE"
+    const val BOOK = "BOOK"
+    const val OTHER = "OTHER"
+    val all = listOf(PDF, VIDEO, ARTICLE, BOOK, OTHER)
+    fun label(k: String) = when (k) { PDF -> "PDF"; VIDEO -> "Video"; ARTICLE -> "Article"; BOOK -> "Textbook"; else -> "Other" }
+    /** A guess from a link: YouTube and Vimeo are videos, a .pdf link is a PDF, the rest are articles. */
+    fun guess(url: String): String {
+        val u = url.lowercase()
+        return when {
+            "youtube.com" in u || "youtu.be" in u || "vimeo.com" in u -> VIDEO
+            u.substringBefore('?').endsWith(".pdf") -> PDF
+            u.startsWith("http") -> ARTICLE
+            else -> OTHER
+        }
+    }
+}
+
+/**
+ * A long-term reference: a PDF, a video, an article or a textbook. Kept apart from notes, which are your own
+ * writing. It has a link ([url]) or a file copied into the app ([file], a path under the app's files), or both.
+ * Linked to habits and tasks through [SourceLink]. Deleted sources go to the recycle bin.
+ */
+@Serializable
+@Entity(tableName = "sources", indices = [Index("projectId")])
+data class Source(
+    @PrimaryKey val id: String = newId(),
+    val projectId: String,
+    val title: String,
+    val kind: String = SourceKind.OTHER,
+    val url: String = "",
+    /** The copied file's name under files/sources, or empty. */
+    val file: String = "",
+    val mime: String = "",
+    val author: String = "",
+    /** What it is for, chapters to read, and so on. */
+    val description: String = "",
+    val starred: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null,
+)
+
+object SourceTarget { const val HABIT = "HABIT"; const val TASK = "TASK" }
+
+/** A source linked to a habit or a task. */
+@Serializable
+@Entity(tableName = "source_links", indices = [Index("sourceId"), Index("targetId")])
+data class SourceLink(
+    /** "<sourceId>:<targetId>". */
+    @PrimaryKey val id: String,
+    val sourceId: String,
+    val targetType: String,
+    val targetId: String,
+    val createdAt: Long = System.currentTimeMillis(),
+) {
+    companion object { fun idOf(sourceId: String, targetId: String) = "$sourceId:$targetId" }
+}

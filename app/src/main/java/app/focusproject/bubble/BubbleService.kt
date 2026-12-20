@@ -5,6 +5,8 @@ import app.focusproject.data.Repository
 import app.focusproject.data.Habit
 
 import androidx.compose.material.icons.outlined.AddTask
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material.icons.outlined.AutoAwesome
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -85,6 +87,7 @@ import app.focusproject.FocusApp
 import app.focusproject.MainActivity
 import app.focusproject.R
 import app.focusproject.data.BreakReason
+import app.focusproject.ai.Assistant
 import app.focusproject.data.Note
 import app.focusproject.data.SegmentType
 import app.focusproject.data.SessionState
@@ -164,7 +167,7 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
         saved.performRestore(null)
         super.onCreate()
         wm = getSystemService(WindowManager::class.java)
-        tab = when (app.prefs.bubbleTab) { "note" -> 1; "task" -> 2; else -> 0 }
+        tab = when (app.prefs.bubbleTab) { "note" -> 1; "task" -> 2; "ai" -> 3; else -> 0 }
         target = app.prefs.bubbleTaskId
         // Anything recorded before the phone stopped is written out now if Whisper is ready.
         lifecycleScope.launch { runCatching { PendingTranscripts.run(app) } }
@@ -497,14 +500,14 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
                 }
                 Column(Modifier.padding(end = 8.dp).heightIn(max = maxH).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        listOf("Card" to Icons.Outlined.Style, "Note" to Icons.Outlined.EditNote, "Task" to Icons.Outlined.AddTask).forEachIndexed { i, (label, icon) ->
-                            SegmentedButton(tab == i, { if (!listening) { tab = i; app.prefs.bubbleTab = when (i) { 1 -> "note"; 2 -> "task"; else -> "card" } } },
-                                SegmentedButtonDefaults.itemShape(i, 3), icon = { Icon(icon, null, Modifier.size(18.dp)) }, enabled = !listening || tab == i) { Text(label) }
+                        listOf("Card" to Icons.Outlined.Style, "Note" to Icons.Outlined.EditNote, "Task" to Icons.Outlined.AddTask, "AI" to Icons.Outlined.AutoAwesome).forEachIndexed { i, (label, icon) ->
+                            SegmentedButton(tab == i, { if (!listening) { tab = i; app.prefs.bubbleTab = when (i) { 1 -> "note"; 2 -> "task"; 3 -> "ai"; else -> "card" } } },
+                                SegmentedButtonDefaults.itemShape(i, 4), icon = { Icon(icon, null, Modifier.size(18.dp)) }, enabled = !listening || tab == i) { Text(label) }
                         }
                     }
                     // Where it goes: the running task by default.
                     val t = tasks.firstOrNull { it.id == target }
-                    if (tab != 2) Row(Modifier.fillMaxWidth().clickable { choosing = !choosing }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (tab < 2) Row(Modifier.fillMaxWidth().clickable { choosing = !choosing }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.TaskAlt, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                         Column(Modifier.weight(1f).padding(start = 8.dp)) {
                             Text(t?.title ?: "No task", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -516,7 +519,7 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
                         }
                         Text(if (choosing) "Done" else "Change", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     }
-                    if (choosing && tab != 2) Column {
+                    if (choosing && tab < 2) Column {
                         tasks.forEach { x ->
                             Row(Modifier.fillMaxWidth().clickable { target = x.id; choosing = false }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 androidx.compose.material3.RadioButton(target == x.id, { target = x.id; choosing = false })
@@ -529,7 +532,8 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
                         }
                     }
                     if (listening || writing) MicStatus()
-                    if (tab == 0) {
+                    if (tab == 3) AiTab(focus, onClose)
+                    else if (tab == 0) {
                         OutlinedTextField(front, { front = it }, Modifier.fillMaxWidth().focusRequester(focus),
                             label = { Text(if (listening && field == 0) "Question (speaking here)" else "Question") }, maxLines = 4, trailingIcon = { if (!listening) MicButton(0) })
                         OutlinedTextField(back, { back = it }, Modifier.fillMaxWidth(),
@@ -590,6 +594,67 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
                     }
                 }
             }
+        }
+    }
+
+    private var aiInput by mutableStateOf("")
+
+    /** The assistant in the bubble: the same conversation as in the app, short answers, approvals inline. */
+    @Composable
+    private fun AiTab(focus: androidx.compose.ui.focus.FocusRequester, onClose: () -> Unit) {
+        val session = app.assistantSession
+        val messages by session.messages.collectAsState()
+        val busy by session.busy.collectAsState()
+        val status by session.status.collectAsState()
+        val error by session.error.collectAsState()
+        val approval by session.approval.collectAsState()
+        val chatId by session.chatId.collectAsState()
+        val hasKey = session.assistant.settings.key.isNotBlank()
+        if (!hasKey) {
+            Text("Add an AI key in Focus first: open the assistant and follow the pop-up (free keys are suggested there).",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        val lines = messages.mapNotNull { m ->
+            val role = (m["role"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            val text = (m["content"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+            if (text == null || (role != "user" && role != "assistant")) null
+            else (role == "user") to (if (text == Assistant.CHECK_IN) "Daily check-in" else text)
+        }.takeLast(6)
+        lines.forEach { (mine, text) ->
+            Surface(color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(text.replace(Regex("[*_#`]"), "").take(if (mine) 300 else 1500), Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+            Text("  " + (status ?: "Thinking"), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        approval?.let { a ->
+            Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)) {
+                Column(Modifier.padding(8.dp)) {
+                    Text("Allow this change?", style = MaterialTheme.typography.labelLarge)
+                    Text(Assistant.label(a.name, a.args), style = MaterialTheme.typography.bodySmall)
+                    Row {
+                        TextButton(onClick = { session.answer(true) }) { Text("Allow") }
+                        TextButton(onClick = { session.answer(false) }) { Text("Decline") }
+                    }
+                }
+            }
+        }
+        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        OutlinedTextField(aiInput, { aiInput = it }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text("Ask or tell the assistant") },
+            maxLines = 4, enabled = hasKey)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (busy) TextButton(onClick = { session.stop() }) { Text("Stop") }
+            else Button(enabled = hasKey && aiInput.isNotBlank(), onClick = { session.send(aiInput); aiInput = "" }) { Text("Send") }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { session.newChat() }) { Text("New chat") }
+            TextButton(onClick = {
+                onClose()
+                startActivity(Intent(this@BubbleService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra(MainActivity.EXTRA_ROUTE, "assistant?chat=$chatId"))
+            }) { Text("Open") }
         }
     }
 

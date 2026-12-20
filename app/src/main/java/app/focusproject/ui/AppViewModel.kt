@@ -117,6 +117,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Search text of the Notes tab, kept here so a #tag tapped in a note can set it. */
+    /** The assistant pop-up, open over any screen. */
+    val assistantOpen = kotlinx.coroutines.flow.MutableStateFlow(false)
     val noteSearch = kotlinx.coroutines.flow.MutableStateFlow("")
 
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -143,7 +145,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun toast(msg: String) { messages.tryEmit(msg) }
 
     /** The assistant conversation; it lives here so it keeps running while other screens are open. */
-    val assistant by lazy { AssistantSession(app, viewModelScope) }
+    val assistant: AssistantSession get() = app.assistantSession
     val assistantChats by lazy { StateFlowOf(dao.observeAssistantChats(), emptyList()) }
+    val sources by lazy { StateFlowOf(dao.observeSources(), emptyList()) }
+    val sourceLinks by lazy { StateFlowOf(dao.observeSourceLinks(), emptyList()) }
+    val aiSchedules by lazy { StateFlowOf(dao.observeAiSchedules(), emptyList()) }
     val assistantLog by lazy { StateFlowOf(dao.observeAssistantActions(1000), emptyList()) }
 }

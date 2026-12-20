@@ -61,6 +61,21 @@ Focus lock and switched on for a session. The code is in `app/src/main/java/app/
    is on one.
 9. Choose the allowed apps.
 
+## App blocks (long blocks of chosen apps)
+
+Focus lock > App blocks. Pick apps and a length from 1 hour to 30 days (or a custom number of days and hours, at most
+60 days). Until it ends those apps are covered by the block screen and their notifications are held back.
+
+- A block can only be made longer (Extend: +1 hour, +1 day, +3 days, +1 week), never shorter or cancelled.
+- Time is counted on the phone's uptime clock, so changing the date or time does not end it. After a restart the
+  time the phone was off counts only if automatic (network) time was on both before and after; otherwise the block
+  carries on from where it was.
+- While a block runs, phone admin cannot be switched off, and the Settings pages that turn off Focus's
+  accessibility service or phone admin are closed. Settings itself, installers, phone managers and Focus cannot be
+  blocked, so the phone stays usable.
+- Tests: `V116Test` (counting down, clock changes, restarts with and without network time, extend-only, the cap,
+  the policy).
+
 ## Known limits
 
 - Without phone owner, safe mode (hold power off) starts the phone without downloaded apps, Focus included, until

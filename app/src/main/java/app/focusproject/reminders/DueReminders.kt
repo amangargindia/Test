@@ -26,17 +26,21 @@ import java.util.concurrent.TimeUnit
 /** A morning notification listing tasks of the active project that are due today or overdue. */
 object DueReminders {
     private const val WORK = "due-reminder"
-    const val CHANNEL = "due"
+    const val CHANNEL = "due_alarm"
     private const val NOTE_ID = 4401
 
-    /** Schedules the reminder for [hour] o'clock every day. */
+    /**
+     * Sets the reminder for [hour] o'clock as an alarm-clock alarm (never delayed by battery saving); it sets the
+     * next one each time it fires. Replaces the old background-work version.
+     */
     fun schedule(context: Context, hour: Int = 8) {
+        WorkManager.getInstance(context).cancelUniqueWork(WORK)
         val now = LocalDateTime.now()
         var next = now.toLocalDate().atTime(hour, 0)
         if (!next.isAfter(now)) next = next.plusDays(1)
-        val work = PeriodicWorkRequestBuilder<DueWorker>(24, TimeUnit.HOURS)
-            .setInitialDelay(Duration.between(now, next).toMinutes(), TimeUnit.MINUTES).build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, work)
+        val pi = PendingIntent.getBroadcast(context, 4402, Intent(context, DueAlarmReceiver::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        app.focusproject.ai.AiScheduler.setAlarm(context, next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), pi)
     }
 
     /** Due today, then overdue, of open tasks with a due date. */
@@ -60,7 +64,7 @@ object DueReminders {
         }
         if (today.isEmpty() && overdue.isEmpty()) return
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Due dates", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Due dates", NotificationManager.IMPORTANCE_HIGH))
         val title = listOfNotNull(
             today.size.takeIf { it > 0 }?.let { "$it due today" },
             overdue.size.takeIf { it > 0 }?.let { "$it overdue" },
@@ -70,10 +74,22 @@ object DueReminders {
         nm.notify(NOTE_ID, NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_timer).setContentTitle("Tasks: $title")
             .setContentText(body.lineSequence().first()).setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setContentIntent(open).setAutoCancel(true).build())
+            .setContentIntent(open).setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_MAX).setCategory(NotificationCompat.CATEGORY_REMINDER).build())
     }
 }
 
 class DueWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result { runCatching { DueReminders.notify(applicationContext) }; return Result.success() }
+}
+
+/** The morning alarm: show what is due, then set tomorrow's. */
+class DueAlarmReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        kotlin.concurrent.thread {
+            try { kotlinx.coroutines.runBlocking { runCatching { DueReminders.notify(context) } } }
+            finally { DueReminders.schedule(context); pending.finish() }
+        }
+    }
 }

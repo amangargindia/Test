@@ -28,7 +28,7 @@ import android.view.inputmethod.InputMethodManager
  */
 class LockAdmin : DeviceAdminReceiver() {
     override fun onDisableRequested(context: Context, intent: Intent): CharSequence =
-        if (StrictLock.of(context).active) "A focus lock is running. Switching this off now is not possible; it stays on until the lock ends."
+        if (StrictLock.of(context).active || AppBlocks.of(context).active) "A focus lock or app block is running. Switching this off now is not possible; it stays on until the lock ends."
         else "Focus can be uninstalled once this is switched off."
 
     override fun onEnabled(context: Context, intent: Intent) = LockControl.sync(context)
@@ -96,15 +96,28 @@ object LockControl {
     fun sync(context: Context) {
         val lock = StrictLock.of(context)
         lock.checkpoint()
-        Hardening.sync(lock.active, Hardening.owner(context))
-        scheduleEnd(context, lock)
+        val blocks = AppBlocks.of(context)
+        blocks.checkpoint()
+        Hardening.sync(lock.active || blocks.active, Hardening.owner(context))
+        scheduleEnd(context, lock, blocks)
     }
 
-    private fun scheduleEnd(context: Context, lock: StrictLock) {
+    /** Blocks apps for a long time (extend-only) and protects Focus meanwhile. */
+    fun block(context: Context, packages: Collection<String>, durationMs: Long) {
+        AppBlocks.of(context).block(packages, durationMs)
+        sync(context)
+    }
+
+    fun extendBlock(context: Context, pkg: String, ms: Long) {
+        AppBlocks.of(context).extend(pkg, ms)
+        sync(context)
+    }
+
+    private fun scheduleEnd(context: Context, lock: StrictLock, blocks: AppBlocks) {
         val am = context.getSystemService(AlarmManager::class.java)
         val pi = PendingIntent.getBroadcast(context, 7301, Intent(context, LockEndReceiver::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val left = lock.remainingMs()
+        val left = (listOf(lock.remainingMs()) + blocks.remaining().values).filter { it > 0 }.minOrNull() ?: 0
         if (left <= 0) { am.cancel(pi); return }
         val at = SystemClock.elapsedRealtime() + left + 1000
         runCatching { am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi) }

@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
@@ -539,3 +540,68 @@ fun KpiTodayCard(vm: AppViewModel, nav: NavHostController, projectId: String?) {
     }
 }
 
+
+/**
+ * The small KPI button after a habit's name: filled when every KPI of the habit is recorded today.
+ * A tap opens a quick sheet to record them right there. Nothing is shown for a habit without KPIs.
+ */
+@Composable
+fun HabitKpiButton(vm: AppViewModel, habitId: String, habitName: String) {
+    val allKpis by vm.kpis.collectAsStateWithLifecycle()
+    val entries by vm.kpiEntries.collectAsStateWithLifecycle()
+    val kpis = remember(allKpis, habitId) { allKpis.filter { it.habitId == habitId } }
+    if (kpis.isEmpty()) return
+    val today = LocalDate.now()
+    val done = kpis.count { k -> entries[k.id].orEmpty().any { it.day == today.toEpochDay() } }
+    var open by remember { mutableStateOf(false) }
+    val all = done == kpis.size
+    androidx.compose.material3.FilledTonalIconButton(onClick = { open = true }, modifier = Modifier.padding(start = 4.dp).size(28.dp),
+        colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = if (all) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = if (all) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer)) {
+        Icon(if (all) Icons.Outlined.CheckCircle else Icons.Outlined.Insights, "Record KPIs of $habitName: $done of ${kpis.size} today", Modifier.size(16.dp))
+    }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        icon = { Icon(Icons.Outlined.Insights, null) },
+        title = { Text("$habitName today") },
+        text = {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                kpis.forEach { k ->
+                    Text(k.name, style = MaterialTheme.typography.titleSmall)
+                    Text(KpiStats.goal(k), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    KpiInput(k, entries[k.id].orEmpty().firstOrNull { it.day == today.toEpochDay() }?.value) { v ->
+                        vm.run { vm.repo.recordKpi(k.id, today, v) }
+                    }
+                    Gap(12)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { open = false }) { Text("Done") } },
+    )
+}
+
+/** The habit page's KPI section: its KPIs with today's input, and a way to add one. */
+@Composable
+fun HabitKpiSection(vm: AppViewModel, nav: NavHostController, habitId: String) {
+    val allKpis by vm.kpis.collectAsStateWithLifecycle()
+    val entries by vm.kpiEntries.collectAsStateWithLifecycle()
+    val habitById by vm.habitById.collectAsStateWithLifecycle()
+    val habit = habitById[habitId] ?: return
+    val kpis = remember(allKpis, habitId) { allKpis.filter { it.habitId == habitId } }
+    var adding by remember { mutableStateOf(false) }
+    val today = LocalDate.now()
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionTitle("KPIs", Modifier.weight(1f))
+            TextButton(onClick = { adding = true }) { Icon(Icons.Outlined.Add, null); HGap(4); Text("Add KPI") }
+        }
+        if (kpis.isEmpty()) Text("No KPIs for this habit yet. Add one to track it each day: yes or no, or a number.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        kpis.forEach { k -> KpiRow(vm, k, entries[k.id].orEmpty(), today, onOpen = { nav.navigate("kpi/${k.id}") }) }
+    }
+    if (adding) KpiEditDialog(null, listOf(habit), presetHabit = habitId, onDismiss = { adding = false }) { name, kind, neg, unit, target, hid ->
+        adding = false
+        vm.run { vm.repo.createKpi(habit.projectId, hid ?: habitId, name, kind, neg, unit, target) }
+    }
+}

@@ -47,7 +47,42 @@ are stripped.
 On by default: the first time the assistant opens each day it reviews the day (focus, open reviews, KPIs, cards due,
 tasks) and takes care of the obvious. Chats are saved (`assistant_chats`) and can be reopened from the history menu.
 
+## Where to find it
+
+- A small sparkle button sits at the bottom left of every screen (drag it anywhere; it hides while typing). It opens
+  the assistant as a pop-up sheet over the screen you are on; close it and open it again whenever you like, and
+  the chat carries on. The full screen is still there from the history and from notifications.
+- The floating bubble has an AI tab next to Card, Note and Task. It is the same conversation as in the app, with
+  changes to approve inline in ASK mode, and an Open button to continue it in Focus.
+
+## Scheduled tasks and daily advice
+
+- Assistant settings > Scheduled AI tasks (or the clock icon in the assistant). Each task has a title, what to do,
+  and a time: once, every day, weekdays, or chosen days. The assistant can also schedule tasks for itself
+  (`schedule_task`, `list_scheduled_tasks`, `update_scheduled_task`, `delete_scheduled_task`).
+- "Daily advice" is created on first start at 08:00: it looks at your data and sends one notification with its advice.
+  It can be paused or moved, not deleted.
+- At the time, an alarm-clock alarm (AlarmManager.setAlarmClock, the highest priority Android has, not delayed by
+  Doze, shown with the alarm icon) posts "Working on it now" and runs the task in the background (WorkManager,
+  expedited). The answer arrives as a high-priority notification that opens the chat. Missed runs (phone off) run
+  at the next start. Alarms are set again after a restart.
+- Scheduled runs have no one to approve changes: in ASK mode they cannot make changes, only report.
+- The due-tasks reminder (08:00) now uses the same alarm-clock alarm instead of periodic work.
+
+## Notes search by meaning (RAG)
+
+- Notes are cut into passages (`note_chunks`, about 1200 characters, by paragraph) and embedded with the
+  service's embedding model (Gemini `gemini-embedding-001`, OpenAI `text-embedding-3-small`, OpenRouter
+  `openai/text-embedding-3-small`; Groq has none). The index updates in the background 20 seconds after a change.
+- Search mixes meaning (cosine similarity, 65%) with words (BM25 with prefix matching, 35%). Without an embedding
+  model, or if the service refuses it (remembered for 24 hours), it is word search only.
+- Notes > AI search ranks notes this way; "Ask your notes" answers from the best eight passages and cites them as
+  [1], [2], each a link to the note. The assistant has `search_notes_by_meaning`.
+- Assistant settings > Notes search by meaning: the embedding model and "Rebuild index".
+
 ## Tests
 
 `AssistantTest` drives the engine against a scripted fake service (tool calls, logging, ask and read-only modes,
 memory, request shape, KPI and past-session tools).
+
+`V116Test`: schedule times (daily, weekdays, weekly, once), chunking, vectors, BM25, the meaning/word mix.

@@ -370,6 +370,22 @@ interface FocusDao {
     @Query("SELECT * FROM kpis WHERE id = :id") fun observeKpi(id: String): kotlinx.coroutines.flow.Flow<Kpi?>
     @Query("SELECT * FROM kpis") suspend fun allKpis(): List<Kpi>
     @Query("SELECT * FROM kpis WHERE projectId = :projectId AND deletedAt IS NULL") suspend fun kpisOf(projectId: String): List<Kpi>
+    // Sources
+    @Query("SELECT * FROM sources WHERE deletedAt IS NULL ORDER BY starred DESC, updatedAt DESC") fun observeSources(): kotlinx.coroutines.flow.Flow<List<Source>>
+    @Query("SELECT * FROM source_links") fun observeSourceLinks(): kotlinx.coroutines.flow.Flow<List<SourceLink>>
+    @Query("SELECT * FROM sources WHERE id = :id") suspend fun source(id: String): Source?
+    @Query("SELECT * FROM sources") suspend fun allSources(): List<Source>
+    @Query("SELECT * FROM source_links") suspend fun allSourceLinks(): List<SourceLink>
+    @Query("SELECT * FROM source_links WHERE sourceId = :sourceId") suspend fun linksOfSource(sourceId: String): List<SourceLink>
+    @Upsert suspend fun upsertSource(s: Source)
+    @Upsert suspend fun upsertSourceLink(l: SourceLink)
+    @Query("DELETE FROM source_links WHERE id = :id") suspend fun deleteSourceLink(id: String)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertSources(l: List<Source>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertSourceLinks(l: List<SourceLink>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAiSchedules(l: List<AiSchedule>)
+    @Query("DELETE FROM sources") suspend fun clearSources()
+    @Query("DELETE FROM source_links") suspend fun clearSourceLinks()
+    @Query("DELETE FROM ai_schedules") suspend fun clearAiSchedules()
     @Upsert suspend fun upsertKpi(k: Kpi)
     @Query("SELECT * FROM kpi_entries") fun observeKpiEntries(): kotlinx.coroutines.flow.Flow<List<KpiEntry>>
     @Query("SELECT * FROM kpi_entries WHERE kpiId = :kpiId ORDER BY day") fun observeEntriesOf(kpiId: String): kotlinx.coroutines.flow.Flow<List<KpiEntry>>
@@ -394,6 +410,23 @@ interface FocusDao {
     @Insert suspend fun logAssistantAction(a: AssistantAction): Long
     @Query("SELECT * FROM assistant_actions ORDER BY id DESC LIMIT :limit") fun observeAssistantActions(limit: Int): Flow<List<AssistantAction>>
     @Query("SELECT * FROM assistant_actions WHERE id > :afterId ORDER BY id LIMIT :limit") suspend fun assistantActionsAfter(afterId: Long, limit: Int): List<AssistantAction>
+
+    // ---------- AI schedules ----------
+    @Query("SELECT * FROM ai_schedules ORDER BY minuteOfDay") fun observeAiSchedules(): Flow<List<AiSchedule>>
+    @Query("SELECT * FROM ai_schedules") suspend fun aiSchedules(): List<AiSchedule>
+    @Query("SELECT * FROM ai_schedules WHERE id = :id") suspend fun aiSchedule(id: String): AiSchedule?
+    @Upsert suspend fun upsertAiSchedule(s: AiSchedule)
+    @Query("DELETE FROM ai_schedules WHERE id = :id") suspend fun deleteAiSchedule(id: String)
+
+    // ---------- notes index ----------
+    @Query("SELECT * FROM note_chunks") suspend fun noteChunks(): List<NoteChunk>
+    @Query("SELECT noteId, MIN(noteUpdatedAt) AS at, MIN(CASE WHEN vector IS NULL THEN 0 ELSE 1 END) AS embedded, MAX(model) AS model FROM note_chunks GROUP BY noteId") suspend fun noteChunkState(): List<NoteChunkState>
+    @Upsert suspend fun upsertNoteChunks(c: List<NoteChunk>)
+    @Query("DELETE FROM note_chunks WHERE noteId = :noteId") suspend fun deleteNoteChunks(noteId: String)
+    @Query("DELETE FROM note_chunks") suspend fun clearNoteChunks()
 }
 
+
 data class SubtaskTime(val subtaskId: String, val ms: Long)
+
+data class NoteChunkState(val noteId: String, val at: Long, val embedded: Int, val model: String)

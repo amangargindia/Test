@@ -18,6 +18,7 @@ import android.service.notification.StatusBarNotification
  */
 class NotificationBlocker : NotificationListenerService() {
     private val lock by lazy { StrictLock.of(this) }
+    private val blocks by lazy { AppBlocks.of(this) }
     private val main = Handler(Looper.getMainLooper())
     private var connected = false
     private var wasBlocking = false
@@ -43,6 +44,7 @@ class NotificationBlocker : NotificationListenerService() {
         connected = true
         alive = true
         lock.listen(changed)
+        blocks.listen(changed)
         main.post(tick)
     }
 
@@ -50,18 +52,20 @@ class NotificationBlocker : NotificationListenerService() {
         connected = false
         alive = false
         lock.unlisten(changed)
+        blocks.unlisten(changed)
         main.removeCallbacksAndMessages(null)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn ?: return
-        if (lock.notificationsBlocked) runCatching { hold(sbn) }
+        if (lock.notificationsBlocked) runCatching { hold(sbn) } else runCatching { holdBlocked(sbn) }
     }
 
     private fun apply() {
         if (!connected) return
         val blocking = lock.notificationsBlocked
         if (blocking && !wasBlocking) runCatching { activeNotifications?.forEach { hold(it) } }
+        if (!blocking && blocks.active) runCatching { activeNotifications?.forEach { holdBlocked(it) } }
         if (lock.silence && !silenced) {
             runCatching { prior = currentInterruptionFilter; requestInterruptionFilter(INTERRUPTION_FILTER_PRIORITY); silenced = true }
         }
@@ -83,6 +87,13 @@ class NotificationBlocker : NotificationListenerService() {
         if (sbn.isOngoing || (n.flags and Notification.FLAG_FOREGROUND_SERVICE) != 0) return
         snooze(sbn)
         lock.recordHeld(label(sbn.packageName))
+    }
+
+    /** A blocked app's notification waits until its block ends. */
+    private fun holdBlocked(sbn: StatusBarNotification) {
+        val left = blocks.leftMs(sbn.packageName)
+        if (left <= 0 || sbn.isOngoing || (sbn.notification.flags and Notification.FLAG_FOREGROUND_SERVICE) != 0) return
+        if (runCatching { snoozeNotification(sbn.key, left + 3000) }.isFailure) runCatching { cancelNotification(sbn.key) }
     }
 
     private fun snooze(sbn: StatusBarNotification) {

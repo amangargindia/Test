@@ -30,6 +30,8 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
     lateinit var timer: TimerController; private set
     lateinit var links: app.focusproject.notes.LinkPreviews; private set
     val api by lazy { app.focusproject.api.ApiServer(this) }
+    /** The one assistant conversation, shared by the app's pop-up and the floating bubble. */
+    val assistantSession by lazy { app.focusproject.ai.AssistantSession(this, appScope) }
     val models by lazy { app.focusproject.voice.ModelStore(this, appScope) }
     val voices by lazy { app.focusproject.tts.VoiceStore(this) }
     val whisper by lazy { app.focusproject.voice.WhisperEngine(models) }
@@ -56,7 +58,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         timer = TimerController(this)
         links = app.focusproject.notes.LinkPreviews(this, db.dao())
 
-        repo.onDataChanged = { backup.requestSoon(); app.focusproject.widget.WidgetUpdater.request(this) }
+        repo.onDataChanged = { backup.requestSoon(); app.focusproject.widget.WidgetUpdater.request(this); app.focusproject.ai.NoteIndex.schedule(this) }
         repo.onSegmentsChanged = { calendar.requestSync() }
 
         createChannels()
@@ -64,6 +66,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         drive.schedule()
         cloud.schedule()
         app.focusproject.reminders.DueReminders.schedule(this)
+        appScope.launch { runCatching { app.focusproject.ai.AiScheduler.ensureAdvice(this@FocusApp); app.focusproject.ai.AiScheduler.sync(this@FocusApp) } }
 
         appScope.launch {
             val versionChanged = prefs.lastVersionCode != BuildConfig.VERSION_CODE

@@ -118,6 +118,23 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
     val taskById by vm.taskById.collectAsStateWithLifecycle()
     val query by vm.noteSearch.collectAsStateWithLifecycle()
     var filter by remember { mutableStateOf(NoteFilter.ALL) }
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    var addingSource by remember { mutableStateOf(false) }
+    // AI search: ranks notes by meaning (embeddings) mixed with words; "Ask" answers from the notes.
+    var aiSearch by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var aiHits by remember { mutableStateOf<List<app.focusproject.ai.NoteIndex.Hit>?>(null) }
+    var aiBusy by remember { mutableStateOf(false) }
+    var answer by remember { mutableStateOf<app.focusproject.ai.NoteIndex.Answer?>(null) }
+    var asking by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.compose.runtime.LaunchedEffect(query, aiSearch) {
+        answer = null
+        if (!aiSearch || query.isBlank() || query.startsWith("#")) { aiHits = null; return@LaunchedEffect }
+        kotlinx.coroutines.delay(500)
+        aiBusy = true
+        aiHits = runCatching { app.focusproject.ai.NoteIndex(vm.app).search(query, 40) }.getOrNull()
+        aiBusy = false
+    }
     // Long press a note to select it; then taps add or remove notes until the bar is closed.
     var selected by remember { mutableStateOf(setOf<String>()) }
     var pickTask by remember { mutableStateOf(false) }
@@ -169,25 +186,72 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
                     IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Outlined.Delete, "Delete") }
                 },
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-            ) else TopAppBar(title = { Text("Notes") }, actions = {
-                if (project != null) IconButton(onClick = { nav.navigate(Routes.note("new", ai = true)) }) { Icon(Icons.Outlined.AutoAwesome, "Write a note with AI") }
-            })
+            ) else Column {
+                TopAppBar(title = { Text("Notes") }, actions = {
+                    if (project != null && tab == 0) IconButton(onClick = { nav.navigate(Routes.note("new", ai = true)) }) { Icon(Icons.Outlined.AutoAwesome, "Write a note with AI") }
+                })
+                androidx.compose.material3.PrimaryTabRow(selectedTabIndex = tab) {
+                    androidx.compose.material3.Tab(tab == 0, { tab = 0 }, text = { Text("Notes") })
+                    androidx.compose.material3.Tab(tab == 1, { tab = 1; selected = emptySet() }, text = { Text("Sources") })
+                }
+            }
         },
         floatingActionButton = {
-            if (project != null) FloatingActionButton(onClick = { nav.navigate(Routes.note("new")) }) { Icon(Icons.Outlined.Add, "New note") }
+            if (project != null) FloatingActionButton(onClick = { if (tab == 1) addingSource = true else nav.navigate(Routes.note("new")) }) {
+                Icon(Icons.Outlined.Add, if (tab == 1) "New source" else "New note")
+            }
         },
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp)) {
             item {
-                OutlinedTextField(query, { vm.noteSearch.value = it }, placeholder = { Text("Search all notes") }, singleLine = true,
+                OutlinedTextField(query, { vm.noteSearch.value = it }, placeholder = { Text(if (tab == 1) "Search sources" else if (aiSearch) "Search notes by meaning, or ask" else "Search all notes") }, singleLine = true,
                     leadingIcon = { Icon(Icons.Outlined.Search, null) },
                     trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { vm.noteSearch.value = "" }) { Icon(Icons.Outlined.Close, "Clear search") } },
                     modifier = Modifier.fillMaxWidth())
+                if (tab == 1) {
+                    SourcesPane(vm, nav, query, addingSource) { addingSource = false }
+                    return@item
+                }
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = aiSearch, onClick = { aiSearch = !aiSearch }, label = { Text("AI search") },
+                        leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp)) })
                     NoteFilter.entries.forEach { f -> FilterChip(selected = filter == f, onClick = { filter = f }, label = { Text(f.label) }) }
                     tags.forEach { t -> AssistChip(onClick = { vm.noteSearch.value = "#$t" }, label = { Text("#$t") }) }
                 }
+                if (aiSearch && query.isNotBlank() && !query.startsWith("#")) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (aiBusy) { androidx.compose.material3.CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp); HGap(8) }
+                        Text(if (aiBusy) "Searching by meaning" else "Ranked by meaning and words", Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        androidx.compose.material3.FilledTonalButton(enabled = !asking, onClick = {
+                            asking = true; answer = null
+                            scope.launch {
+                                answer = runCatching { app.focusproject.ai.NoteIndex(vm.app).ask(query, project?.id) }
+                                    .getOrElse { app.focusproject.ai.NoteIndex.Answer("Could not answer: ${it.message ?: "no AI key?"}", emptyList()) }
+                                asking = false
+                            }
+                        }) { Text(if (asking) "Asking..." else "Ask your notes") }
+                    }
+                    answer?.let { a ->
+                        Card(Modifier.fillMaxWidth().padding(vertical = 8.dp), colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                            Column(Modifier.padding(14.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(18.dp)); HGap(6)
+                                    Text("From your notes", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                    IconButton(onClick = { answer = null }) { Icon(Icons.Outlined.Close, "Close answer") }
+                                }
+                                MarkdownView(a.text, Modifier.fillMaxWidth(), previews = vm.app.links)
+                                a.sources.forEachIndexed { i, h ->
+                                    Text("[${i + 1}] " + h.note.title.ifBlank { h.note.body.take(50) }, style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.fillMaxWidth().clickable { nav.navigate(Routes.note(h.note.id)) }.padding(vertical = 4.dp))
+                                }
+                            }
+                        }
+                    }
+                }
             }
+            if (tab == 1) return@LazyColumn
             if (filter == NoteFilter.NOTEBOOKS) {
                 val books = matches.filter { it.taskId != null }.groupBy { it.taskId!! }.entries.sortedByDescending { e -> e.value.maxOf { it.updatedAt } }
                 if (books.isEmpty()) item { EmptyState(Icons.AutoMirrored.Outlined.MenuBook, "No task notebooks yet", "Tap the notebook icon beside a task in Plan to start one.") }
@@ -207,7 +271,8 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
                     }
                 }
             } else {
-                val shown = matches.filter {
+                val ranked = aiHits?.let { hits -> hits.map { it.note }.distinctBy { it.id }.filter { n -> scoped.any { it.id == n.id } } } ?: matches
+                val shown = ranked.filter {
                     when (filter) { NoteFilter.PINNED -> it.pinned; NoteFilter.LOOSE -> it.taskId == null; else -> true }
                 }
                 if (shown.isEmpty()) item {

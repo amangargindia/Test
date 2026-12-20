@@ -5,6 +5,8 @@ import app.focusproject.BuildConfig
 import app.focusproject.FocusApp
 import app.focusproject.backup.BackupManager
 import app.focusproject.data.SyncBatch
+import app.focusproject.data.Source
+import app.focusproject.data.SourceKind
 import app.focusproject.data.AppDatabase
 import app.focusproject.data.BreakReason
 import app.focusproject.data.DependencyCriteria
@@ -495,6 +497,38 @@ class Actions(private val app: FocusApp) {
                     })
                 }
             }
+        },
+        Action("list_sources", "List sources: long-term references (PDFs, videos, articles, textbooks), with the habits and tasks each is linked to.",
+            listOf(s("project_id", "Default the active project")), false) { a ->
+            val pid = a.strOrNull("project_id") ?: dao.activeProject()?.id
+            val links = dao.allSourceLinks().groupBy { it.sourceId }
+            buildJsonObject {
+                put("sources", kotlinx.serialization.json.JsonArray(dao.allSources().filter { it.deletedAt == null && (pid == null || it.projectId == pid) }.map { x ->
+                    buildJsonObject {
+                        put("id", x.id); put("title", x.title); put("kind", x.kind); put("url", x.url); put("has_file", x.file.isNotBlank())
+                        put("author", x.author); put("description", x.description); put("starred", x.starred)
+                        put("links", kotlinx.serialization.json.JsonArray(links[x.id].orEmpty().map { l -> buildJsonObject { put("type", l.targetType); put("id", l.targetId) } }))
+                    }
+                }))
+            }
+        },
+        Action("create_source", "Add a source from a link (a YouTube video, an article, a PDF link, a book page). Files can only be uploaded by the user.",
+            listOf(s("title", "Title", true), s("url", "Link", true), s("kind", "Type", false, SourceKind.all), s("author", "Author or channel"),
+                s("description", "What it is for"), s("habit_id", "Link to this habit"), s("task_id", "Link to this task"), s("project_id", "Default the active project")), true) { a ->
+            val pid = a.strOrNull("project_id") ?: dao.activeProject()?.id ?: throw IllegalArgumentException("No active project")
+            val url = a.str("url")
+            enc(repo.saveSource(Source(projectId = pid, title = a.str("title"), url = url,
+                kind = a.strOrNull("kind")?.uppercase() ?: SourceKind.guess(url), author = a.strOrNull("author") ?: "",
+                description = a.strOrNull("description") ?: ""), setOfNotNull(a.strOrNull("habit_id")), setOfNotNull(a.strOrNull("task_id")), SRC_AI))
+        },
+        Action("link_source", "Link a source to a habit or a task (or unlink it with unlink=true).",
+            listOf(s("source_id", "Source id", true), s("target_type", "HABIT or TASK", true, listOf("HABIT", "TASK")), s("target_id", "Habit or task id", true), b("unlink", "Remove the link")), true) { a ->
+            if (a.boolOrNull("unlink") == true) repo.unlinkSource(a.str("source_id"), a.str("target_id"), SRC_AI)
+            else repo.linkSource(a.str("source_id"), a.str("target_type").uppercase(), a.str("target_id"), SRC_AI)
+            ok()
+        },
+        Action("delete_source", "Move a source to the recycle bin (it can be restored).", listOf(s("source_id", "Source id", true)), true) { a ->
+            repo.deleteSource(a.str("source_id"), SRC_AI); ok()
         },
         Action("create_kpi", "Create a KPI: a daily measure. YES_NO (did it happen) or NUMBER (an amount). negative=true for something to avoid. target: daily goal for NUMBER (a limit when negative).",
             listOf(s("name", "Name", true), s("kind", "Type", true, listOf(KpiKind.YES_NO, KpiKind.NUMBER)), b("negative", "Something to avoid"),

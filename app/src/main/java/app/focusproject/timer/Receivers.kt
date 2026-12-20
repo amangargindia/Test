@@ -3,6 +3,7 @@ package app.focusproject.timer
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import app.focusproject.ai.AiScheduler
 import app.focusproject.FocusApp
 import kotlinx.coroutines.launch
 
@@ -39,5 +40,6 @@ class TimerActionReceiver : BroadcastReceiver() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = async(context) { app ->
         app.timer.restoreAfterProcessStart()
+        runCatching { AiScheduler.sync(app) }
     }
 }

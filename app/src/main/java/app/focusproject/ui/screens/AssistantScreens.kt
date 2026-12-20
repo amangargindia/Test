@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -31,6 +32,8 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -120,22 +123,76 @@ private val suggestions = listOf(
 )
 
 /** The assistant chat. Opens the key pop-up when no AI key is set, and runs the daily check-in once a day. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AssistantScreen(vm: AppViewModel, nav: NavHostController) {
+fun AssistantScreen(vm: AppViewModel, nav: NavHostController, chatId: String? = null) {
+    LaunchedEffect(chatId) { chatId?.let { id -> vm.repo.dao.assistantChat(id)?.let { vm.assistant.open(it) } } }
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Assistant") }, navigationIcon = {
+            IconButton(onClick = { nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+        }, actions = { AssistantActions(vm) { nav.navigate(it) } })
+    }) { pad -> AssistantBody(vm, Modifier.padding(pad)) { nav.navigate(it) } }
+}
+
+/** The assistant as a pop-up sheet over any screen: open and close it whenever you like; the chat stays. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AssistantSheet(vm: AppViewModel, nav: NavHostController, onClose: () -> Unit) {
+    val state = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, sheetState = state) {
+        val go: (String) -> Unit = { onClose(); nav.navigate(it) }
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f)) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary); HGap(8)
+                Text("Assistant", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                AssistantActions(vm, go)
+                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close") }
+            }
+            AssistantBody(vm, Modifier.weight(1f), go)
+        }
+    }
+}
+
+@Composable
+private fun AssistantActions(vm: AppViewModel, go: (String) -> Unit) {
+    val session = vm.assistant
+    val chats by vm.assistantChats.collectAsStateWithLifecycle()
+    var history by remember { mutableStateOf(false) }
+    IconButton(onClick = { session.newChat() }) { Icon(Icons.Outlined.Add, "New chat") }
+    Box {
+        IconButton(onClick = { history = true }) { Icon(Icons.Outlined.History, "Earlier chats") }
+        DropdownMenu(history, { history = false }) {
+            if (chats.isEmpty()) DropdownMenuItem(text = { Text("No earlier chats") }, onClick = { history = false }, enabled = false)
+            chats.take(30).forEach { c ->
+        DropdownMenuItem(text = {
+            Column {
+                Text(c.title.ifBlank { "Chat" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(c.updatedAt)),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }, onClick = { history = false; session.open(c) })
+            }
+        }
+    }
+    IconButton(onClick = { go("ai_log") }) { Icon(Icons.AutoMirrored.Outlined.ReceiptLong, "Everything the AI did") }
+    IconButton(onClick = { go("ai_settings") }) { Icon(Icons.Outlined.Tune, "Assistant settings") }
+    IconButton(onClick = { go("ai_schedules") }) { Icon(Icons.Outlined.Schedule, "Scheduled AI tasks") }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AssistantBody(vm: AppViewModel, modifier: Modifier, go: (String) -> Unit) {
     val session = vm.assistant
     val messages by session.messages.collectAsStateWithLifecycle()
     val busy by session.busy.collectAsStateWithLifecycle()
     val status by session.status.collectAsStateWithLifecycle()
     val error by session.error.collectAsStateWithLifecycle()
     val approval by session.approval.collectAsStateWithLifecycle()
-    val chats by vm.assistantChats.collectAsStateWithLifecycle()
     val settings = session.assistant.settings
     val prefs = session.assistant.prefs
     var hasKey by remember { mutableStateOf(settings.key.isNotBlank()) }
     var askKey by remember { mutableStateOf(!hasKey) }
     var input by remember { mutableStateOf("") }
-    var history by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
 
     LaunchedEffect(hasKey) {
@@ -147,31 +204,8 @@ fun AssistantScreen(vm: AppViewModel, nav: NavHostController) {
     }
     LaunchedEffect(messages.size, busy) { if (messages.isNotEmpty()) list.animateScrollToItem(messages.size) }
 
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Assistant") }, navigationIcon = {
-            IconButton(onClick = { nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-        }, actions = {
-            IconButton(onClick = { session.newChat() }) { Icon(Icons.Outlined.Add, "New chat") }
-            Box {
-                IconButton(onClick = { history = true }) { Icon(Icons.Outlined.History, "Earlier chats") }
-                DropdownMenu(history, { history = false }) {
-                    if (chats.isEmpty()) DropdownMenuItem(text = { Text("No earlier chats") }, onClick = { history = false }, enabled = false)
-                    chats.take(30).forEach { c ->
-                        DropdownMenuItem(text = {
-                            Column {
-                                Text(c.title.ifBlank { "Chat" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(c.updatedAt)),
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }, onClick = { history = false; session.open(c) })
-                    }
-                }
-            }
-            IconButton(onClick = { nav.navigate("ai_log") }) { Icon(Icons.AutoMirrored.Outlined.ReceiptLong, "Everything the AI did") }
-            IconButton(onClick = { nav.navigate("ai_settings") }) { Icon(Icons.Outlined.Tune, "Assistant settings") }
-        })
-    }) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().imePadding()) {
+    run {
+        Column(modifier.fillMaxSize().imePadding()) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
                 if (messages.isEmpty()) item {
                     Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -206,7 +240,7 @@ fun AssistantScreen(vm: AppViewModel, nav: NavHostController) {
                             Column(Modifier.padding(12.dp)) {
                                 Text(e, color = MaterialTheme.colorScheme.onErrorContainer)
                                 Row {
-                                    TextButton(onClick = { session.clearError(); nav.navigate("ai_settings") }) { Text("Check settings") }
+                                    TextButton(onClick = { session.clearError(); go("ai_settings") }) { Text("Check settings") }
                                     TextButton(onClick = { session.clearError() }) { Text("Dismiss") }
                                 }
                             }
@@ -422,7 +456,9 @@ fun AssistantSettingsScreen(vm: AppViewModel, nav: NavHostController) {
     var note by remember { mutableStateOf<String?>(null) }
     var keyDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    fun save() { settings.baseUrl = url; settings.model = model; settings.key = key; prefs.mode = mode; prefs.dailyCheckIn = checkIn }
+    var embed by remember { mutableStateOf(prefs.embedModel) }
+    var indexing by remember { mutableStateOf<String?>(null) }
+    fun save() { settings.baseUrl = url; settings.model = model; settings.key = key; prefs.mode = mode; prefs.dailyCheckIn = checkIn; prefs.embedModel = embed.trim() }
 
     Scaffold(topBar = {
         TopAppBar(title = { Text("Assistant settings") }, navigationIcon = {
@@ -501,6 +537,43 @@ fun AssistantSettingsScreen(vm: AppViewModel, nav: NavHostController) {
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checkIn, { checkIn = it })
+                }
+            }
+
+            SectionTitle("Scheduled tasks and daily advice")
+            Card(Modifier.fillMaxWidth().clickable { save(); nav.navigate("ai_schedules") }) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Schedule, null); HGap(12)
+                    Column(Modifier.weight(1f)) {
+                        Text("Scheduled AI tasks")
+                        Text("The daily advice notification (08:00 unless you change it) and anything you ask it to do at a set time. They ring as alarms.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+
+            SectionTitle("Notes search by meaning")
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Your notes are split into passages and indexed so AI search and \"Ask your notes\" find them by meaning, not only by words. " +
+                        "Without an embedding model it falls back to word search.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(embed, { embed = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Embedding model") },
+                        placeholder = { Text(AiProviders.of(url)?.embedModel?.ifBlank { null } ?: "None for this service") })
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(enabled = indexing == null || !indexing!!.endsWith("..."), onClick = {
+                            save(); indexing = "Indexing..."
+                            scope.launch {
+                                indexing = runCatching {
+                                    vm.repo.dao.clearNoteChunks(); prefs.embedRefusedAt = 0
+                                    val n = app.focusproject.ai.NoteIndex(vm.app).update()
+                                    "Indexed $n notes"
+                                }.getOrElse { "Failed: ${it.message}" }
+                            }
+                        }) { Text("Rebuild index") }
+                        HGap(12)
+                        indexing?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    }
                 }
             }
 

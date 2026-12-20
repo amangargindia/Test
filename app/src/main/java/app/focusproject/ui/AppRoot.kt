@@ -4,7 +4,11 @@ import app.focusproject.data.Repository.EarnedReward
 import app.focusproject.ui.screens.StrictSetupScreen
 import app.focusproject.ui.screens.TrashScreen
 import app.focusproject.ui.screens.KpisScreen
+import app.focusproject.ui.screens.AppBlocksScreen
 import app.focusproject.ui.screens.AssistantScreen
+import app.focusproject.ui.screens.AssistantSheet
+import androidx.compose.foundation.layout.isImeVisible
+import app.focusproject.ui.screens.AiSchedulesScreen
 import app.focusproject.ui.screens.AssistantSettingsScreen
 import app.focusproject.ui.screens.AssistantLogScreen
 import app.focusproject.ui.screens.KpiDetailScreen
@@ -21,6 +25,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Coffee
@@ -208,6 +218,8 @@ fun AppRoot(activity: MainActivity) {
     ) { pad ->
         // Screen changes: a short fade, its length set in Settings (Navigation's own default is 700 ms).
         val ms = (vm.app.prefs.animationScale * 400).toInt()
+        val aiOpen by vm.assistantOpen.collectAsStateWithLifecycle()
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
         NavHost(nav, startDestination = startDestination, modifier = Modifier.padding(bottom = if (showBar) pad.calculateBottomPadding() else 0.dp),
             enterTransition = { if (ms == 0) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(ms)) },
             exitTransition = { if (ms == 0) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(ms / 2)) },
@@ -240,7 +252,11 @@ fun AppRoot(activity: MainActivity) {
                 LogPastScreen(vm, nav, e.arguments?.getString("taskId")!!, e.arguments?.getString("sub"))
             }
             composable("kpis") { KpisScreen(vm, nav) }
-            composable("assistant") { AssistantScreen(vm, nav) }
+            composable("app_blocks") { AppBlocksScreen(vm, nav) }
+            composable("assistant?chat={chat}", arguments = listOf(navArgument("chat") { nullable = true; defaultValue = null })) { e ->
+                AssistantScreen(vm, nav, e.arguments?.getString("chat"))
+            }
+            composable("ai_schedules") { AiSchedulesScreen(vm, nav) }
             composable("ai_settings") { AssistantSettingsScreen(vm, nav) }
             composable("ai_log") { AssistantLogScreen(vm, nav) }
             composable("kpi/{kpiId}") { e -> KpiDetailScreen(vm, nav, e.arguments?.getString("kpiId")!!) }
@@ -273,7 +289,50 @@ fun AppRoot(activity: MainActivity) {
             composable("log/{sessionId}") { e -> LogDetailScreen(vm, nav, e.arguments?.getString("sessionId")!!) }
             composable("cinematic/{projectId}") { e -> CinematicScreen(vm, nav, e.arguments?.getString("projectId")!!) }
         }
+            val hideAi = route == null || route == Routes.ONBOARDING || route == Routes.TIMER || route.startsWith("assistant?") ||
+                route.startsWith("review")
+            if (!hideAi) {
+                if (showBar) AiButton(vm, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = pad.calculateBottomPadding() + 12.dp), edge = false)
+                else AiButton(vm, Modifier.align(Alignment.CenterStart), edge = true)
+            }
+        }
+        if (aiOpen) AssistantSheet(vm, nav) { vm.assistantOpen.value = false }
     }
+}
+
+/**
+ * The assistant, one tap away on every screen. On the main tabs a small round button above the bottom bar; on other
+ * screens a slim tab on the left edge, out of the way of their buttons. Drag either one to move it.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun AiButton(vm: AppViewModel, modifier: Modifier, edge: Boolean) {
+    if (androidx.compose.foundation.layout.WindowInsets.isImeVisible) return
+    val prefs = remember { vm.app.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE) }
+    val key = if (edge) "ai_edge" else "ai_btn"
+    var dx by remember(edge) { mutableStateOf(if (edge) 0f else prefs.getFloat(key + "_x", 0f)) }
+    var dy by remember(edge) { mutableStateOf(prefs.getFloat(key + "_y", 0f)) }
+    val drag = Modifier.offset { androidx.compose.ui.unit.IntOffset(dx.toInt(), dy.toInt()) }.pointerInput(edge) {
+        detectDragGestures(onDragEnd = { prefs.edit().putFloat(key + "_x", dx).putFloat(key + "_y", dy).apply() }) { c, d ->
+            c.consume()
+            if (!edge) dx = (dx + d.x).coerceIn(0f, size.width * 12f)
+            dy = if (edge) (dy + d.y).coerceIn(-size.height * 6f, size.height * 6f) else (dy + d.y).coerceIn(-size.height * 20f, 0f)
+        }
+    }
+    if (edge) Surface(
+        onClick = { vm.assistantOpen.value = true },
+        modifier = modifier.then(drag).size(width = 22.dp, height = 52.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.9f), shadowElevation = 3.dp,
+    ) {
+        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.AutoAwesome, "Assistant", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer)
+        }
+    } else androidx.compose.material3.SmallFloatingActionButton(
+        onClick = { vm.assistantOpen.value = true },
+        modifier = modifier.then(drag),
+        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+    ) { Icon(Icons.Outlined.AutoAwesome, "Assistant") }
 }
 
 @Composable

@@ -337,7 +337,8 @@ private fun HabitCard(
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (h.starred) app.focusproject.ui.StarMark(18)
-                        Text(h.name, style = MaterialTheme.typography.titleMedium)
+                        Text(h.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
+                        vm?.let { HabitKpiButton(it, h.id, h.name) }
                     }
                     Text(if (reviewHabit) "${formatDuration(total)} total  ·  ${reviewTime?.sessions ?: 0} study sessions"
                         else "${formatDuration(total)} total  ·  ${done.size} of ${tasks.size} done",

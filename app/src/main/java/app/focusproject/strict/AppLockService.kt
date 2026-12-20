@@ -21,6 +21,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import app.focusproject.R
 
 /**
  * Enforces the app lock. It looks at every app window on screen whenever windows change, and once
@@ -35,6 +36,9 @@ import android.widget.TextView
  */
 class AppLockService : AccessibilityService() {
     private val lock by lazy { StrictLock.of(this) }
+    private val blocks by lazy { AppBlocks.of(this) }
+    /** Set by the last check: what the cover says when no focus lock runs (an app block or a guarded Settings page). */
+    private var blockText: String? = null
     private val main = Handler(Looper.getMainLooper())
     private val wm by lazy { getSystemService(WindowManager::class.java) }
     private val audio by lazy { getSystemService(AudioManager::class.java) }
@@ -49,15 +53,18 @@ class AppLockService : AccessibilityService() {
     }
 
     private var wasLocked = false
+    private var wasBlocking = false
     private val tick = object : Runnable {
         override fun run() {
             lock.checkpoint()
+            blocks.checkpoint()
             evaluate()
             val locked = lock.appsLocked
-            // The lock just ended: lift the owner restrictions now, not only when the alarm fires.
-            if (wasLocked && !locked) runCatching { LockControl.sync(this@AppLockService) }
-            wasLocked = locked
-            if (locked) main.postDelayed(this, 1000)
+            val blocking = blocks.active
+            // The lock or the last block just ended: lift the owner restrictions now, not only when the alarm fires.
+            if ((wasLocked && !locked) || (wasBlocking && !blocking)) runCatching { LockControl.sync(this@AppLockService) }
+            wasLocked = locked; wasBlocking = blocking
+            if (locked) main.postDelayed(this, 1000) else if (blocking) main.postDelayed(this, 3000)
         }
     }
     private val changed = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> main.post { restartTick() } }
@@ -66,6 +73,7 @@ class AppLockService : AccessibilityService() {
         super.onServiceConnected()
         alive = true
         lock.listen(changed)
+        blocks.listen(changed)
         runCatching { LockControl.sync(this) }
         restartTick()
     }
@@ -76,7 +84,7 @@ class AppLockService : AccessibilityService() {
         event ?: return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) event.packageName?.toString()?.let { lastEventPkg = it }
         // Also when covers are still up: the lock may just have ended.
-        if (lock.appsLocked || covers.isNotEmpty()) evaluate()
+        if (lock.appsLocked || covers.isNotEmpty() || blocks.active) evaluate()
     }
 
     private var known: Pair<Set<String>, Set<String>>? = null
@@ -95,6 +103,7 @@ class AppLockService : AccessibilityService() {
     override fun onDestroy() {
         alive = false
         lock.unlisten(changed)
+        blocks.unlisten(changed)
         main.removeCallbacksAndMessages(null)
         removeCovers(); releaseAudio()
         super.onDestroy()
@@ -106,13 +115,27 @@ class AppLockService : AccessibilityService() {
     }
 
     private fun evaluateNow() {
-        if (!lock.appsLocked) { removeCovers(); releaseAudio(); return }
+        val locked = lock.appsLocked
+        val blocked = blocks.blocked()
+        if (!locked && blocked.isEmpty()) { removeCovers(); releaseAudio(); blockText = null; return }
         val chosen = lock.allowed
         val (home, keyboards) = homeAndKeyboards()
-        val allowed = { pkg: String -> LockPolicy.allowed(pkg, packageName, home, keyboards, chosen) }
+        val allowed = { pkg: String -> pkg !in blocked && (!locked || LockPolicy.allowed(pkg, packageName, home, keyboards, chosen)) }
         val screen = screenSize()
         val wins = appWindows()
-        val plan = LockPolicy.plan(wins, screen.x, screen.y, allowed)
+        var plan = LockPolicy.plan(wins, screen.x, screen.y, allowed)
+        if (!locked) {
+            val hit = wins.firstOrNull { it.pkg != null && it.pkg in blocked }?.pkg
+            blockText = hit?.let { p ->
+                val until = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(blocks.endsAt(p)))
+                "${label(p)} is blocked until $until."
+            }
+            // While a block runs, the Settings pages that switch Focus's protection off are closed.
+            if (!plan.blocked && guardedSettingsOnScreen()) {
+                blockText = "Focus's protection cannot be switched off while an app block is running."
+                plan = LockPolicy.Plan(true, listOf(LockPolicy.Win(null, 0, 0, screen.x, screen.y)))
+            }
+        }
         if (plan.goHome) {
             showCovers(plan.cover, full = true)
             val now = System.currentTimeMillis()
@@ -175,7 +198,7 @@ class AppLockService : AccessibilityService() {
         setPadding(48, 48, 48, 48)
         isClickable = true   // touches stop here
         addView(TextView(context).apply {
-            text = "Locked for focus"; setTextColor(Color.WHITE); textSize = 22f; gravity = Gravity.CENTER
+            text = if (lock.appsLocked) "Locked for focus" else "Blocked"; setTextColor(Color.WHITE); textSize = 22f; gravity = Gravity.CENTER
         })
         addView(TextView(context).apply {
             tag = "left"; setTextColor(Color.rgb(190, 190, 200)); textSize = 15f; gravity = Gravity.CENTER; setPadding(0, 16, 0, 24)
@@ -193,11 +216,35 @@ class AppLockService : AccessibilityService() {
     }
 
     private fun updateText(v: View) {
+        if (!lock.appsLocked) { blockText?.let { (v.findViewWithTag<TextView>("left"))?.text = it }; return }
         val left = lock.remainingMs()
         val min = (left + 59_999) / 60_000
         val until = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(lock.endsAt))
         (v.findViewWithTag<TextView>("left"))?.text = "Only allowed apps open until $until ($min min left)."
     }
+
+    private val markers by lazy {
+        listOf(getString(R.string.app_lock_description), getString(R.string.app_lock_summary), getString(R.string.lock_admin_description)).map { it.take(48) }
+    }
+
+    /** A Settings window showing one of Focus's own descriptions: the page that switches the app lock or the admin off. */
+    private fun guardedSettingsOnScreen(): Boolean = runCatching {
+        val root = rootInActiveWindow ?: return false
+        val pkg = root.packageName?.toString()
+        AppBlockPolicy.guardedScreen(pkg, texts(root), markers)
+    }.getOrDefault(false)
+
+    private fun texts(root: android.view.accessibility.AccessibilityNodeInfo): Sequence<String> = sequence {
+        val stack = ArrayDeque(listOf(root)); var n = 0
+        while (stack.isNotEmpty() && n < 600) {
+            val node = stack.removeLast(); n++
+            node.text?.let { yield(it.toString()) }
+            node.contentDescription?.let { yield(it.toString()) }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { stack.addLast(it) }
+        }
+    }
+
+    private fun label(pkg: String) = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
 
     private fun removeCovers() {
         covers.forEach { runCatching { wm.removeView(it.second) } }

@@ -6,6 +6,8 @@ import app.focusproject.BuildConfig
 import app.focusproject.FocusApp
 import app.focusproject.api.Actions
 import app.focusproject.data.AssistantAction
+import app.focusproject.data.AiRepeat
+import app.focusproject.data.AiSchedule
 import app.focusproject.data.AssistantChat
 import app.focusproject.study.AiSettings
 import kotlinx.serialization.json.Json
@@ -51,6 +53,17 @@ class AssistantPrefs(context: Context) {
         get() = sp.getLong("keyPromptDismissedAt", 0)
         set(v) = sp.edit { putLong("keyPromptDismissedAt", v) }
 
+    /** Embeddings model for note search; empty means the service's default. */
+    var embedModel: String
+        get() = sp.getString("embedModel", "") ?: ""
+        set(v) = sp.edit { putString("embedModel", v.trim()) }
+    var embedRefusedKey: String
+        get() = sp.getString("embedRefusedKey", "") ?: ""
+        set(v) = sp.edit { putString("embedRefusedKey", v) }
+    var embedRefusedAt: Long
+        get() = sp.getLong("embedRefusedAt", 0)
+        set(v) = sp.edit { putLong("embedRefusedAt", v) }
+
     data class Memory(val id: String, val text: String, val at: Long)
 
     var memories: List<Memory>
@@ -91,8 +104,30 @@ class Assistant(private val app: FocusApp, private val actions: Actions = Action
         catalogue().forEach { a -> add(tool(a.name, a.description, clean(a.schema()))) }
         add(tool("remember", "Save a lasting fact about the user (goals, exam dates, preferences, what works for them). Shown to you in every future chat.",
             buildJsonObject { put("type", "object"); put("properties", buildJsonObject { put("text", buildJsonObject { put("type", "string"); put("description", "The fact, one sentence") }) }); put("required", JsonArray(listOf(JsonPrimitive("text")))) }))
+        add(tool("search_notes_by_meaning", "Find notes by meaning, not only exact words (semantic search over every note, best first, with the matching passage). Use it to answer from the user's notes.",
+            obj(mapOf("query" to prop("string", "What to look for, in plain words"), "limit" to prop("integer", "Maximum notes, default 8")), "query")))
+        add(tool("list_scheduled_tasks", "AI tasks that run by themselves at set times (including the daily advice), with when they run next.", obj(emptyMap())))
+        if (prefs.mode != AssistantMode.READ) {
+            add(tool("schedule_task", "Schedule yourself to do something at a set time, once or repeating. At that time you run the prompt in a new chat on your own and the user gets a notification with your answer. Time is local HH:MM.",
+                obj(mapOf("title" to prop("string", "Short name"), "prompt" to prop("string", "What to do then, written as an instruction to yourself"),
+                    "time" to prop("string", "HH:MM, 24-hour, local time"), "repeat" to prop("string", "How often", AiRepeat_all),
+                    "date" to prop("string", "For ONCE: YYYY-MM-DD; default today, or tomorrow if the time has passed"),
+                    "days" to prop("string", "For WEEKLY: days like MON,WED,FRI")), "title", "prompt", "time", "repeat")))
+            add(tool("update_scheduled_task", "Change or pause a scheduled task. Give only what changes.",
+                obj(mapOf("task_id" to prop("string", "Id from list_scheduled_tasks"), "title" to prop("string", ""), "prompt" to prop("string", ""), "time" to prop("string", "HH:MM"),
+                    "repeat" to prop("string", "", AiRepeat_all), "days" to prop("string", "MON,WED"), "date" to prop("string", "YYYY-MM-DD"), "enabled" to prop("boolean", "On or paused")), "task_id")))
+            add(tool("delete_scheduled_task", "Delete a scheduled task (the daily advice can only be paused).", obj(mapOf("task_id" to prop("string", "")), "task_id")))
+        }
         add(tool("forget", "Remove a saved memory that is wrong or out of date.",
             buildJsonObject { put("type", "object"); put("properties", buildJsonObject { put("memory_id", buildJsonObject { put("type", "string") }) }); put("required", JsonArray(listOf(JsonPrimitive("memory_id")))) }))
+    }
+
+    private val AiRepeat_all = AiRepeat.all
+    private fun prop(type: String, d: String, enum: List<String>? = null) = buildJsonObject {
+        put("type", type); if (d.isNotBlank()) put("description", d); enum?.let { put("enum", JsonArray(it.map { v -> JsonPrimitive(v) })) }
+    }
+    private fun obj(props: Map<String, JsonObject>, vararg required: String) = buildJsonObject {
+        put("type", "object"); put("properties", JsonObject(props)); put("required", JsonArray(required.map { JsonPrimitive(it) }))
     }
 
     private fun tool(name: String, description: String, params: JsonObject) = buildJsonObject {
@@ -126,7 +161,8 @@ class Assistant(private val app: FocusApp, private val actions: Actions = Action
 
             YOUR ACCESS
             - You can see all of the data. The overview below is only a summary. For anything else use the tools, and for deep analysis use get_schema once and then query_sql: read-only SQLite over every table (sessions, segments, reviews, tasks, notes, cards, card_reviews, kpis, kpi_entries, event_log and the rest). Times are epoch milliseconds; the phone's time zone is ${ZoneId.systemDefault().id}. Rows with deletedAt set are in the recycle bin. If something is not in a tool, it is in the database: query it rather than say you cannot see it.
-            - Your tools: $names, remember, forget.
+            - Your tools: $names, remember, forget, search_notes_by_meaning (semantic note search), schedule_task and the other scheduled-task tools.
+            - You can schedule yourself: when the user asks you to do something later or regularly ("remind me", "every evening check..."), or when a follow-up at a set time would clearly help, use schedule_task. At that time you run on your own and the user gets a notification with your answer. The daily advice is one such task.
             - Change mode: ${prefs.mode.label}. ${prefs.mode.detail}
             - Every tool you run is logged where the user can see it, and every change is also in the app's event log as made by "ai". Deletions go to the recycle bin and can be restored with restore_item. There is no way to empty the recycle bin, and you must not try to get around these safeguards.
 
@@ -196,6 +232,8 @@ class Assistant(private val app: FocusApp, private val actions: Actions = Action
         return msgs
     }
 
+    private fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull?.takeIf { it.isNotBlank() }
+
     private fun parseArgs(e: JsonElement?): JsonObject = when (e) {
         is JsonObject -> e
         is JsonPrimitive -> e.contentOrNull?.takeIf { it.isNotBlank() }?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() } ?: JsonObject(emptyMap())
@@ -206,7 +244,11 @@ class Assistant(private val app: FocusApp, private val actions: Actions = Action
     suspend fun runTool(chatId: String, name: String, args: JsonObject, onStep: (Step) -> Unit = {},
                         approve: suspend (String, JsonObject) -> Boolean = { _, _ -> true }): String {
         val action = actions.find(name)
-        val write = when (name) { "remember", "forget" -> false; else -> action?.write ?: false }
+        val write = when (name) {
+            "remember", "forget", "search_notes_by_meaning", "list_scheduled_tasks" -> false
+            "schedule_task", "update_scheduled_task", "delete_scheduled_task" -> true
+            else -> action?.write ?: false
+        }
         val started = System.currentTimeMillis()
         var ok = true
         val result = try {
@@ -226,6 +268,45 @@ class Assistant(private val app: FocusApp, private val actions: Actions = Action
                     val before = prefs.memories
                     prefs.memories = before.filter { it.id != id }
                     buildJsonObject { put("ok", before.size != prefs.memories.size) }.toString()
+                }
+                "search_notes_by_meaning" -> buildJsonArray {
+                    NoteIndex(app).search(args.s("query") ?: "", (args.s("limit")?.toIntOrNull() ?: 8).coerceIn(1, 30)).forEach { h ->
+                        add(buildJsonObject { put("note_id", h.note.id); put("title", h.note.title); h.note.taskId?.let { put("task_id", it) }; put("passage", h.passage); put("score", h.score) })
+                    }
+                }.toString()
+                "list_scheduled_tasks" -> buildJsonArray {
+                    dao.aiSchedules().forEach { t ->
+                        add(buildJsonObject {
+                            put("task_id", t.id); put("title", t.title); put("prompt", t.prompt); put("when", AiScheduler.describe(t)); put("enabled", t.enabled)
+                            put("kind", t.kind); t.nextRunAt?.let { put("next_run", java.time.Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toString()) }
+                            if (t.lastResult.isNotBlank()) put("last_result", t.lastResult.take(300))
+                        })
+                    }
+                }.toString()
+                "schedule_task", "update_scheduled_task" -> {
+                    val old = args.s("task_id")?.let { dao.aiSchedule(it) ?: throw IllegalArgumentException("Scheduled task not found") }
+                    val base = old ?: AiSchedule(title = "", prompt = "", createdBy = "ai")
+                    val minute = args.s("time")?.let { t -> val (h, m) = t.trim().split(":").map { it.trim().toInt() }; require(h in 0..23 && m in 0..59) { "Time must be HH:MM" }; h * 60 + m } ?: base.minuteOfDay
+                    val repeat = args.s("repeat")?.uppercase() ?: base.repeat
+                    require(repeat in AiRepeat_all) { "repeat must be one of $AiRepeat_all" }
+                    val days = args.s("days")?.let { d -> d.split(',', ' ').filter { it.isNotBlank() }.fold(0) { acc, x ->
+                        acc or (1 shl (java.time.DayOfWeek.entries.firstOrNull { it.name.startsWith(x.trim().uppercase().take(3)) }?.ordinal ?: throw IllegalArgumentException("Unknown day $x"))) } } ?: base.days
+                    val onceDay = args.s("date")?.let { java.time.LocalDate.parse(it).toEpochDay() }
+                        ?: base.onceDay?.takeIf { old != null }
+                        ?: java.time.LocalDate.now().let { d -> if (java.time.LocalTime.now().let { it.hour * 60 + it.minute } >= minute) d.plusDays(1) else d }.toEpochDay()
+                    if (repeat == AiRepeat.WEEKLY) require(days != 0) { "WEEKLY needs days" }
+                    val next = base.copy(title = args.s("title") ?: base.title, prompt = args.s("prompt") ?: base.prompt, minuteOfDay = minute, repeat = repeat, days = days,
+                        onceDay = if (repeat == AiRepeat.ONCE) onceDay else null,
+                        enabled = args["enabled"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: base.enabled, nextRunAt = null, updatedAt = System.currentTimeMillis())
+                    require(next.title.isNotBlank() && next.prompt.isNotBlank()) { "A scheduled task needs a title and a prompt" }
+                    dao.upsertAiSchedule(next); AiScheduler.sync(app)
+                    val saved = dao.aiSchedule(next.id)!!
+                    buildJsonObject { put("ok", true); put("task_id", saved.id); put("when", AiScheduler.describe(saved)); saved.nextRunAt?.let { put("next_run", java.time.Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toString()) } }.toString()
+                }
+                "delete_scheduled_task" -> {
+                    val t = dao.aiSchedule(args.s("task_id") ?: "") ?: throw IllegalArgumentException("Scheduled task not found")
+                    if (t.kind == AiScheduler.ADVICE) { dao.upsertAiSchedule(t.copy(enabled = false)); AiScheduler.sync(app); buildJsonObject { put("ok", true); put("message", "The daily advice was paused (it cannot be deleted)") }.toString() }
+                    else { dao.deleteAiSchedule(t.id); AiScheduler.sync(app); buildJsonObject { put("ok", true) }.toString() }
                 }
                 else -> actions.call(name, args, allowWrites = prefs.mode != AssistantMode.READ).toString()
             }
@@ -268,7 +349,7 @@ class Assistant(private val app: FocusApp, private val actions: Actions = Action
 
     companion object {
         val HIDDEN = setOf("sync_pull", "sync_push", "export_all")
-        val LOCAL = setOf("remember", "forget")
+        val LOCAL = setOf("remember", "forget", "search_notes_by_meaning", "list_scheduled_tasks", "schedule_task", "update_scheduled_task", "delete_scheduled_task")
         const val MAX_ROUNDS = 30
         const val WINDOW = 80
         const val RESULT_CHARS = 24_000

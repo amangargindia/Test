@@ -117,7 +117,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
     var aiPrompt by remember { mutableStateOf(vm.assistant.assistant.settings.key.isBlank() && vm.assistant.assistant.prefs.keyPromptDismissedAt == 0L) }
     if (aiPrompt) AiKeyDialog(vm.assistant.assistant.settings, onDismiss = {
         aiPrompt = false; vm.assistant.assistant.prefs.keyPromptDismissedAt = System.currentTimeMillis()
-    }) { aiPrompt = false; vm.assistant.assistant.prefs.keyPromptDismissedAt = System.currentTimeMillis(); nav.navigate("assistant") }
+    }) { aiPrompt = false; vm.assistant.assistant.prefs.keyPromptDismissedAt = System.currentTimeMillis(); vm.assistantOpen.value = true }
 
     Scaffold(
         topBar = {
@@ -133,7 +133,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
             ) else TopAppBar(
                 title = { ProjectSwitcher(vm, nav, project) },
                 actions = {
-                    IconButton(onClick = { nav.navigate("assistant") }) { Icon(Icons.Outlined.AutoAwesome, "Assistant") }
+                    IconButton(onClick = { vm.assistantOpen.value = true }) { Icon(Icons.Outlined.AutoAwesome, "Assistant") }
                     IconButton(onClick = { nav.navigate("kpis") }) { Icon(Icons.Outlined.Insights, "KPIs") }
                     IconButton(onClick = { nav.navigate(Routes.PROJECTS) }) { Icon(Icons.Outlined.FolderSpecial, "Projects") }
                     IconButton(onClick = { nav.navigate(Routes.SETTINGS) }) { Icon(Icons.Outlined.Settings, "Settings") }

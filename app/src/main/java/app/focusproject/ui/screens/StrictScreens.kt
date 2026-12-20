@@ -37,6 +37,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -163,6 +164,9 @@ fun StrictSetupScreen(vm: AppViewModel, nav: NavHostController) {
                 Text("While a focus lock runs, only the apps you allow below can be opened and other apps' notifications wait " +
                     "until it ends. Each session lets you choose whether to lock and for how long. A running lock cannot be " +
                     "switched off or shortened, only made longer.", style = MaterialTheme.typography.bodyMedium)
+                OutlinedButton(onClick = { nav.navigate("app_blocks") }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                    Text("App blocks: block chosen apps for days")
+                }
                 SectionTitle("Set up this phone")
                 StepRow("Allow restricted settings", true,
                     "Android 13 and newer: if the app lock is greyed out in Accessibility, open App info, tap the menu (three dots, top right) and choose \"Allow restricted settings\".",

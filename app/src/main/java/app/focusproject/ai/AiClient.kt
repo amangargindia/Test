@@ -24,12 +24,14 @@ data class AiProvider(
     val keyPage: String,
     val free: Boolean,
     val steps: String,
+    /** Model for meaning-based note search; empty when the service has none. */
+    val embedModel: String = "",
 )
 
 object AiProviders {
     val GEMINI = AiProvider(
         "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash",
-        "https://aistudio.google.com/apikey", true,
+        "https://aistudio.google.com/apikey", true, embedModel = "gemini-embedding-001", steps =
         "Free with any Google account, no card needed. Open the page, sign in, tap \"Create API key\", copy it and paste it here. " +
             "On the free tier Google may use what you send to improve its products, and there is a daily limit (plenty for a study day).",
     )
@@ -40,12 +42,12 @@ object AiProviders {
     )
     val OPENROUTER = AiProvider(
         "OpenRouter", "https://openrouter.ai/api/v1", "meta-llama/llama-3.3-70b-instruct:free",
-        "https://openrouter.ai/keys", true,
+        "https://openrouter.ai/keys", true, embedModel = "openai/text-embedding-3-small", steps =
         "One key for many models; models whose name ends in \":free\" cost nothing (with a daily limit). Sign up, create a key, paste it here, then use \"Load models\" to pick one.",
     )
     val OPENAI = AiProvider(
         "OpenAI", AiSettings.DEFAULT_URL, AiSettings.DEFAULT_MODEL,
-        "https://platform.openai.com/api-keys", false,
+        "https://platform.openai.com/api-keys", false, embedModel = "text-embedding-3-small", steps =
         "Paid: needs credit on the account. Create a key on the page and paste it here.",
     )
     val all = listOf(GEMINI, GROQ, OPENROUTER, OPENAI)
@@ -80,6 +82,22 @@ class AiClient(private val settings: AiSettings) {
         }
         runCatching { Json.parseToJsonElement(reply).jsonObject["choices"]!!.jsonArray[0].jsonObject["message"]!!.jsonObject }
             .getOrElse { throw CardWriter.Failed("The AI service sent an answer the app could not read") }
+    }
+
+    /** Meaning vectors for [texts] from the service's embeddings endpoint, in the same order. */
+    suspend fun embed(texts: List<String>, model: String): List<FloatArray> = withContext(Dispatchers.IO) {
+        if (settings.key.isBlank()) throw CardWriter.Failed("No AI key yet")
+        val body = buildJsonObject {
+            put("model", model)
+            put("input", kotlinx.serialization.json.JsonArray(texts.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        }
+        val text = request("POST", "/embeddings", body.toString())
+        runCatching {
+            val data = Json.parseToJsonElement(text).jsonObject["data"]!!.jsonArray.map { it.jsonObject }
+            data.sortedBy { it["index"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0 }
+                .map { o -> o["embedding"]!!.jsonArray.let { a -> FloatArray(a.size) { i -> a[i].jsonPrimitive.content.toFloat() } } }
+        }.getOrElse { throw CardWriter.Failed("The AI service sent embeddings the app could not read") }
+            .also { if (it.size != texts.size) throw CardWriter.Failed("The AI service sent the wrong number of embeddings") }
     }
 
     /** Model ids the key can use. */

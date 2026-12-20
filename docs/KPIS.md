@@ -30,3 +30,10 @@ and end time and what you did. If the end time is earlier than the start, the se
 It becomes a session exactly like a timed one: it counts in stats, the timeline and streaks, goes to the
 calendar if calendar sync is on, and asks for its review. It is refused if it overlaps time already logged
 (including a session running now), lies in the future, or is longer than 24 hours.
+
+## Recording from a habit
+
+- Plan: a habit with KPIs shows a small button after its name. Tap it to record that habit's KPIs for today in a
+  pop-up. It turns solid with a tick when all are recorded.
+- A habit's page (the book icon) has a KPIs section at the top: its KPIs with today's input, the last two weeks,
+  and Add KPI (attached to that habit).
