@@ -407,7 +407,8 @@ private fun HabitCard(
                         selected = t.id in selected, onLongClick = { onSelect(t) })
                 }
             }
-            Row(Modifier.padding(start = 8.dp)) {
+            // The flashcard review habit has no tasks of its own: its time is the study recorded on it.
+            if (!reviewHabit) Row(Modifier.padding(start = 8.dp)) {
                 TextButton(onClick = onAddTask) { Icon(Icons.Outlined.Add, null); HGap(4); Text("Add task") }
                 TextButton(onClick = onAddSeries) { Icon(Icons.Outlined.PlaylistAdd, null); HGap(4); Text("Add series") }
             }

@@ -111,7 +111,8 @@ class AppFlowTest {
         rule.onNodeWithContentDescription("Add habit").performClick()
         type("Name, for example Mathematics", "Mathematics")
         click("Save")
-        waitDb { dao.activeProject()!!.selectedPhaseId!!.let { dao.habits(it).isNotEmpty() } }
+        waitDb { dao.activeProject()!!.selectedPhaseId!!.let { ph -> dao.habits(ph).any { !Repository.isReviewHabit(it.id) } } }
+        waitText("Mathematics")
         click("Add task")
         // The task sheet: title first, Save is the send button at the bottom right.
         type("What do you need to do?", "Class 6")

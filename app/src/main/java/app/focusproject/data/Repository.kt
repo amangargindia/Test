@@ -196,6 +196,7 @@ class Repository(private val db: AppDatabase) {
     suspend fun createTask(habitId: String, title: String, notes: String, estimateMinutes: Int?, dependsOn: List<DepSpec> = emptyList(), source: String = SRC_USER): TaskItem =
         command("createTask", source, mapOf("habitId" to habitId, "title" to title, "deps" to dependsOn.size)) {
             val h = dao.habit(habitId) ?: error("A task must belong to a habit")
+            require(!isReviewHabit(habitId)) { "The flashcard review habit has no tasks; choose another habit" }
             val t = TaskItem(
                 habitId = habitId, phaseId = h.phaseId, projectId = h.projectId, title = title.trim(),
                 notes = notes.trim(), estimateMinutes = estimateMinutes, sortOrder = dao.tasksOfHabit(habitId).size,
@@ -312,6 +313,7 @@ class Repository(private val db: AppDatabase) {
         criteria: String = DependencyCriteria.COMPLETED, minutes: Int? = null, estimateMinutes: Int? = null,
         afterTaskId: String? = null, source: String = SRC_USER,
     ): List<TaskItem> = command("createTaskSeries", source, mapOf("habitId" to habitId, "pattern" to pattern, "from" to from, "to" to to, "chain" to chain)) {
+        require(!isReviewHabit(habitId)) { "The flashcard review habit has no tasks; choose another habit" }
         require(to >= from) { "The last number must be at least the first" }
         require(to - from < 500) { "At most 500 tasks at once" }
         val h = dao.habit(habitId) ?: error("A task must belong to a habit")
