@@ -14,8 +14,8 @@ android {
         applicationId = "app.focusproject"
         minSdk = 26
         targetSdk = 36
-        versionCode = 32
-        versionName = "1.25.0"
+        versionCode = 33
+        versionName = "1.26.0"
         ndk {
             // Phones (64-bit ARM) and the 64-bit emulator.
             abiFilters += listOf("arm64-v8a", "x86_64")

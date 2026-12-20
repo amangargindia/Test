@@ -32,3 +32,13 @@ Pictures are stored like note pictures (shrunk to 1600 pixels, in `files/attachm
 Drive backup), and in the mistake's text as `![picture](att:<id>.jpg)` lines after the words.
 `Attachments.splitPictures` / `joinPictures` move them between the text and the thumbnails.
 Test: `MistakePicturesTest.kt`.
+
+## Pictures in notes
+
+In a note, "Add a picture" (in the menu, or the picture button on the format bar) offers two choices:
+- Take a photo with the camera.
+- Choose from the gallery.
+
+Either way, the picture is copied into the note.
+
+See [LINKS.md](LINKS.md) for how mistakes link to notes and sources.

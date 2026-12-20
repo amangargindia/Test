@@ -8,6 +8,7 @@ import app.focusproject.ui.screens.AppBlocksScreen
 import app.focusproject.ui.screens.AssistantScreen
 import app.focusproject.ui.screens.AssistantSheet
 import app.focusproject.ui.screens.MistakeScreen
+import app.focusproject.ui.screens.SourceScreen
 import androidx.compose.foundation.layout.isImeVisible
 import app.focusproject.ui.screens.AiSchedulesScreen
 import app.focusproject.ui.screens.AssistantSettingsScreen
@@ -260,6 +261,7 @@ fun AppRoot(activity: MainActivity) {
             }
             composable("ai_schedules") { AiSchedulesScreen(vm, nav) }
             composable("mistake/{id}") { e -> MistakeScreen(vm, nav, e.arguments?.getString("id")!!) }
+            composable("source/{id}") { e -> SourceScreen(vm, nav, e.arguments?.getString("id")!!) }
             composable("ai_settings") { AssistantSettingsScreen(vm, nav) }
             composable("ai_log") { AssistantLogScreen(vm, nav) }
             composable("kpi/{kpiId}") { e -> KpiDetailScreen(vm, nav, e.arguments?.getString("kpiId")!!) }

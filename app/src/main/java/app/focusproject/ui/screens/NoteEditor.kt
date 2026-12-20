@@ -1,5 +1,8 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.material.icons.outlined.PhotoCamera
+import app.focusproject.ui.LinkDots
+import app.focusproject.ui.LinkedTabs
 import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.text.font.FontWeight
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -101,6 +105,10 @@ import app.focusproject.data.SourceTarget
 import app.focusproject.study.AiSettings
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.LibraryBooks
+import androidx.compose.material.icons.outlined.LinkOff
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.ReportProblem
+import androidx.compose.material.icons.outlined.Add
 import app.focusproject.data.Note
 import app.focusproject.data.newId
 import app.focusproject.notes.Attachments
@@ -116,6 +124,7 @@ import app.focusproject.ui.AppViewModel
 import app.focusproject.ui.ConfirmDelete
 import app.focusproject.ui.HGap
 import app.focusproject.ui.Gap
+import app.focusproject.ui.SectionTitle
 import app.focusproject.ui.ToLearnChip
 import app.focusproject.ui.MathBlockView
 import app.focusproject.ui.MarkdownView
@@ -155,9 +164,16 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
     var pickHabit by remember { mutableStateOf(false) }
     var pickMistake by remember { mutableStateOf(false) }
     var pickSource by remember { mutableStateOf(false) }
+    var newSource by remember { mutableStateOf(false) }
+    var newMistake by remember { mutableStateOf(false) }
     val mistakeLinks by vm.mistakeNotes.collectAsStateWithLifecycle()
     val allMistakes by vm.mistakes.collectAsStateWithLifecycle()
     val myMistakes = remember(mistakeLinks, allMistakes, id) { mistakeLinks.filter { it.noteId == id }.mapNotNull { l -> allMistakes.firstOrNull { it.id == l.mistakeId } } }
+    // Two pages: the note, and (swipe to the left, or tap the tab) the sources and mistakes linked to it.
+    val pager = androidx.compose.foundation.pager.rememberPagerState { 2 }
+    val pagerScope = rememberCoroutineScope()
+    val noteSources by vm.sourceLinks.collectAsStateWithLifecycle()
+    val sourceCount = remember(noteSources, id) { noteSources.count { it.targetType == SourceTarget.NOTE && it.targetId == id } }
     val dictation = remember { DictationState() }
     var aiOpen by rememberSaveable { mutableStateOf(startAi) }
     var confirmDeleteNote by remember { mutableStateOf(false) }
@@ -269,22 +285,63 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
         }
     }
 
+    // "Add a picture": the camera or the gallery.
+    var choosePicture by remember { mutableStateOf(false) }
+    var cameraUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val u = cameraUri
+        if (ok && u != null) scope.launch {
+            runCatching { Attachments.importImage(context, u) }
+                .onSuccess { src -> reading = false; insertAtCursor("![photo]($src)") }
+                .onFailure { vm.toast(it.message ?: "The photo could not be added") }
+        }
+    }
+    fun takePhoto() = runCatching {
+        val f = java.io.File(java.io.File(context.cacheDir, "exports").apply { mkdirs() }, "note-photo-${System.currentTimeMillis()}.jpg")
+        val u = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".exports", f)
+        cameraUri = u; camera.launch(u)
+    }.onFailure { vm.toast("No camera app here") }
+    if (choosePicture) androidx.compose.material3.AlertDialog(onDismissRequest = { choosePicture = false },
+        icon = { Icon(Icons.Outlined.Image, null) }, title = { Text("Add a picture") },
+        text = {
+            Column {
+                androidx.compose.material3.ListItem(headlineContent = { Text("Take a photo") },
+                    leadingContent = { Icon(Icons.Outlined.PhotoCamera, null) },
+                    modifier = Modifier.clickable { choosePicture = false; takePhoto() })
+                androidx.compose.material3.ListItem(headlineContent = { Text("Choose from the gallery") },
+                    leadingContent = { Icon(Icons.Outlined.Image, null) },
+                    modifier = Modifier.clickable { choosePicture = false; picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+            }
+        },
+        confirmButton = {}, dismissButton = { TextButton(onClick = { choosePicture = false }) { Text("Cancel") } })
+
     Scaffold(topBar = {
         TopAppBar(
             title = {
                 val t = taskId?.let { taskById[it] }
                 val h = habitId?.let { habitById[it] }
                 var attach by remember { mutableStateOf(false) }
+                // A note has one home (a task or a habit) and, on top of that, any number of sources and mistakes.
+                val extra = sourceCount + myMistakes.size
                 AssistChip(onClick = { attach = true }, label = {
-                    Text(t?.title ?: h?.let { "Habit: ${it.name}" } ?: "Attach", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text((t?.title ?: h?.let { "Habit: ${it.name}" } ?: if (extra > 0) "Linked" else "Attach") + if (extra > 0) " +$extra" else "",
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        LinkDots(sources = sourceCount, mistakes = myMistakes.size, modifier = Modifier.padding(start = 6.dp))
+                    }
                 }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null, Modifier.size(18.dp)) })
                 DropdownMenu(attach, { attach = false }) {
                     if (t != null) DropdownMenuItem(text = { Text("Open the task") }, onClick = { attach = false; nav.navigate(Routes.task(t.id)) })
-                    DropdownMenuItem(text = { Text("Attach to a task") }, onClick = { attach = false; pickTask = true })
-                    DropdownMenuItem(text = { Text("Attach to a habit") }, onClick = { attach = false; pickHabit = true })
-                    DropdownMenuItem(text = { Text("Attach to a mistake") }, onClick = { attach = false; pickMistake = true })
+                    DropdownMenuItem(text = { Text(if (t != null || h != null) "Move to another task" else "Attach to a task") }, onClick = { attach = false; pickTask = true })
+                    DropdownMenuItem(text = { Text(if (t != null || h != null) "Move to another habit" else "Attach to a habit") }, onClick = { attach = false; pickHabit = true })
+                    DropdownMenuItem(text = { Text(if (myMistakes.isEmpty()) "Attach to a mistake" else "Attach to another mistake") }, onClick = { attach = false; pickMistake = true })
+                    HorizontalDivider()
+                    DropdownMenuItem(text = { Text(if (sourceCount == 0) "Attach a source" else "Attach another source") }, leadingIcon = { Icon(Icons.Outlined.LibraryBooks, null) }, onClick = { attach = false; pickSource = true })
+                    DropdownMenuItem(text = { Text("New source for this note") }, leadingIcon = { Icon(Icons.Outlined.Add, null) }, onClick = { attach = false; saveNow(); newSource = true })
+                    DropdownMenuItem(text = { Text("New mistake from this note") }, leadingIcon = { Icon(Icons.Outlined.ReportProblem, null) }, onClick = { attach = false; saveNow(); newMistake = true })
                     myMistakes.forEach { m -> DropdownMenuItem(text = { Text("Open mistake: ${m.title}", maxLines = 1) }, onClick = { attach = false; nav.navigate(mistakeRoute(m.id)) }) }
-                    if (t != null || h != null) DropdownMenuItem(text = { Text("Detach") }, onClick = { attach = false; taskId = null; habitId = null })
+                    if (extra > 0) DropdownMenuItem(text = { Text("See everything linked") }, onClick = { attach = false; pagerScope.launch { pager.animateScrollToPage(1) } })
+                    if (t != null || h != null) DropdownMenuItem(text = { Text(if (t != null) "Detach from the task" else "Detach from the habit") }, onClick = { attach = false; taskId = null; habitId = null })
                 }
             },
             navigationIcon = { IconButton(onClick = { nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
@@ -313,7 +370,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                         menu = false; filePicker.launch(arrayOf("*/*"))
                     })
                     DropdownMenuItem(text = { Text("Add a picture") }, leadingIcon = { Icon(Icons.Outlined.Image, null) }, onClick = {
-                        menu = false; picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        menu = false; choosePicture = true
                     })
                     DropdownMenuItem(text = { Text(if (toLearn) "Take off To learn" else "Mark To learn") }, leadingIcon = { Icon(Icons.Outlined.School, null) },
                         onClick = { menu = false; toLearn = !toLearn })
@@ -341,7 +398,40 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
             focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
         )
-        Column(Modifier.padding(pad).fillMaxSize().imePadding()) {
+        val linkedCount = sourceCount + myMistakes.size
+        Column(Modifier.padding(pad).fillMaxSize()) {
+        LinkedTabs(pager, "Note", sources = sourceCount, mistakes = myMistakes.size)
+        androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.Top) { page ->
+        if (page == 1) {
+            val pid = original?.projectId ?: project?.id
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                if (pid == null) Text("Choose a project first.", Modifier.padding(16.dp))
+                else {
+                    LinkedSources(vm, SourceTarget.NOTE, id, pid, previews = true)
+                    // Mistakes this note belongs to: open, detach, attach another or log a new one.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SectionTitle("Mistakes", Modifier.weight(1f))
+                        TextButton(onClick = { saveNow(); pickMistake = true }) { Icon(Icons.Outlined.Link, null); HGap(4); Text("Attach") }
+                        TextButton(onClick = { saveNow(); newMistake = true }) { Icon(Icons.Outlined.Add, null); HGap(4); Text("New") }
+                    }
+                    if (myMistakes.isEmpty()) Text("Not attached to a mistake. Attach it to one this note explains, or log a new one.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    myMistakes.forEach { m ->
+                        Row(Modifier.fillMaxWidth().clickable { nav.navigate(mistakeRoute(m.id)) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.ReportProblem, null, Modifier.size(20.dp), tint = if (m.learned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error); HGap(10)
+                            Column(Modifier.weight(1f)) {
+                                Text(m.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (m.lesson.isNotBlank()) Text(m.lesson, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            IconButton(onClick = { vm.run { vm.repo.detachNoteFromMistake(m.id, id) } }) { Icon(Icons.Outlined.LinkOff, "Detach ${m.title}", Modifier.size(18.dp)) }
+                        }
+                    }
+                }
+                Gap(72)
+            }
+            return@HorizontalPager
+        }
+        Column(Modifier.fillMaxSize().imePadding()) {
             if (toLearn) ToLearnChip(Modifier.padding(start = 16.dp, top = 4.dp)) { toLearn = false }
             if (reading) Text(title.ifBlank { "Untitled" }, style = MaterialTheme.typography.headlineSmall,
                 color = if (title.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
@@ -379,9 +469,10 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                             onNoteLink = { openNoteLink(it) },
                             onTag = { vm.noteSearch.value = "#$it"; nav.navigate(Routes.NOTES) { popUpTo(Routes.HOME) } })
                     }
-                    // Sources attached to this note, to open in one tap (shown only when there are some).
-                    (original?.projectId ?: project?.id)?.let { pid ->
-                        Gap(12); LinkedSources(vm, SourceTarget.NOTE, id, pid, hideWhenEmpty = true)
+                    if (linkedCount > 0) TextButton(onClick = { pagerScope.launch { pager.animateScrollToPage(1) } }, modifier = Modifier.padding(top = 8.dp)) {
+                        Icon(Icons.Outlined.LibraryBooks, null, Modifier.size(18.dp)); HGap(6)
+                        Text(listOfNotNull(sourceCount.takeIf { it > 0 }?.let { "$it source${if (it == 1) "" else "s"}" },
+                            myMistakes.size.takeIf { it > 0 }?.let { "$it mistake${if (it == 1) "" else "s"}" }).joinToString(" and ") + " linked: swipe or tap to see")
                     }
                 }
             } else {
@@ -443,7 +534,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                     onError = { vm.toast(it) }, onDictated = { phrase ->
                         val (t, c) = insertPhrase(body.text, body.selection.end, phrase)
                         body = TextFieldValue(t, TextRange(c))
-                    }, onImage = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    }, onImage = { choosePicture = true },
                     onFile = { filePicker.launch(arrayOf("*/*")) }) { edit -> body = edit(body) }
             }
             RecordingsPanel(vm, id, recordingsTick + (if (dictation.listening) 1 else 0)) { text -> reading = false; val (t, c) = insertPhrase(body.text, body.text.length, text); body = TextFieldValue(t, TextRange(c)) }
@@ -452,6 +543,14 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
             Text("$words words" + if (original != null) "  ·  saved" else "", style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
+        }
+        }
+    }
+    val notePid = original?.projectId ?: project?.id
+    if (newSource && notePid != null) SourceDialog(vm, null, notePid, presetHabit = habitId.takeIf { taskId == null }, presetTask = taskId, presetNote = id) { newSource = false }
+    if (newMistake && notePid != null) MistakeDialog(vm, null, notePid, presetHabit = habitId, presetTask = taskId) { mid ->
+        newMistake = false
+        if (mid != null) vm.run { vm.repo.attachNoteToMistake(mid, id); vm.toast("Mistake logged with this note attached") }
     }
     if (pickSource) {
         val pid = original?.projectId ?: project?.id

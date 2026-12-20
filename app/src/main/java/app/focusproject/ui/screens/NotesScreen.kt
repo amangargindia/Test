@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.data.SourceTarget
 import app.focusproject.ui.ConfirmDelete
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -120,6 +121,15 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
     val taskById by vm.taskById.collectAsStateWithLifecycle()
     val query by vm.noteSearch.collectAsStateWithLifecycle()
     var filter by remember { mutableStateOf(NoteFilter.ALL) }
+    // Link dots on each note: how many sources and mistakes it is linked to (on top of its habit or task).
+    val noteSourceLinks by vm.sourceLinks.collectAsStateWithLifecycle()
+    val noteMistakeLinks by vm.mistakeNotes.collectAsStateWithLifecycle()
+    val liveMistakes by vm.mistakes.collectAsStateWithLifecycle()
+    val sourcesPerNote = remember(noteSourceLinks) { noteSourceLinks.filter { it.targetType == SourceTarget.NOTE }.groupingBy { it.targetId }.eachCount() }
+    val mistakesPerNote = remember(noteMistakeLinks, liveMistakes) {
+        val live = liveMistakes.filter { it.deletedAt == null }.map { it.id }.toSet()
+        noteMistakeLinks.filter { it.mistakeId in live }.groupingBy { it.noteId }.eachCount()
+    }
     var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     var addingSource by remember { mutableStateOf(false) }
     var addingMistake by remember { mutableStateOf(false) }
@@ -320,7 +330,7 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
                 items(shown, key = { it.id }) { n ->
                     val open = { if (selected.isNotEmpty()) toggle(n.id) else nav.navigate(Routes.note(n.id)) }
                     NoteCard(n, query, place(n), n.habitId?.let { habitById[it] }?.color, selected = n.id in selected,
-                        onLongClick = { toggle(n.id) }, pages = if (filter == NoteFilter.PAGES) pagesOf(n) else emptyList(),
+                        onLongClick = { toggle(n.id) }, sources = sourcesPerNote[n.id] ?: 0, mistakes = mistakesPerNote[n.id] ?: 0, pages = if (filter == NoteFilter.PAGES) pagesOf(n) else emptyList(),
                         onPage = { (title, path) -> if (!app.focusproject.ui.HtmlViewerActivity.open(context, path, title)) vm.toast("Could not open the page") }) { open() }
                 }
             }
@@ -343,7 +353,8 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
 
 @Composable
 internal fun NoteCard(n: Note, query: String, taskTitle: String?, color: Long?, selected: Boolean = false, onLongClick: (() -> Unit)? = null,
-                      pages: List<Pair<String, String>> = emptyList(), onPage: (Pair<String, String>) -> Unit = {}, onClick: () -> Unit) {
+                      pages: List<Pair<String, String>> = emptyList(), onPage: (Pair<String, String>) -> Unit = {}, sources: Int = 0, mistakes: Int = 0,
+                      onClick: () -> Unit) {
     val plain = remember(n.body) { Markdown.plainText(n.body) }
     // Show the part of the note around the search match, with the matching words marked.
     val mark = MaterialTheme.colorScheme.tertiaryContainer
@@ -357,6 +368,7 @@ internal fun NoteCard(n: Note, query: String, taskTitle: String?, color: Long?, 
                 if (n.pinned) Icon(Icons.Filled.PushPin, "Pinned", Modifier.padding(end = 6.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 if (n.toLearn) Icon(Icons.Outlined.School, "To learn", Modifier.padding(end = 6.dp).size(18.dp), tint = MaterialTheme.colorScheme.tertiary)
                 Text(n.title.ifBlank { "Untitled" }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                app.focusproject.ui.LinkDots(sources = sources, mistakes = mistakes, modifier = Modifier.padding(horizontal = 6.dp))
                 color?.let { ColorDot(it.asColor()) }
             }
             if (snippet.text.isNotBlank()) Text(snippet, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis,

@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.runtime.rememberCoroutineScope
 import app.focusproject.notes.Attachments
 import app.focusproject.ui.MarkdownView
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -136,7 +137,10 @@ fun MistakeCard(m: Mistake, where: String, notes: Int, sources: Int, onClick: ()
                 tint = if (m.learned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
             HGap(12)
             Column(Modifier.weight(1f)) {
-                Text(m.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(m.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    app.focusproject.ui.LinkDots(sources = sources, notes = notes, modifier = Modifier.padding(start = 8.dp))
+                }
                 if (where.isNotBlank()) Text(where, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (m.lesson.isNotBlank()) Text("Lesson: " + m.lesson, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val extra = listOfNotNull(notes.takeIf { it > 0 }?.let { "$it note" + if (it == 1) "" else "s" }, sources.takeIf { it > 0 }?.let { "$it source" + if (it == 1) "" else "s" },
@@ -255,6 +259,8 @@ fun MistakeScreen(vm: AppViewModel, nav: NavHostController, id: String) {
     var editing by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var attach by remember { mutableStateOf(false) }
+    val sourceLinks by vm.sourceLinks.collectAsStateWithLifecycle()
+    val pagerScope = rememberCoroutineScope()
     val mine = remember(links, allNotes, id) {
         val ids = links.filter { it.mistakeId == id }.map { it.noteId }.toSet()
         allNotes.filter { it.id in ids && it.deletedAt == null }
@@ -272,7 +278,13 @@ fun MistakeScreen(vm: AppViewModel, nav: NavHostController, id: String) {
             EmptyState(Icons.Outlined.ReportProblem, "Not found", "This mistake was deleted. It is in the recycle bin.", Modifier.padding(pad))
             return@Scaffold
         }
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 48.dp)) {
+        // Two pages: the mistake, and (swipe or tap Linked) its sources and notes.
+        val pager = androidx.compose.foundation.pager.rememberPagerState { 2 }
+        val sourceCount = sourceLinks.count { it.targetType == SourceTarget.MISTAKE && it.targetId == id }
+        Column(Modifier.padding(pad).fillMaxSize()) {
+        app.focusproject.ui.LinkedTabs(pager, "Mistake", sources = sourceCount, notes = mine.size)
+        androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.Top) { page ->
+        if (page == 0) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 48.dp)) {
             item {
                 Text(x.title, style = MaterialTheme.typography.headlineSmall)
                 val habit = x.habitId?.let { habitById[it] }
@@ -305,8 +317,14 @@ fun MistakeScreen(vm: AppViewModel, nav: NavHostController, id: String) {
                     }
                 }
                 Gap(8)
+                if (sourceCount + mine.size > 0) TextButton(onClick = { pagerScope.launch { pager.animateScrollToPage(1) } }) {
+                    app.focusproject.ui.LinkDots(sources = sourceCount, notes = mine.size); HGap(8)
+                    Text(listOfNotNull(sourceCount.takeIf { it > 0 }?.let { "$it source" + if (it == 1) "" else "s" },
+                        mine.size.takeIf { it > 0 }?.let { "$it note" + if (it == 1) "" else "s" }).joinToString(" and ") + " linked: swipe or tap to see")
+                }
             }
-            item { LinkedSources(vm, SourceTarget.MISTAKE, id, x.projectId) }
+        } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 48.dp)) {
+            item { LinkedSources(vm, SourceTarget.MISTAKE, id, x.projectId, previews = true) }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SectionTitle("Notes", Modifier.weight(1f))
@@ -330,6 +348,8 @@ fun MistakeScreen(vm: AppViewModel, nav: NavHostController, id: String) {
                     }
                 }
             }
+        }
+        }
         }
         if (editing) MistakeDialog(vm, x, x.projectId) { editing = false }
         if (attach) {

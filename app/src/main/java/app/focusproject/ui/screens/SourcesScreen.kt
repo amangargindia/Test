@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.ReportProblem
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -128,6 +129,8 @@ fun SourcesPane(vm: AppViewModel, nav: NavHostController, query: String, adding:
     val taskById by vm.taskById.collectAsStateWithLifecycle()
     var kind by remember { mutableStateOf<String?>(null) }
     var toLearnOnly by remember { mutableStateOf(false) }
+    val allPaneMistakes by vm.mistakes.collectAsStateWithLifecycle()
+    val paneMistakes = remember(allPaneMistakes) { allPaneMistakes.filter { it.deletedAt == null }.associateBy { it.id } }
     var editing by remember { mutableStateOf<Source?>(null) }
     val context = LocalContext.current
     val q = query.trim().lowercase()
@@ -150,10 +153,14 @@ fun SourcesPane(vm: AppViewModel, nav: NavHostController, query: String, adding:
                     SourceTarget.HABIT -> habitById[l.targetId]?.name
                     SourceTarget.TASK -> taskById[l.targetId]?.title
                     SourceTarget.NOTE -> noteById[l.targetId]?.let { "Note: " + it.title.ifBlank { "Untitled" } }
+                    SourceTarget.MISTAKE -> paneMistakes[l.targetId]?.let { "Mistake: " + it.title }
                     else -> null
                 }
             }
-            SourceCard(s, linked, onOpen = { if (!SourceFiles.open(context, s)) vm.toast("No app here can open it") }, onEdit = { editing = s })
+            val mine = links.filter { it.sourceId == s.id }
+            SourceCard(s, linked, notes = mine.count { it.targetType == SourceTarget.NOTE && it.targetId in noteById },
+                mistakes = mine.count { it.targetType == SourceTarget.MISTAKE && it.targetId in paneMistakes },
+                onOpen = { if (!SourceFiles.open(context, s)) vm.toast("No app here can open it") }, onShow = { nav.navigate(sourceRoute(s.id)) })
         }
     }
     if (adding && project != null) SourceDialog(vm, null, project!!.id) { onAddingDone() }
@@ -161,8 +168,9 @@ fun SourcesPane(vm: AppViewModel, nav: NavHostController, query: String, adding:
 }
 
 @Composable
-private fun SourceCard(s: Source, linked: List<String>, onOpen: () -> Unit, onEdit: () -> Unit) {
-    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable(onClick = onOpen)) {
+private fun SourceCard(s: Source, linked: List<String>, notes: Int, mistakes: Int, onOpen: () -> Unit, onShow: () -> Unit) {
+    // Tap: the source's page, with what it is linked to a swipe away. The button opens the file or link itself.
+    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable(onClick = onShow)) {
         Row(Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(sourceIcon(s.kind), null, tint = MaterialTheme.colorScheme.primary)
             HGap(12)
@@ -170,7 +178,8 @@ private fun SourceCard(s: Source, linked: List<String>, onOpen: () -> Unit, onEd
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (s.starred) { Icon(Icons.Outlined.Star, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.tertiary); HGap(4) }
                     if (s.toLearn) { Icon(Icons.Outlined.School, "To learn", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.tertiary); HGap(4) }
-                    Text(s.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(s.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    app.focusproject.ui.LinkDots(mistakes = mistakes, notes = notes, modifier = Modifier.padding(start = 8.dp))
                 }
                 Text(listOfNotNull(SourceKind.label(s.kind), s.author.ifBlank { null },
                     if (SourceFiles.isPage(s)) "runs in the app" else if (s.file.isNotBlank()) "file" else Uri.parse(s.url).host).joinToString("  ·  "),
@@ -180,7 +189,7 @@ private fun SourceCard(s: Source, linked: List<String>, onOpen: () -> Unit, onEd
                 if (linked.isNotEmpty()) Text("Linked: " + linked.joinToString(", "), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = onEdit) { Icon(Icons.Outlined.Edit, "Edit ${s.title}") }
+            IconButton(onClick = onOpen) { Icon(Icons.Outlined.OpenInNew, "Open ${s.title}") }
         }
     }
 }
@@ -209,6 +218,11 @@ fun SourceDialog(vm: AppViewModel, existing: Source?, projectId: String, presetH
     var habits by remember { mutableStateOf(current.filter { it.targetType == SourceTarget.HABIT }.map { it.targetId }.toSet() + listOfNotNull(presetHabit)) }
     var tasks by remember { mutableStateOf(current.filter { it.targetType == SourceTarget.TASK }.map { it.targetId }.toSet() + listOfNotNull(presetTask)) }
     var notes by remember { mutableStateOf(current.filter { it.targetType == SourceTarget.NOTE }.map { it.targetId }.toSet() + listOfNotNull(presetNote)) }
+    var mistakes by remember { mutableStateOf(current.filter { it.targetType == SourceTarget.MISTAKE }.map { it.targetId }.toSet() + listOfNotNull(presetMistake)) }
+    val allMistakes by vm.mistakes.collectAsStateWithLifecycle()
+    val mistakeById = remember(allMistakes) { allMistakes.filter { it.deletedAt == null }.associateBy { it.id } }
+    var pickNote by remember { mutableStateOf(false) }
+    var pickMistake by remember { mutableStateOf(false) }
     val allNotes by remember { vm.repo.dao.observeAllNotes() }.collectAsState(emptyList())
     val noteById = remember(allNotes) { allNotes.filter { it.deletedAt == null }.associateBy { it.id } }
     var pickHabit by remember { mutableStateOf(false) }
@@ -257,7 +271,9 @@ fun SourceDialog(vm: AppViewModel, existing: Source?, projectId: String, presetH
                     tasks.forEach { t -> InputChip(true, { tasks = tasks - t }, label = { Text(taskById[t]?.title ?: "Task", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Outlined.TaskAlt, null, Modifier.size(16.dp)) },
                         trailingIcon = { Icon(Icons.Outlined.Close, "Unlink", Modifier.size(16.dp)) }) }
-                    // Notes are attached from the note itself; here they can be seen and taken off.
+                    mistakes.filter { it in mistakeById }.forEach { m -> InputChip(true, { mistakes = mistakes - m }, label = { Text(mistakeById[m]?.title ?: "Mistake", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Outlined.ReportProblem, null, Modifier.size(16.dp)) },
+                        trailingIcon = { Icon(Icons.Outlined.Close, "Unlink", Modifier.size(16.dp)) }) }
                     notes.filter { it in noteById }.forEach { n -> InputChip(true, { notes = notes - n }, label = { Text(noteById[n]?.title?.ifBlank { "Untitled" } ?: "Note", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = { Icon(Icons.Outlined.Description, null, Modifier.size(16.dp)) },
                         trailingIcon = { Icon(Icons.Outlined.Close, "Unlink", Modifier.size(16.dp)) }) }
@@ -265,6 +281,8 @@ fun SourceDialog(vm: AppViewModel, existing: Source?, projectId: String, presetH
                 Row {
                     TextButton(onClick = { pickHabit = true }) { Icon(Icons.Outlined.Add, null); Text("Habit") }
                     TextButton(onClick = { pickTask = true }) { Icon(Icons.Outlined.Add, null); Text("Task") }
+                    TextButton(onClick = { pickNote = true }) { Icon(Icons.Outlined.Add, null); Text("Note") }
+                    TextButton(onClick = { pickMistake = true }) { Icon(Icons.Outlined.Add, null); Text("Mistake") }
                 }
                 if (existing != null) TextButton(onClick = { confirmDelete = true }) {
                     Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error); HGap(6)
@@ -277,7 +295,9 @@ fun SourceDialog(vm: AppViewModel, existing: Source?, projectId: String, presetH
                 val s = (existing ?: Source(id = id, projectId = projectId, title = title)).copy(title = title, url = url, kind = kind, author = author,
                     description = description, starred = starred, file = file, mime = mime, toLearn = toLearn)
                 onDone()
-                vm.run { vm.repo.saveSource(s, habits, tasks, mistakeIds = presetMistake?.let { m -> current.filter { it.targetType == SourceTarget.MISTAKE }.map { it.targetId }.toSet() + m },
+                vm.run { vm.repo.saveSource(s, habits, tasks,
+                    // Links to deleted mistakes stay, as for notes.
+                    mistakeIds = mistakes + current.filter { it.targetType == SourceTarget.MISTAKE && it.targetId !in mistakeById }.map { it.targetId },
                     // Links to deleted notes stay, so restoring a note brings its sources back.
                     noteIds = notes + current.filter { it.targetType == SourceTarget.NOTE && it.targetId !in noteById }.map { it.targetId }) }
             }) { Text("Save") }
@@ -286,6 +306,8 @@ fun SourceDialog(vm: AppViewModel, existing: Source?, projectId: String, presetH
     )
     if (pickHabit) HabitPickerDialog(vm, "Link to a habit", onDismiss = { pickHabit = false }) { h -> pickHabit = false; habits = habits + h.id }
     if (pickTask) TaskPickerDialog(vm, "Link to a task", onDismiss = { pickTask = false }) { t -> pickTask = false; tasks = tasks + t.id }
+    if (pickMistake) MistakePickerDialog(vm, "Link to a mistake", onDismiss = { pickMistake = false }) { m -> pickMistake = false; mistakes = mistakes + m.id }
+    if (pickNote) NotePickerDialog(noteById.values.filter { it.projectId == projectId }, "Link to a note", onDismiss = { pickNote = false }) { n -> pickNote = false; notes = notes + n.id }
     if (confirmDelete && existing != null) app.focusproject.ui.ConfirmDelete(existing.title, null, onDismiss = { confirmDelete = false }) {
         confirmDelete = false; onDone()
         vm.run { vm.repo.deleteSource(existing.id) }
@@ -297,7 +319,7 @@ fun SourceDialog(vm: AppViewModel, existing: Source?, projectId: String, presetH
  * one, and to unlink one. [hideWhenEmpty] leaves out the whole section when nothing is linked (notes).
  */
 @Composable
-fun LinkedSources(vm: AppViewModel, targetType: String, targetId: String, projectId: String, hideWhenEmpty: Boolean = false) {
+fun LinkedSources(vm: AppViewModel, targetType: String, targetId: String, projectId: String, hideWhenEmpty: Boolean = false, previews: Boolean = false) {
     val sources by vm.sources.collectAsStateWithLifecycle()
     val links by vm.sourceLinks.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -328,6 +350,9 @@ fun LinkedSources(vm: AppViewModel, targetType: String, targetId: String, projec
                 IconButton(onClick = { editing = s }) { Icon(Icons.Outlined.Edit, "Edit ${s.title}", Modifier.size(18.dp)) }
                 IconButton(onClick = { vm.run { vm.repo.unlinkSource(s.id, targetId) } }) { Icon(Icons.Outlined.LinkOff, "Unlink ${s.title}", Modifier.size(18.dp)) }
             }
+            // On a note's Sources page, pages run in a live preview.
+            if (previews && SourceFiles.isPage(s)) app.focusproject.ui.HtmlPreview("sources/${s.file}",
+                { if (!SourceFiles.open(context, s)) vm.toast("No app here can open it") }, Modifier.padding(bottom = 8.dp), height = 200.dp)
         }
     }
     editing?.let { s -> SourceDialog(vm, s, s.projectId) { editing = null } }
@@ -376,4 +401,27 @@ fun AttachSourceDialog(vm: AppViewModel, targetType: String, targetId: String, p
     if (adding) SourceDialog(vm, null, projectId, presetHabit = targetId.takeIf { targetType == SourceTarget.HABIT },
         presetTask = targetId.takeIf { targetType == SourceTarget.TASK }, presetMistake = targetId.takeIf { targetType == SourceTarget.MISTAKE },
         presetNote = targetId.takeIf { targetType == SourceTarget.NOTE }) { adding = false }
+}
+
+/** Picks one note, newest first, with a search box. */
+@Composable
+fun NotePickerDialog(notes: Collection<app.focusproject.data.Note>, title: String, onDismiss: () -> Unit, onPick: (app.focusproject.data.Note) -> Unit) {
+    var q by remember { mutableStateOf("") }
+    val shown = remember(notes, q) {
+        notes.filter { q.isBlank() || it.title.contains(q, true) || it.body.contains(q, true) }.sortedByDescending { it.updatedAt }.take(100)
+    }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = {
+        Column {
+            OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search notes") }, singleLine = true)
+            Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
+                if (shown.isEmpty()) Text("No note found.", Modifier.padding(vertical = 8.dp))
+                shown.forEach { n ->
+                    Row(Modifier.fillMaxWidth().clickable { onPick(n) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Description, null, Modifier.size(20.dp)); HGap(10)
+                        Text(n.title.ifBlank { "Untitled" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }, confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
