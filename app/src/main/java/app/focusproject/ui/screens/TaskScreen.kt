@@ -115,6 +115,7 @@ fun TaskScreen(vm: AppViewModel, nav: NavHostController, taskId: String, initial
             }
             if (tab == 0) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp)) {
                 task?.let { t -> item(key = "sources") { LinkedSources(vm, app.focusproject.data.SourceTarget.TASK, taskId, t.projectId) } }
+                task?.let { t -> item(key = "mistakes") { LinkedMistakes(vm, nav, t.projectId, t.habitId, taskId) } }
                 if (notes.isEmpty()) item {
                     EmptyState(Icons.AutoMirrored.Outlined.MenuBook, "This notebook is empty",
                         "Notes here belong to ${task?.title ?: "this task"}. Write in Markdown or dictate with the microphone.")

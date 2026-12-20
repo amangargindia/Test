@@ -9,11 +9,12 @@ import androidx.room.RoomDatabase
 @Database(
     entities = [Project::class, Phase::class, Habit::class, TaskItem::class, Session::class,
         Segment::class, Review::class, Note::class, EventLog::class,
-        TaskDependency::class, Deck::class, Card::class, CardReview::class, LinkPreview::class, Reward::class, Subtask::class, Kpi::class, KpiEntry::class, AssistantChat::class, AssistantAction::class, AiSchedule::class, NoteChunk::class, Source::class, SourceLink::class],
-    version = 11,
+        TaskDependency::class, Deck::class, Card::class, CardReview::class, LinkPreview::class, Reward::class, Subtask::class, Kpi::class, KpiEntry::class, AssistantChat::class, AssistantAction::class, AiSchedule::class, NoteChunk::class, Source::class, SourceLink::class, Mistake::class, MistakeNote::class],
+    version = 12,
     exportSchema = true,
     // Additive only: versions 2 and 6 add tables, versions 3 to 5 add columns. Every change has a tested migration.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3, spec = AppDatabase.V3::class), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3, spec = AppDatabase.V3::class), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11),
+        AutoMigration(from = 11, to = 12)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): FocusDao

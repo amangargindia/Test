@@ -94,6 +94,7 @@ fun HabitBookScreen(vm: AppViewModel, nav: NavHostController, habitId: String) {
                 0 -> {
                     item(key = "kpis") { HabitKpiSection(vm, nav, habitId) }
                     habit?.let { h -> item(key = "sources") { LinkedSources(vm, app.focusproject.data.SourceTarget.HABIT, habitId, h.projectId) } }
+                    habit?.let { h -> item(key = "mistakes") { LinkedMistakes(vm, nav, h.projectId, habitId, null) } }
                     if (tasks.isEmpty()) item { EmptyState(Icons.Outlined.Checklist, "No tasks yet", "Add tasks to this habit in Plan.") }
                     var shownDoneHeader = false
                     tasks.forEach { t ->

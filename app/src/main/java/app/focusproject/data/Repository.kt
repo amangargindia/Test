@@ -505,10 +505,41 @@ class Repository(private val db: AppDatabase) {
         }
     }
 
+    // =================== Mistakes ===================
+
+    /** Logs a new mistake or saves changes. A task sets the habit; a habit must be in the mistake's project. */
+    suspend fun saveMistake(m: Mistake, source: String = SRC_USER): Mistake =
+        command(if (dao.mistake(m.id) == null) "logMistake" else "updateMistake", source, mapOf("id" to m.id, "title" to m.title)) {
+            require(m.title.isNotBlank()) { "A mistake needs a name" }
+            val old = dao.mistake(m.id)
+            val task = m.taskId?.let { dao.task(it) ?: error("Task not found") }
+            val habitId = task?.habitId ?: m.habitId
+            val habit = habitId?.let { dao.habit(it) ?: error("Habit not found") }
+            val projectId = old?.projectId ?: task?.projectId ?: habit?.projectId ?: m.projectId
+            if (habit != null) require(habit.projectId == projectId) { "That habit is in another project" }
+            m.copy(title = m.title.trim(), details = m.details.trim(), lesson = m.lesson.trim(), habitId = habitId, projectId = projectId,
+                createdAt = old?.createdAt ?: m.createdAt, updatedAt = now()).also { dao.upsertMistake(it) }
+        }
+
+    /** To the recycle bin; its notes, sources and links stay and come back with it. */
+    suspend fun deleteMistake(id: String, source: String = SRC_USER) = command("deleteMistake", source, mapOf("id" to id)) {
+        val m = dao.mistake(id) ?: error("Mistake not found")
+        dao.upsertMistake(m.copy(deletedAt = now(), updatedAt = now()))
+    }
+
+    suspend fun attachNoteToMistake(mistakeId: String, noteId: String, source: String = SRC_USER) =
+        command("attachNoteToMistake", source, mapOf("id" to mistakeId, "noteId" to noteId)) {
+            require(dao.mistake(mistakeId)?.deletedAt == null) { "Mistake not found" }
+            dao.upsertMistakeNote(MistakeNote(MistakeNote.idOf(mistakeId, noteId), mistakeId, noteId))
+        }
+
+    suspend fun detachNoteFromMistake(mistakeId: String, noteId: String, source: String = SRC_USER) =
+        command("detachNoteFromMistake", source, mapOf("id" to mistakeId, "noteId" to noteId)) { dao.deleteMistakeNote(MistakeNote.idOf(mistakeId, noteId)) }
+
     // =================== Sources ===================
 
     /** Saves a new or changed source and sets its links to exactly [habitIds] and [taskIds]. */
-    suspend fun saveSource(src: Source, habitIds: Set<String>, taskIds: Set<String>, source: String = SRC_USER): Source =
+    suspend fun saveSource(src: Source, habitIds: Set<String>, taskIds: Set<String>, source: String = SRC_USER, mistakeIds: Set<String>? = null): Source =
         command(if (dao.source(src.id) == null) "createSource" else "updateSource", source, mapOf("id" to src.id, "title" to src.title)) {
             require(src.title.isNotBlank()) { "A source needs a title" }
             require(src.kind in SourceKind.all) { "Unknown source type" }
@@ -516,8 +547,10 @@ class Repository(private val db: AppDatabase) {
             val saved = src.copy(title = src.title.trim(), url = src.url.trim(), author = src.author.trim(),
                 createdAt = old?.createdAt ?: src.createdAt, updatedAt = now())
             dao.upsertSource(saved)
-            val want = habitIds.map { SourceTarget.HABIT to it } + taskIds.map { SourceTarget.TASK to it }
             val have = dao.linksOfSource(src.id)
+            // Mistake links are kept unless given: the source dialog edits habits and tasks.
+            val mistakes = mistakeIds ?: have.filter { it.targetType == SourceTarget.MISTAKE }.map { it.targetId }.toSet()
+            val want = habitIds.map { SourceTarget.HABIT to it } + taskIds.map { SourceTarget.TASK to it } + mistakes.map { SourceTarget.MISTAKE to it }
             have.filter { l -> want.none { it.second == l.targetId } }.forEach { dao.deleteSourceLink(it.id) }
             want.filter { w -> have.none { it.targetId == w.second } }.forEach { (type, target) ->
                 dao.upsertSourceLink(SourceLink(SourceLink.idOf(src.id, target), src.id, type, target))
@@ -529,7 +562,7 @@ class Repository(private val db: AppDatabase) {
     suspend fun linkSource(sourceId: String, targetType: String, targetId: String, source: String = SRC_USER) =
         command("linkSource", source, mapOf("id" to sourceId, "target" to targetId)) {
             require(dao.source(sourceId)?.deletedAt == null) { "Source not found" }
-            require(targetType == SourceTarget.HABIT || targetType == SourceTarget.TASK) { "Link to a habit or a task" }
+            require(targetType == SourceTarget.HABIT || targetType == SourceTarget.TASK || targetType == SourceTarget.MISTAKE) { "Link to a habit, a task or a mistake" }
             dao.upsertSourceLink(SourceLink(SourceLink.idOf(sourceId, targetId), sourceId, targetType, targetId))
         }
 
@@ -1080,6 +1113,7 @@ class Repository(private val db: AppDatabase) {
         }
         projects.values.filter { it.deletedAt != null }.forEach { p -> out += TrashItem(TrashKind.PROJECT, p.id, p.name, "", p.deletedAt!!, who(p.id, p.deletedAt, false)) }
         dao.allKpis().filter { it.deletedAt != null }.forEach { k -> out += TrashItem(TrashKind.KPI, k.id, k.name, habits[k.habitId]?.name ?: inProject(k.projectId), k.deletedAt!!, who(k.id, k.deletedAt, false)) }
+        dao.allMistakes().filter { it.deletedAt != null }.forEach { x -> out += TrashItem(TrashKind.MISTAKE, x.id, x.title, habits[x.habitId]?.name ?: inProject(x.projectId), x.deletedAt!!, who(x.id, x.deletedAt, false)) }
         dao.allSources().filter { it.deletedAt != null }.forEach { x -> out += TrashItem(TrashKind.SOURCE, x.id, x.title, inProject(x.projectId), x.deletedAt!!, who(x.id, x.deletedAt, false)) }
         out.sortedByDescending { it.deletedAt }
     }
@@ -1115,6 +1149,7 @@ class Repository(private val db: AppDatabase) {
             TrashKind.PROJECT -> dao.project(id)?.let { dao.upsertProject(it.copy(deletedAt = null, updatedAt = t)) }
             TrashKind.KPI -> dao.kpi(id)?.let { dao.upsertKpi(it.copy(deletedAt = null, updatedAt = t)) }
             TrashKind.SOURCE -> dao.source(id)?.let { dao.upsertSource(it.copy(deletedAt = null, updatedAt = t)) }
+            TrashKind.MISTAKE -> dao.mistake(id)?.let { dao.upsertMistake(it.copy(deletedAt = null, updatedAt = t)) }
         }
         Unit
     }
@@ -1131,7 +1166,7 @@ class Repository(private val db: AppDatabase) {
 
     suspend fun replaceAll(snapshot: Snapshot) {
         db.withTransaction {
-            dao.clearSourceLinks(); dao.clearSources(); dao.clearAiSchedules(); dao.clearKpiEntries(); dao.clearKpis(); dao.clearSubtasks(); dao.clearRewards(); dao.clearCardReviews(); dao.clearCards(); dao.clearDecks(); dao.clearDependencies()
+            dao.clearMistakeNotes(); dao.clearMistakes(); dao.clearSourceLinks(); dao.clearSources(); dao.clearAiSchedules(); dao.clearKpiEntries(); dao.clearKpis(); dao.clearSubtasks(); dao.clearRewards(); dao.clearCardReviews(); dao.clearCards(); dao.clearDecks(); dao.clearDependencies()
             dao.clearEvents(); dao.clearReviews(); dao.clearSegments(); dao.clearSessions(); dao.clearNotes()
             dao.clearTasks(); dao.clearHabits(); dao.clearPhases(); dao.clearProjects()
             dao.insertProjects(snapshot.projects); dao.insertPhases(snapshot.phases); dao.insertHabits(snapshot.habits)
@@ -1141,6 +1176,7 @@ class Repository(private val db: AppDatabase) {
             dao.insertCards(snapshot.cards); dao.insertCardReviews(snapshot.cardReviews); dao.insertRewards(snapshot.rewards)
             dao.insertSubtasks(snapshot.subtasks)
             dao.insertKpis(snapshot.kpis); dao.insertKpiEntries(snapshot.kpiEntries)
+            dao.insertMistakes(snapshot.mistakes); dao.insertMistakeNotes(snapshot.mistakeNotes)
             dao.insertSources(snapshot.sources); dao.insertSourceLinks(snapshot.sourceLinks); dao.insertAiSchedules(snapshot.aiSchedules)
             dao.log(EventLog(source = SRC_SYSTEM, command = "restore", payload = "{\"exportedAt\":\"${snapshot.exportedAt}\"}"))
         }
@@ -1156,6 +1192,7 @@ class Repository(private val db: AppDatabase) {
             dependencies = dao.allDependencies(), decks = dao.allDecks(), cards = dao.allCards(), cardReviews = dao.allCardReviews(), rewards = dao.allRewards(),
             subtasks = dao.allSubtasks(),
             kpis = dao.allKpis(), kpiEntries = dao.allKpiEntries(),
+            mistakes = dao.allMistakes(), mistakeNotes = dao.allMistakeNotes(),
             sources = dao.allSources(), sourceLinks = dao.allSourceLinks(), aiSchedules = dao.aiSchedules(),
         )
     }
@@ -1205,8 +1242,11 @@ data class Snapshot(
     val sources: List<Source> = emptyList(),
     val sourceLinks: List<SourceLink> = emptyList(),
     val aiSchedules: List<AiSchedule> = emptyList(),
+    // Version 8 (database 12).
+    val mistakes: List<Mistake> = emptyList(),
+    val mistakeNotes: List<MistakeNote> = emptyList(),
 ) {
-    companion object { const val SCHEMA_VERSION = 7 }
+    companion object { const val SCHEMA_VERSION = 8 }
 }
 
 /** Changes exchanged with another device, such as the Kindle companion. See docs/SYNC.md. */
@@ -1229,7 +1269,7 @@ data class SyncBatch(
 @kotlinx.serialization.Serializable
 data class SyncResult(val accepted: Int, val cursor: Long, val rescheduled: Int)
 
-enum class TrashKind(val label: String) { NOTE("Note"), CARD("Flashcard"), DECK("Deck"), TASK("Task"), HABIT("Habit"), PHASE("Phase"), SESSION("Session"), PROJECT("Project"), KPI("KPI"), SOURCE("Source") }
+enum class TrashKind(val label: String) { NOTE("Note"), CARD("Flashcard"), DECK("Deck"), TASK("Task"), HABIT("Habit"), PHASE("Phase"), SESSION("Session"), PROJECT("Project"), KPI("KPI"), SOURCE("Source"), MISTAKE("Mistake") }
 
 /** One deleted thing in the recycle bin. [deletedBy] says who removed it, from the event log. */
 data class TrashItem(val kind: TrashKind, val id: String, val title: String, val where: String, val deletedAt: Long, val deletedBy: String)

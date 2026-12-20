@@ -60,7 +60,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -409,7 +409,7 @@ fun AiKeyDialog(settings: AiSettings, onDismiss: () -> Unit, onSaved: () -> Unit
                     }
                 }
                 Gap(8)
-                OutlinedTextField(key, { key = it; problem = null }, Modifier.fillMaxWidth(), label = { Text("Paste the key here") }, singleLine = true,
+                androidx.compose.material3.OutlinedTextField(key, { key = it; problem = null }, Modifier.fillMaxWidth(), label = { Text("Paste the key here") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                 Text("Kept on this phone only, never in backups. Each person (for example a friend using the same app) uses their own key.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -475,7 +475,7 @@ fun AssistantSettingsScreen(vm: AppViewModel, nav: NavHostController) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AiProviders.all.forEach { p -> FilterChip(url.trimEnd('/') == p.baseUrl, { url = p.baseUrl; model = p.model }, label = { Text(p.name) }) }
                     }
-                    OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), label = { Text("Address") }, singleLine = true,
+                    androidx.compose.material3.OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), label = { Text("Address") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                     Box {
                         OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("Model") }, singleLine = true)
@@ -483,7 +483,7 @@ fun AssistantSettingsScreen(vm: AppViewModel, nav: NavHostController) {
                             models.take(200).forEach { m -> DropdownMenuItem(text = { Text(m) }, onClick = { model = m; modelMenu = false }) }
                         }
                     }
-                    OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("API key") }, singleLine = true,
+                    androidx.compose.material3.OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("API key") }, singleLine = true,
                         visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         trailingIcon = { IconButton(onClick = { showKey = !showKey }) { Icon(if (showKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, "Show key") } })

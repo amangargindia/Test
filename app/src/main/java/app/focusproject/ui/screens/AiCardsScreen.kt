@@ -23,7 +23,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -87,12 +87,12 @@ fun AiCardsScreen(vm: AppViewModel, nav: NavHostController) {
                         Text("Use the AI writer", Modifier.weight(1f))
                         Switch(enabled, { enabled = it })
                     }
-                    OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), label = { Text("Address") }, singleLine = true,
+                    androidx.compose.material3.OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), label = { Text("Address") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         supportingText = { Text("Any service that uses the OpenAI chat format. OpenAI is ${AiSettings.DEFAULT_URL}") })
                     OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("Model") }, singleLine = true,
                         supportingText = { Text("GPT-6 Luna is ${AiSettings.DEFAULT_MODEL}. On OpenRouter it is openai/${AiSettings.DEFAULT_MODEL}") })
-                    OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("API key") }, singleLine = true,
+                    androidx.compose.material3.OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("API key") }, singleLine = true,
                         visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         trailingIcon = {

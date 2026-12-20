@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,7 +44,7 @@ fun CloudSection(vm: AppViewModel) {
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Gap(6)
     if (app.cloud.token.isBlank()) {
-        OutlinedTextField(key, { key = it }, label = { Text("Sync key") }, singleLine = true,
+        androidx.compose.material3.OutlinedTextField(key, { key = it }, label = { Text("Sync key") }, singleLine = true,
             visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
         OutlinedButton(enabled = key.isNotBlank(), onClick = {
             app.cloud.token = key; key = ""; prefs.cloudEnabled = true; app.cloud.schedule()

@@ -147,6 +147,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** The assistant conversation; it lives here so it keeps running while other screens are open. */
     val assistant: AssistantSession get() = app.assistantSession
     val assistantChats by lazy { StateFlowOf(dao.observeAssistantChats(), emptyList()) }
+    val mistakes by lazy { StateFlowOf(dao.observeMistakes(), emptyList()) }
+    val mistakeNotes by lazy { StateFlowOf(dao.observeMistakeNotes(), emptyList()) }
     val sources by lazy { StateFlowOf(dao.observeSources(), emptyList()) }
     val sourceLinks by lazy { StateFlowOf(dao.observeSourceLinks(), emptyList()) }
     val aiSchedules by lazy { StateFlowOf(dao.observeAiSchedules(), emptyList()) }

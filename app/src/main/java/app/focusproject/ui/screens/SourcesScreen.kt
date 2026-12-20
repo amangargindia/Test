@@ -41,7 +41,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -166,7 +166,7 @@ private fun SourceCard(s: Source, linked: List<String>, onOpen: () -> Unit, onEd
 
 /** Adds or edits a source: a link or a file, what it is, and the habits and tasks it is for. */
 @Composable
-fun SourceDialog(vm: AppViewModel, existing: Source?, projectId: String, presetHabit: String? = null, presetTask: String? = null, onDone: () -> Unit) {
+fun SourceDialog(vm: AppViewModel, existing: Source?, projectId: String, presetHabit: String? = null, presetTask: String? = null, presetMistake: String? = null, onDone: () -> Unit) {
     val context = LocalContext.current
     val links by vm.sourceLinks.collectAsStateWithLifecycle()
     val habitById by vm.habitById.collectAsStateWithLifecycle()
@@ -200,7 +200,7 @@ fun SourceDialog(vm: AppViewModel, existing: Source?, projectId: String, presetH
         title = { Text(if (existing == null) "New source" else "Source") },
         text = {
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(url, { url = it; if (!kindTouched && file.isBlank()) kind = SourceKind.guess(it) }, Modifier.fillMaxWidth(),
+                androidx.compose.material3.OutlinedTextField(url, { url = it; if (!kindTouched && file.isBlank()) kind = SourceKind.guess(it) }, Modifier.fillMaxWidth(),
                     label = { Text("Link (YouTube, article, PDF...)") }, singleLine = true, leadingIcon = { Icon(Icons.Outlined.Link, null) })
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }) { Icon(Icons.Outlined.AttachFile, null); HGap(6); Text(if (file.isBlank()) "Upload a file" else "Replace file") }
@@ -243,7 +243,7 @@ fun SourceDialog(vm: AppViewModel, existing: Source?, projectId: String, presetH
                 val s = (existing ?: Source(id = id, projectId = projectId, title = title)).copy(title = title, url = url, kind = kind, author = author,
                     description = description, starred = starred, file = file, mime = mime)
                 onDone()
-                vm.run { vm.repo.saveSource(s, habits, tasks) }
+                vm.run { vm.repo.saveSource(s, habits, tasks, mistakeIds = presetMistake?.let { m -> current.filter { it.targetType == SourceTarget.MISTAKE }.map { it.targetId }.toSet() + m }) }
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
@@ -292,7 +292,7 @@ fun LinkedSources(vm: AppViewModel, targetType: String, targetId: String, projec
         }
     }
     if (adding) SourceDialog(vm, null, projectId, presetHabit = targetId.takeIf { targetType == SourceTarget.HABIT },
-        presetTask = targetId.takeIf { targetType == SourceTarget.TASK }) { adding = false }
+        presetTask = targetId.takeIf { targetType == SourceTarget.TASK }, presetMistake = targetId.takeIf { targetType == SourceTarget.MISTAKE }) { adding = false }
     editing?.let { s -> SourceDialog(vm, s, s.projectId) { editing = null } }
     if (linking) {
         val choices = sources.filter { s -> mine.none { it.id == s.id } }

@@ -50,7 +50,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -470,13 +470,13 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
                 Text("Front", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                 MicButton(frontMic, { vm.toast(it) }) { p -> val (t, c) = insertPhrase(front.text, front.selection.end, p); front = TextFieldValue(t, TextRange(c)) }
             }
-            OutlinedTextField(front, { front = it }, placeholder = { Text(frontMic.partial.ifBlank { "Question" }) }, minLines = 3, modifier = Modifier.fillMaxWidth())
+            androidx.compose.material3.OutlinedTextField(front, { front = it }, placeholder = { Text(frontMic.partial.ifBlank { "Question" }) }, minLines = 3, modifier = Modifier.fillMaxWidth())
             Gap(16)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Back", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                 MicButton(backMic, { vm.toast(it) }) { p -> val (t, c) = insertPhrase(back.text, back.selection.end, p); back = TextFieldValue(t, TextRange(c)) }
             }
-            OutlinedTextField(back, { back = it }, placeholder = { Text(backMic.partial.ifBlank { "Answer" }) }, minLines = 4, modifier = Modifier.fillMaxWidth())
+            androidx.compose.material3.OutlinedTextField(back, { back = it }, placeholder = { Text(backMic.partial.ifBlank { "Answer" }) }, minLines = 4, modifier = Modifier.fillMaxWidth())
             Gap(8)
             val e = existing
             when {

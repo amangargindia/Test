@@ -7,6 +7,7 @@ import app.focusproject.ui.screens.KpisScreen
 import app.focusproject.ui.screens.AppBlocksScreen
 import app.focusproject.ui.screens.AssistantScreen
 import app.focusproject.ui.screens.AssistantSheet
+import app.focusproject.ui.screens.MistakeScreen
 import androidx.compose.foundation.layout.isImeVisible
 import app.focusproject.ui.screens.AiSchedulesScreen
 import app.focusproject.ui.screens.AssistantSettingsScreen
@@ -97,8 +98,8 @@ object Routes {
     const val TIMER = "timer"; const val PROJECTS = "projects"; const val SETTINGS = "settings"; const val ONBOARDING = "onboarding"
     fun start(taskId: String, subtaskId: String? = null) = "start/$taskId" + (subtaskId?.let { "?sub=$it" } ?: "")
     fun review(sessionId: String) = "review/$sessionId"
-    fun note(noteId: String, taskId: String? = null, title: String? = null, voice: Boolean = false, ai: Boolean = false, habitId: String? = null) =
-        "note/$noteId?taskId=${taskId ?: ""}&title=${android.net.Uri.encode(title ?: "")}&voice=${if (voice) "1" else ""}&ai=${if (ai) "1" else ""}&habitId=${habitId.orEmpty()}"
+    fun note(noteId: String, taskId: String? = null, title: String? = null, voice: Boolean = false, ai: Boolean = false, habitId: String? = null, mistakeId: String? = null) =
+        "note/$noteId?taskId=${taskId ?: ""}&title=${android.net.Uri.encode(title ?: "")}&voice=${if (voice) "1" else ""}&ai=${if (ai) "1" else ""}&habitId=${habitId.orEmpty()}&mistakeId=${mistakeId.orEmpty()}"
     fun notebook(taskId: String) = "notebook/$taskId"
     fun habit(habitId: String) = "habit/$habitId"
     const val CARDS = "cards"
@@ -257,17 +258,19 @@ fun AppRoot(activity: MainActivity) {
                 AssistantScreen(vm, nav, e.arguments?.getString("chat"))
             }
             composable("ai_schedules") { AiSchedulesScreen(vm, nav) }
+            composable("mistake/{id}") { e -> MistakeScreen(vm, nav, e.arguments?.getString("id")!!) }
             composable("ai_settings") { AssistantSettingsScreen(vm, nav) }
             composable("ai_log") { AssistantLogScreen(vm, nav) }
             composable("kpi/{kpiId}") { e -> KpiDetailScreen(vm, nav, e.arguments?.getString("kpiId")!!) }
             composable("review/{sessionId}") { e -> ReviewScreen(vm, nav, e.arguments?.getString("sessionId")!!) }
-            composable("note/{noteId}?taskId={taskId}&title={title}&voice={voice}&ai={ai}&habitId={habitId}",
+            composable("note/{noteId}?taskId={taskId}&title={title}&voice={voice}&ai={ai}&habitId={habitId}&mistakeId={mistakeId}",
                 arguments = listOf(navArgument("taskId") { defaultValue = "" }, navArgument("title") { defaultValue = "" },
-                    navArgument("voice") { defaultValue = "" }, navArgument("ai") { defaultValue = "" }, navArgument("habitId") { defaultValue = "" })) { e ->
+                    navArgument("voice") { defaultValue = "" }, navArgument("ai") { defaultValue = "" }, navArgument("habitId") { defaultValue = "" },
+                    navArgument("mistakeId") { defaultValue = "" })) { e ->
                 NoteEditorScreen(vm, nav, e.arguments?.getString("noteId")!!,
                     e.arguments?.getString("taskId")?.ifBlank { null }, e.arguments?.getString("title")?.ifBlank { null },
                     startVoice = e.arguments?.getString("voice") == "1", startAi = e.arguments?.getString("ai") == "1",
-                    newHabitId = e.arguments?.getString("habitId")?.ifBlank { null })
+                    newHabitId = e.arguments?.getString("habitId")?.ifBlank { null }, newMistakeId = e.arguments?.getString("mistakeId")?.ifBlank { null })
             }
             composable(Routes.CARDS) { CardsScreen(vm, nav) }
             composable("deck/{deckId}") { e -> DeckScreen(vm, nav, e.arguments?.getString("deckId")!!) }

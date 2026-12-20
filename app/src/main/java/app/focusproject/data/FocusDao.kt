@@ -370,6 +370,21 @@ interface FocusDao {
     @Query("SELECT * FROM kpis WHERE id = :id") fun observeKpi(id: String): kotlinx.coroutines.flow.Flow<Kpi?>
     @Query("SELECT * FROM kpis") suspend fun allKpis(): List<Kpi>
     @Query("SELECT * FROM kpis WHERE projectId = :projectId AND deletedAt IS NULL") suspend fun kpisOf(projectId: String): List<Kpi>
+    // Mistakes
+    @Query("SELECT * FROM mistakes WHERE deletedAt IS NULL ORDER BY createdAt DESC") fun observeMistakes(): kotlinx.coroutines.flow.Flow<List<Mistake>>
+    @Query("SELECT * FROM mistake_notes") fun observeMistakeNotes(): kotlinx.coroutines.flow.Flow<List<MistakeNote>>
+    @Query("SELECT * FROM mistakes WHERE id = :id") suspend fun mistake(id: String): Mistake?
+    @Query("SELECT * FROM mistakes WHERE id = :id") fun observeMistake(id: String): kotlinx.coroutines.flow.Flow<Mistake?>
+    @Query("SELECT * FROM mistakes") suspend fun allMistakes(): List<Mistake>
+    @Query("SELECT * FROM mistake_notes") suspend fun allMistakeNotes(): List<MistakeNote>
+    @Upsert suspend fun upsertMistake(m: Mistake)
+    @Upsert suspend fun upsertMistakeNote(l: MistakeNote)
+    @Query("DELETE FROM mistake_notes WHERE id = :id") suspend fun deleteMistakeNote(id: String)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertMistakes(l: List<Mistake>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertMistakeNotes(l: List<MistakeNote>)
+    @Query("DELETE FROM mistakes") suspend fun clearMistakes()
+    @Query("DELETE FROM mistake_notes") suspend fun clearMistakeNotes()
+
     // Sources
     @Query("SELECT * FROM sources WHERE deletedAt IS NULL ORDER BY starred DESC, updatedAt DESC") fun observeSources(): kotlinx.coroutines.flow.Flow<List<Source>>
     @Query("SELECT * FROM source_links") fun observeSourceLinks(): kotlinx.coroutines.flow.Flow<List<SourceLink>>

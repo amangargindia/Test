@@ -56,13 +56,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
+import app.focusproject.ui.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -117,7 +117,7 @@ import java.io.File
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, newTaskId: String? = null, newTitle: String? = null,
-                     startVoice: Boolean = false, startAi: Boolean = false, newHabitId: String? = null) {
+                     startVoice: Boolean = false, startAi: Boolean = false, newHabitId: String? = null, newMistakeId: String? = null) {
     val app = vm.app
     val project by vm.activeProject.collectAsStateWithLifecycle()
     val taskById by vm.taskById.collectAsStateWithLifecycle()
@@ -136,6 +136,10 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
     var reading by remember { mutableStateOf(false) }
     var pickTask by remember { mutableStateOf(false) }
     var pickHabit by remember { mutableStateOf(false) }
+    var pickMistake by remember { mutableStateOf(false) }
+    val mistakeLinks by vm.mistakeNotes.collectAsStateWithLifecycle()
+    val allMistakes by vm.mistakes.collectAsStateWithLifecycle()
+    val myMistakes = remember(mistakeLinks, allMistakes, id) { mistakeLinks.filter { it.noteId == id }.mapNotNull { l -> allMistakes.firstOrNull { it.id == l.mistakeId } } }
     val dictation = remember { DictationState() }
     var aiOpen by rememberSaveable { mutableStateOf(startAi) }
     var confirmDeleteNote by remember { mutableStateOf(false) }
@@ -150,6 +154,8 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
     var beforeAi by remember { mutableStateOf<Pair<String, String>?>(null) }
     val allNotes by remember { vm.repo.dao.observeAllNotes() }.collectAsState(emptyList())
 
+    // A note written from a mistake's page belongs to that mistake (a link to a note never saved shows nowhere).
+    LaunchedEffect(newMistakeId) { newMistakeId?.let { runCatching { vm.repo.attachNoteToMistake(it, id) } } }
     LaunchedEffect(id) {
         vm.repo.dao.note(id)?.let { n ->
             original = n; title = n.title; body = TextFieldValue(n.body); pinned = n.pinned; taskId = n.taskId; habitId = n.habitId
@@ -244,6 +250,8 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                     if (t != null) DropdownMenuItem(text = { Text("Open the task") }, onClick = { attach = false; nav.navigate(Routes.task(t.id)) })
                     DropdownMenuItem(text = { Text("Attach to a task") }, onClick = { attach = false; pickTask = true })
                     DropdownMenuItem(text = { Text("Attach to a habit") }, onClick = { attach = false; pickHabit = true })
+                    DropdownMenuItem(text = { Text("Attach to a mistake") }, onClick = { attach = false; pickMistake = true })
+                    myMistakes.forEach { m -> DropdownMenuItem(text = { Text("Open mistake: ${m.title}", maxLines = 1) }, onClick = { attach = false; nav.navigate(mistakeRoute(m.id)) }) }
                     if (t != null || h != null) DropdownMenuItem(text = { Text("Detach") }, onClick = { attach = false; taskId = null; habitId = null })
                 }
             },
@@ -345,7 +353,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                     MarkdownStyle(scheme.primary, scheme.secondary, scheme.tertiary, scheme.outline, scheme.surfaceVariant, scheme.tertiaryContainer, find,
                         reveal = revealFrom..revealTo)
                 }
-                TextField(body, { body = it },
+                androidx.compose.material3.TextField(body, { body = it },
                     placeholder = { Text("Write in Markdown: # heading, **bold**, - [ ] to-do, [[another note]], #tag") },
                     textStyle = MaterialTheme.typography.bodyLarge, colors = clear, modifier = Modifier.fillMaxWidth().weight(1f),
                     visualTransformation = styler,
@@ -407,6 +415,11 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
         taskId = t.id; habitId = t.habitId
         if (title.isBlank()) title = "Untitled"
         saveNow()
+    }
+    if (pickMistake) MistakePickerDialog(vm, "Attach this note to a mistake", onDismiss = { pickMistake = false }) { m ->
+        pickMistake = false
+        saveNow()
+        vm.run { vm.repo.attachNoteToMistake(m.id, id); vm.toast("Attached to ${m.title}") }
     }
     if (pickHabit) HabitPickerDialog(vm, "Attach this note to a habit", onDismiss = { pickHabit = false }) { h ->
         pickHabit = false

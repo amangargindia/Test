@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.FormatItalic
 import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.InsertLink
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.ReportProblem
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StickyNote2
@@ -53,11 +54,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
+import app.focusproject.ui.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -120,6 +121,8 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
     var filter by remember { mutableStateOf(NoteFilter.ALL) }
     var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     var addingSource by remember { mutableStateOf(false) }
+    var addingMistake by remember { mutableStateOf(false) }
+    var pickMistake by remember { mutableStateOf(false) }
     // AI search: ranks notes by meaning (embeddings) mixed with words; "Ask" answers from the notes.
     var aiSearch by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var aiHits by remember { mutableStateOf<List<app.focusproject.ai.NoteIndex.Hit>?>(null) }
@@ -175,6 +178,7 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
                 actions = {
                     IconButton(onClick = { pickTask = true }) { Icon(Icons.Outlined.AddTask, "Attach to a task") }
                     IconButton(onClick = { pickHabit = true }) { Icon(Icons.AutoMirrored.Outlined.MenuBook, "Attach to a habit") }
+                    IconButton(onClick = { pickMistake = true }) { Icon(Icons.Outlined.ReportProblem, "Attach to a mistake") }
                     IconButton(onClick = {
                         val ids = selected.toList(); selected = emptySet()
                         vm.run {
@@ -193,23 +197,28 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
                 androidx.compose.material3.PrimaryTabRow(selectedTabIndex = tab) {
                     androidx.compose.material3.Tab(tab == 0, { tab = 0 }, text = { Text("Notes") })
                     androidx.compose.material3.Tab(tab == 1, { tab = 1; selected = emptySet() }, text = { Text("Sources") })
+                    androidx.compose.material3.Tab(tab == 2, { tab = 2; selected = emptySet() }, text = { Text("Mistakes") })
                 }
             }
         },
         floatingActionButton = {
-            if (project != null) FloatingActionButton(onClick = { if (tab == 1) addingSource = true else nav.navigate(Routes.note("new")) }) {
-                Icon(Icons.Outlined.Add, if (tab == 1) "New source" else "New note")
+            if (project != null) FloatingActionButton(onClick = { when (tab) { 1 -> addingSource = true; 2 -> addingMistake = true; else -> nav.navigate(Routes.note("new")) } }) {
+                Icon(Icons.Outlined.Add, when (tab) { 1 -> "New source"; 2 -> "Log a mistake"; else -> "New note" })
             }
         },
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp)) {
             item {
-                OutlinedTextField(query, { vm.noteSearch.value = it }, placeholder = { Text(if (tab == 1) "Search sources" else if (aiSearch) "Search notes by meaning, or ask" else "Search all notes") }, singleLine = true,
+                OutlinedTextField(query, { vm.noteSearch.value = it }, placeholder = { Text(if (tab == 2) "Search mistakes" else if (tab == 1) "Search sources" else if (aiSearch) "Search notes by meaning, or ask" else "Search all notes") }, singleLine = true,
                     leadingIcon = { Icon(Icons.Outlined.Search, null) },
                     trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { vm.noteSearch.value = "" }) { Icon(Icons.Outlined.Close, "Clear search") } },
                     modifier = Modifier.fillMaxWidth())
                 if (tab == 1) {
                     SourcesPane(vm, nav, query, addingSource) { addingSource = false }
+                    return@item
+                }
+                if (tab == 2) {
+                    MistakesPane(vm, nav, query, addingMistake) { addingMistake = false }
                     return@item
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -251,7 +260,7 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
                     }
                 }
             }
-            if (tab == 1) return@LazyColumn
+            if (tab != 0) return@LazyColumn
             if (filter == NoteFilter.NOTEBOOKS) {
                 val books = matches.filter { it.taskId != null }.groupBy { it.taskId!! }.entries.sortedByDescending { e -> e.value.maxOf { it.updatedAt } }
                 if (books.isEmpty()) item { EmptyState(Icons.AutoMirrored.Outlined.MenuBook, "No task notebooks yet", "Tap the notebook icon beside a task in Plan to start one.") }
@@ -288,6 +297,11 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
     }
     if (pickTask) TaskPickerDialog(vm, "Attach ${selected.size} note${if (selected.size == 1) "" else "s"} to", onDismiss = { pickTask = false }) { t ->
         pickTask = false; refile(t.id, t.habitId)
+    }
+    if (pickMistake) MistakePickerDialog(vm, "Attach ${selected.size} note${if (selected.size == 1) "" else "s"} to a mistake", onDismiss = { pickMistake = false }) { m ->
+        pickMistake = false
+        val ids = selected.toList(); selected = emptySet()
+        vm.run { ids.forEach { vm.repo.attachNoteToMistake(m.id, it) }; vm.toast("Attached to ${m.title}") }
     }
     if (pickHabit) HabitPickerDialog(vm, "Attach to a habit", onDismiss = { pickHabit = false }) { h -> pickHabit = false; refile(null, h.id) }
     if (confirmDelete) app.focusproject.ui.ConfirmDelete("${selected.size} note" + if (selected.size == 1) "" else "s", null, onDismiss = { confirmDelete = false }) {

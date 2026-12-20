@@ -364,7 +364,7 @@ data class Source(
     val deletedAt: Long? = null,
 )
 
-object SourceTarget { const val HABIT = "HABIT"; const val TASK = "TASK" }
+object SourceTarget { const val HABIT = "HABIT"; const val TASK = "TASK"; const val MISTAKE = "MISTAKE" }
 
 /** A source linked to a habit or a task. */
 @Serializable
@@ -378,4 +378,38 @@ data class SourceLink(
     val createdAt: Long = System.currentTimeMillis(),
 ) {
     companion object { fun idOf(sourceId: String, targetId: String) = "$sourceId:$targetId" }
+}
+
+/**
+ * A mistake to learn from, attributed to a habit and, if it fits, a task. [details] is what happened, [lesson] what
+ * to do differently. Sources link to it through [SourceLink] (target MISTAKE) and notes through [MistakeNote].
+ * [learned] marks it as understood. Deleted mistakes go to the recycle bin.
+ */
+@Serializable
+@Entity(tableName = "mistakes", indices = [Index("projectId"), Index("habitId"), Index("taskId")])
+data class Mistake(
+    @PrimaryKey val id: String = newId(),
+    val projectId: String,
+    val title: String,
+    val habitId: String? = null,
+    val taskId: String? = null,
+    val details: String = "",
+    val lesson: String = "",
+    val learned: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null,
+)
+
+/** A note attached to a mistake. Kept apart from the note itself so syncing notes never drops it. */
+@Serializable
+@Entity(tableName = "mistake_notes", indices = [Index("mistakeId"), Index("noteId")])
+data class MistakeNote(
+    /** "<mistakeId>:<noteId>". */
+    @PrimaryKey val id: String,
+    val mistakeId: String,
+    val noteId: String,
+    val createdAt: Long = System.currentTimeMillis(),
+) {
+    companion object { fun idOf(mistakeId: String, noteId: String) = "$mistakeId:$noteId" }
 }

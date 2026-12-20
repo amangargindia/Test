@@ -6,6 +6,7 @@ import app.focusproject.FocusApp
 import app.focusproject.backup.BackupManager
 import app.focusproject.data.SyncBatch
 import app.focusproject.data.Source
+import app.focusproject.data.Mistake
 import app.focusproject.data.SourceKind
 import app.focusproject.data.AppDatabase
 import app.focusproject.data.BreakReason
@@ -498,6 +499,46 @@ class Actions(private val app: FocusApp) {
                 }
             }
         },
+        Action("list_mistakes", "List the mistake log: each mistake with its habit, task, what happened, the lesson, whether it is learned, and its linked notes and sources.",
+            listOf(s("project_id", "Default the active project")), false) { a ->
+            val pid = a.strOrNull("project_id") ?: dao.activeProject()?.id
+            val notes = dao.allMistakeNotes().groupBy { it.mistakeId }
+            val srcs = dao.allSourceLinks().filter { it.targetType == "MISTAKE" }.groupBy { it.targetId }
+            buildJsonObject {
+                put("mistakes", kotlinx.serialization.json.JsonArray(dao.allMistakes().filter { it.deletedAt == null && (pid == null || it.projectId == pid) }.map { m ->
+                    buildJsonObject {
+                        put("id", m.id); put("title", m.title); m.habitId?.let { put("habit_id", it) }; m.taskId?.let { put("task_id", it) }
+                        put("details", m.details); put("lesson", m.lesson); put("learned", m.learned); put("created_at", m.createdAt)
+                        put("note_ids", kotlinx.serialization.json.JsonArray(notes[m.id].orEmpty().map { kotlinx.serialization.json.JsonPrimitive(it.noteId) }))
+                        put("source_ids", kotlinx.serialization.json.JsonArray(srcs[m.id].orEmpty().map { kotlinx.serialization.json.JsonPrimitive(it.sourceId) }))
+                    }
+                }))
+            }
+        },
+        Action("log_mistake", "Log a mistake to learn from, attributed to a habit and/or task (a task sets its habit).",
+            listOf(s("title", "The mistake in a few words", true), s("habit_id", "Habit id"), s("task_id", "Task id"), s("details", "What happened"),
+                s("lesson", "What to do differently"), s("project_id", "Default the active project")), true) { a ->
+            val pid = a.strOrNull("project_id") ?: dao.activeProject()?.id ?: throw IllegalArgumentException("No active project")
+            enc(repo.saveMistake(Mistake(projectId = pid, title = a.str("title"), habitId = a.strOrNull("habit_id"), taskId = a.strOrNull("task_id"),
+                details = a.strOrNull("details") ?: "", lesson = a.strOrNull("lesson") ?: ""), SRC_AI))
+        },
+        Action("update_mistake", "Change a mistake: name, habit, task, what happened, lesson, or mark it learned.",
+            listOf(s("mistake_id", "Mistake id", true), s("title", "Name"), s("habit_id", "Habit id"), s("task_id", "Task id, or empty to remove"), s("details", "What happened"),
+                s("lesson", "The lesson"), b("learned", "Learned")), true) { a ->
+            val m = dao.mistake(a.str("mistake_id")) ?: throw IllegalArgumentException("Mistake not found")
+            enc(repo.saveMistake(m.copy(title = a.strOrNull("title") ?: m.title, habitId = a.strOrNull("habit_id") ?: m.habitId,
+                taskId = a.strOrNull("task_id")?.let { it.ifBlank { null } } ?: m.taskId, details = a.strOrNull("details") ?: m.details,
+                lesson = a.strOrNull("lesson") ?: m.lesson, learned = a.boolOrNull("learned") ?: m.learned), SRC_AI))
+        },
+        Action("attach_note_to_mistake", "Attach a note to a mistake (or detach it with detach=true).",
+            listOf(s("mistake_id", "Mistake id", true), s("note_id", "Note id", true), b("detach", "Remove the link")), true) { a ->
+            if (a.boolOrNull("detach") == true) repo.detachNoteFromMistake(a.str("mistake_id"), a.str("note_id"), SRC_AI)
+            else repo.attachNoteToMistake(a.str("mistake_id"), a.str("note_id"), SRC_AI)
+            ok()
+        },
+        Action("delete_mistake", "Move a mistake to the recycle bin (it can be restored).", listOf(s("mistake_id", "Mistake id", true)), true) { a ->
+            repo.deleteMistake(a.str("mistake_id"), SRC_AI); ok()
+        },
         Action("list_sources", "List sources: long-term references (PDFs, videos, articles, textbooks), with the habits and tasks each is linked to.",
             listOf(s("project_id", "Default the active project")), false) { a ->
             val pid = a.strOrNull("project_id") ?: dao.activeProject()?.id
@@ -521,8 +562,8 @@ class Actions(private val app: FocusApp) {
                 kind = a.strOrNull("kind")?.uppercase() ?: SourceKind.guess(url), author = a.strOrNull("author") ?: "",
                 description = a.strOrNull("description") ?: ""), setOfNotNull(a.strOrNull("habit_id")), setOfNotNull(a.strOrNull("task_id")), SRC_AI))
         },
-        Action("link_source", "Link a source to a habit or a task (or unlink it with unlink=true).",
-            listOf(s("source_id", "Source id", true), s("target_type", "HABIT or TASK", true, listOf("HABIT", "TASK")), s("target_id", "Habit or task id", true), b("unlink", "Remove the link")), true) { a ->
+        Action("link_source", "Link a source to a habit, a task or a mistake (or unlink it with unlink=true).",
+            listOf(s("source_id", "Source id", true), s("target_type", "HABIT, TASK or MISTAKE", true, listOf("HABIT", "TASK", "MISTAKE")), s("target_id", "Habit or task id", true), b("unlink", "Remove the link")), true) { a ->
             if (a.boolOrNull("unlink") == true) repo.unlinkSource(a.str("source_id"), a.str("target_id"), SRC_AI)
             else repo.linkSource(a.str("source_id"), a.str("target_type").uppercase(), a.str("target_id"), SRC_AI)
             ok()
