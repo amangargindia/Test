@@ -419,7 +419,7 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
                         }
                         t == null -> Icon(Icons.Outlined.Style, "Open quick add", tint = on)
                         // Seconds always show, so a running timer visibly moves (over an hour: 1:18:42).
-                        else -> { val c = if (t.onBreak) "Break" else bubbleClock(t.focusMs)
+                        else -> { val c = if (t.onBreak) "Break" else bubbleClock(t.focusMs, app.prefs.bubbleSeconds)
                             Text(c, color = on, style = if (c.length > 5) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge, maxLines = 1) }
                     }
                 }
@@ -433,7 +433,7 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
     private fun RecClock(color: androidx.compose.ui.graphics.Color) {
         var now by remember { mutableStateOf(System.currentTimeMillis()) }
         LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
-        Text(clock(now - recordStart), color = color, style = MaterialTheme.typography.labelSmall)
+        Text(bubbleClock(now - recordStart), color = color, style = MaterialTheme.typography.labelSmall)
     }
 
     @Composable
@@ -697,7 +697,7 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
         }
     }
 
-    private fun clock(ms: Long): String = bubbleClock(ms).let { if (it.count { c -> c == ':' } == 2) it.substringBeforeLast(':') else it }
+    private fun clock(ms: Long): String = bubbleClock(ms, app.prefs.bubbleSeconds)
 
 
     private fun notification(mic: Boolean = false): Notification {
@@ -745,8 +745,9 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
     }
 }
 
-/** The bubble's clock: m:ss, or h:mm:ss from an hour on. */
-fun bubbleClock(ms: Long): String {
+/** The bubble's clock: m:ss, or h:mm:ss from an hour on; without [seconds], whole minutes (25m, 1h18). */
+fun bubbleClock(ms: Long, seconds: Boolean = true): String {
     val s = (ms / 1000).coerceAtLeast(0)
+    if (!seconds) return if (s >= 3600) "%dh%02d".format(s / 3600, (s / 60) % 60) else "${s / 60}m"
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s / 60) % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }

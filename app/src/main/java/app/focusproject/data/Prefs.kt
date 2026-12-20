@@ -214,6 +214,10 @@ class Prefs(context: Context) {
     var bubble: Boolean
         get() = sp.getBoolean("bubble", false)
         set(v) { sp.edit { putBoolean("bubble", v) }; bump() }
+    /** The bubble's timer shows seconds (else whole minutes: 25m, 1h18). */
+    var bubbleSeconds: Boolean
+        get() = sp.getBoolean("bubbleSeconds", true)
+        set(v) { sp.edit { putBoolean("bubbleSeconds", v) }; bump() }
     var bubbleX: Int
         get() = sp.getInt("bubbleX", 0)
         set(v) { sp.edit { putInt("bubbleX", v) } }

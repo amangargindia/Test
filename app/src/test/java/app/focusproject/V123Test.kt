@@ -103,6 +103,9 @@ class V123Test {
         assertEquals("0:05", bubbleClock(5_000))
         assertEquals("12:34", bubbleClock((12 * 60 + 34) * 1000L))
         assertEquals("1:18:42", bubbleClock(((60 + 18) * 60 + 42) * 1000L))
+        // Seconds turned off in Settings: whole minutes, never mistaken for minutes and seconds.
+        assertEquals("25m", bubbleClock((25 * 60 + 9) * 1000L, seconds = false))
+        assertEquals("1h18", bubbleClock(((60 + 18) * 60 + 42) * 1000L, seconds = false))
     }
 
     @Test fun severalAiCardsAreAllKept() {

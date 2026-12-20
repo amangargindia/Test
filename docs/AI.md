@@ -112,3 +112,12 @@ When the AI writer returns more than one card (from "Write with AI" or "Explain 
 screen), the first goes into the editor and the others are listed under it: "The AI made N more cards". Tick
 the ones to keep, tap the pencil to swap one into the editor, or drop it. Save stores all ticked cards under
 the same task ("Save N cards").
+
+## Cards from a note in one tap
+
+In a note, menu > Make a flashcard (or Make flashcard on selected text) opens New card and, when the AI writer is
+set up, the AI reads the whole note (or only the selection) and drafts the cards: the first in the editor, the rest
+listed under it to tick. Without the AI writer, the selection (or the title) becomes the front, as before.
+
+Write with AI on a card that has a question but no answer now answers the question (a Concept card), instead of
+returning nothing.

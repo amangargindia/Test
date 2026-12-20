@@ -98,6 +98,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import app.focusproject.data.SourceTarget
+import app.focusproject.study.AiSettings
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.LibraryBooks
 import app.focusproject.data.Note
@@ -232,9 +233,15 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
         if (words.isBlank()) { vm.toast("Nothing to read"); return }
         app.speaker.say(words, force = true); speaking = true
     }
-    fun makeCard(front: String) = vm.run {
+    /**
+     * "Make a flashcard": with the AI writer set up, the AI reads the note (or only [selection]) and drafts the cards
+     * on the New card screen; without it, the selection (or the title) becomes the front to finish by hand.
+     */
+    fun makeCard(selection: String) = vm.run {
         build(original, title, body.text, pinned, taskId, habitId, project?.id)?.let { vm.repo.saveNote(it); original = it }
-        nav.navigate(Routes.card(null, "new", taskId, original?.id ?: id, front.take(300), habitId = if (taskId == null) habitId else null))
+        val ai = AiSettings(vm.app).ready && (selection.isNotBlank() || body.text.isNotBlank())
+        nav.navigate(Routes.card(null, "new", taskId, original?.id ?: id,
+            (if (ai) selection else selection.ifBlank { title }).take(if (ai) 4000 else 300), habitId = if (taskId == null) habitId else null, ai = ai))
     }
     val matches = remember(body.text, find) {
         if (find.isBlank()) emptyList() else generateSequence(body.text.indexOf(find, ignoreCase = true).takeIf { it >= 0 }) { prev ->
@@ -293,7 +300,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text("Write with AI") }, leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) }, onClick = { menu = false; aiOpen = true })
                     DropdownMenuItem(text = { Text("Make a flashcard") }, leadingIcon = { Icon(Icons.Outlined.Style, null) }, onClick = {
-                        menu = false; makeCard(body.text.substring(body.selection.min, body.selection.max).trim().ifBlank { title })
+                        menu = false; makeCard(body.text.substring(body.selection.min, body.selection.max).trim())
                     })
                     DropdownMenuItem(text = { Text("Make cards with AI") }, leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) }, onClick = {
                         menu = false

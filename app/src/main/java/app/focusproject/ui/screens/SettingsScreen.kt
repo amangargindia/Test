@@ -190,6 +190,8 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                         }
                         bubbleOn = on && BubbleService.canShow(ctx)
                     }
+                    var bubbleSecs by remember { mutableStateOf(prefs.bubbleSeconds) }
+                    if (bubbleOn) ToggleRow("Show seconds on the bubble's timer", bubbleSecs) { bubbleSecs = it; prefs.bubbleSeconds = it }
                     var anim by remember { mutableStateOf(prefs.animationScale) }
                     Text("Screen animations", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

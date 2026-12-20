@@ -111,8 +111,9 @@ object Routes {
     const val AI_CARDS = "ai_cards"
     const val TRASH = "trash"
     fun deck(deckId: String) = "deck/$deckId"
-    fun card(deckId: String?, cardId: String, taskId: String? = null, noteId: String? = null, front: String? = null, habitId: String? = null) =
-        "card/${deckId ?: "-"}/$cardId?taskId=${taskId.orEmpty()}&noteId=${noteId.orEmpty()}&front=${android.net.Uri.encode(front.orEmpty())}&habitId=${habitId.orEmpty()}"
+    /** [ai]: the AI drafts the cards from the note ([front] is the selected part, or empty for the whole note). */
+    fun card(deckId: String?, cardId: String, taskId: String? = null, noteId: String? = null, front: String? = null, habitId: String? = null, ai: Boolean = false) =
+        "card/${deckId ?: "-"}/$cardId?taskId=${taskId.orEmpty()}&noteId=${noteId.orEmpty()}&front=${android.net.Uri.encode(front.orEmpty())}&habitId=${habitId.orEmpty()}&ai=${if (ai) "1" else ""}"
     fun task(taskId: String, tab: String = "notes") = "task/$taskId?tab=$tab"
     fun cardAssistant(taskId: String) = "assistant/$taskId"
     fun study(deckId: String) = "study/$deckId"
@@ -274,13 +275,13 @@ fun AppRoot(activity: MainActivity) {
             }
             composable(Routes.CARDS) { CardsScreen(vm, nav) }
             composable("deck/{deckId}") { e -> DeckScreen(vm, nav, e.arguments?.getString("deckId")!!) }
-            composable("card/{deckId}/{cardId}?taskId={taskId}&noteId={noteId}&front={front}&habitId={habitId}",
+            composable("card/{deckId}/{cardId}?taskId={taskId}&noteId={noteId}&front={front}&habitId={habitId}&ai={ai}",
                 arguments = listOf(navArgument("taskId") { defaultValue = "" }, navArgument("noteId") { defaultValue = "" }, navArgument("front") { defaultValue = "" },
-                    navArgument("habitId") { defaultValue = "" })) { e ->
+                    navArgument("habitId") { defaultValue = "" }, navArgument("ai") { defaultValue = "" })) { e ->
                 val a = e.arguments!!
                 CardEditorScreen(vm, nav, a.getString("deckId")!!.takeIf { it != "-" }, a.getString("cardId")!!,
                     a.getString("taskId")?.ifBlank { null }, a.getString("noteId")?.ifBlank { null }, a.getString("front")?.ifBlank { null },
-                    habitId = a.getString("habitId")?.ifBlank { null })
+                    habitId = a.getString("habitId")?.ifBlank { null }, aiFromNote = a.getString("ai") == "1")
             }
             composable("task/{taskId}?tab={tab}", arguments = listOf(navArgument("tab") { defaultValue = "notes" })) { e ->
                 TaskScreen(vm, nav, e.arguments?.getString("taskId")!!, e.arguments?.getString("tab") ?: "notes")

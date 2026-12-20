@@ -420,9 +420,10 @@ fun DeckScreen(vm: AppViewModel, nav: NavHostController, deckId: String) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, cardId: String, taskId: String? = null, noteId: String? = null, front0: String? = null, habitId: String? = null) {
+fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, cardId: String, taskId: String? = null, noteId: String? = null, front0: String? = null, habitId: String? = null,
+                     aiFromNote: Boolean = false) {
     val taskById by vm.taskById.collectAsStateWithLifecycle()
-    var front by remember { mutableStateOf(TextFieldValue(front0 ?: "")) }
+    var front by remember { mutableStateOf(TextFieldValue(if (aiFromNote) "" else front0 ?: "")) }
     var back by remember { mutableStateOf(TextFieldValue("")) }
     var existing by remember { mutableStateOf<FlashCard?>(null) }
     var hasReverse by remember { mutableStateOf(false) }
@@ -466,6 +467,20 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
     }
     var writing by remember { mutableStateOf(false) }
     val aiScope = androidx.compose.runtime.rememberCoroutineScope()
+    // From a note: the AI reads it (or the selected part) and drafts the cards; only once, not on every return.
+    var fromNoteDone by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var readingNote by remember { mutableStateOf(false) }
+    LaunchedEffect(aiFromNote, noteId) {
+        if (!aiFromNote || noteId == null || fromNoteDone) return@LaunchedEffect
+        fromNoteDone = true
+        val n = vm.repo.dao.note(noteId) ?: return@LaunchedEffect
+        val text = front0?.takeIf { it.isNotBlank() } ?: n.body
+        readingNote = true
+        runCatching { app.focusproject.study.CardWriter(app.focusproject.study.AiSettings(vm.app)).fromNote(n.title, text, task?.let { taskById[it]?.title }) }
+            .onSuccess { takeDrafts(it) }
+            .onFailure { vm.toast("The AI writer did not work. ${it.message}") }
+        readingNote = false
+    }
     /** Lets the AI writer tidy or finish the card: a question alone gets an answer. */
     fun writeWithAi() {
         val ai = app.focusproject.study.AiSettings(vm.app)
@@ -473,7 +488,12 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
         if (front.text.isBlank() && back.text.isBlank()) { vm.toast("Write or dictate the question first"); return }
         writing = true
         aiScope.launch {
-            runCatching { app.focusproject.study.CardWriter(ai).write("Question: ${front.text}\nAnswer: ${back.text}", task?.let { taskById[it]?.title }) }
+            val topic = task?.let { taskById[it]?.title }
+            runCatching {
+                val w = app.focusproject.study.CardWriter(ai)
+                // A question with no answer yet is answered (the tidy-up prompt only uses what it is given).
+                if (back.text.isBlank()) w.explainAll(front.text, app.focusproject.study.CardKind.CONCEPT, topic) else w.write("Question: ${front.text}\nAnswer: ${back.text}", topic)
+            }
                 .onSuccess { cards -> takeDrafts(cards) }
                 .onFailure { vm.toast("The AI writer did not work. ${it.message}") }
             writing = false
@@ -522,6 +542,11 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
                 if (task != null) TextButton(onClick = { nav.navigate(Routes.task(task!!, "cards")) }) { Text("Open task") }
             }
             if (added > 0) Text("$added added", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            if (readingNote) Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); HGap(10)
+                Text(if (front0.isNullOrBlank()) "The AI is reading the note and writing cards" else "The AI is writing cards from the selected text",
+                    style = MaterialTheme.typography.bodyMedium)
+            }
             ExplainToAi(explainOpen, { explainOpen = it }, explainText, { explainText = it }, explaining, ::explainWithAi)
             Gap(8)
             Row(verticalAlignment = Alignment.CenterVertically) {
