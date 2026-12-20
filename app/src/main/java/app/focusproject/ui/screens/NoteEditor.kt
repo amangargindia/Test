@@ -97,6 +97,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import app.focusproject.data.SourceTarget
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.LibraryBooks
 import app.focusproject.data.Note
 import app.focusproject.data.newId
 import app.focusproject.notes.Attachments
@@ -111,6 +114,8 @@ import app.focusproject.notes.dictationBlocker
 import app.focusproject.ui.AppViewModel
 import app.focusproject.ui.ConfirmDelete
 import app.focusproject.ui.HGap
+import app.focusproject.ui.Gap
+import app.focusproject.ui.ToLearnChip
 import app.focusproject.ui.MathBlockView
 import app.focusproject.ui.MarkdownView
 import app.focusproject.ui.Routes
@@ -141,12 +146,14 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
     var title by remember { mutableStateOf(newTitle ?: "") }
     var body by remember { mutableStateOf(TextFieldValue("")) }
     var pinned by remember { mutableStateOf(false) }
+    var toLearn by remember { mutableStateOf(false) }
     var taskId by remember { mutableStateOf(newTaskId) }
     var habitId by remember { mutableStateOf(newHabitId) }
     var reading by remember { mutableStateOf(false) }
     var pickTask by remember { mutableStateOf(false) }
     var pickHabit by remember { mutableStateOf(false) }
     var pickMistake by remember { mutableStateOf(false) }
+    var pickSource by remember { mutableStateOf(false) }
     val mistakeLinks by vm.mistakeNotes.collectAsStateWithLifecycle()
     val allMistakes by vm.mistakes.collectAsStateWithLifecycle()
     val myMistakes = remember(mistakeLinks, allMistakes, id) { mistakeLinks.filter { it.noteId == id }.mapNotNull { l -> allMistakes.firstOrNull { it.id == l.mistakeId } } }
@@ -169,7 +176,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
     LaunchedEffect(newMistakeId) { newMistakeId?.let { runCatching { vm.repo.attachNoteToMistake(it, id) } } }
     LaunchedEffect(id) {
         vm.repo.dao.note(id)?.let { n ->
-            original = n; title = n.title; body = TextFieldValue(n.body); pinned = n.pinned; taskId = n.taskId; habitId = n.habitId
+            original = n; title = n.title; body = TextFieldValue(n.body); pinned = n.pinned; toLearn = n.toLearn; taskId = n.taskId; habitId = n.habitId
             reading = n.body.isNotBlank()
         }
         loaded = true
@@ -180,15 +187,15 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
         val habit = (task?.habitId ?: hid)?.let { habitById[it] }
         val projectId = o?.projectId ?: task?.projectId ?: habit?.projectId ?: pid ?: return null
         return (o ?: Note(id = id, projectId = projectId, title = t)).copy(
-            title = t, body = b, pinned = pin, taskId = tid,
+            title = t, body = b, pinned = pin, taskId = tid, toLearn = toLearn,
             habitId = task?.habitId ?: hid, phaseId = task?.phaseId ?: habit?.phaseId ?: o?.phaseId,
         )
     }
     fun changed(o: Note?, t: String, b: String, pin: Boolean, tid: String?, hid: String?) =
-        if (o == null) t.isNotBlank() || b.isNotBlank() else o.title != t || o.body != b || o.pinned != pin || o.taskId != tid || o.habitId != hid
+        if (o == null) t.isNotBlank() || b.isNotBlank() else o.title != t || o.body != b || o.pinned != pin || o.toLearn != toLearn || o.taskId != tid || o.habitId != hid
     fun saveNow() = vm.run { build(original, title, body.text, pinned, taskId, habitId, project?.id)?.let { vm.repo.saveNote(it); original = it } }
 
-    LaunchedEffect(title, body.text, pinned, taskId, habitId, loaded) {
+    LaunchedEffect(title, body.text, pinned, toLearn, taskId, habitId, loaded) {
         if (!loaded || !changed(original, title, body.text, pinned, taskId, habitId)) return@LaunchedEffect
         delay(500)
         build(original, title, body.text, pinned, taskId, habitId, project?.id)?.let { vm.repo.saveNote(it); original = it }
@@ -292,12 +299,17 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                         menu = false
                         if (body.text.isBlank()) vm.toast("Write the note first") else { saveNow(); aiCards = true }
                     })
+                    DropdownMenuItem(text = { Text("Attach a source") }, leadingIcon = { Icon(Icons.Outlined.LibraryBooks, null) }, onClick = {
+                        menu = false; pickSource = true
+                    })
                     DropdownMenuItem(text = { Text("Attach files") }, leadingIcon = { Icon(Icons.Outlined.AttachFile, null) }, onClick = {
                         menu = false; filePicker.launch(arrayOf("*/*"))
                     })
                     DropdownMenuItem(text = { Text("Add a picture") }, leadingIcon = { Icon(Icons.Outlined.Image, null) }, onClick = {
                         menu = false; picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     })
+                    DropdownMenuItem(text = { Text(if (toLearn) "Take off To learn" else "Mark To learn") }, leadingIcon = { Icon(Icons.Outlined.School, null) },
+                        onClick = { menu = false; toLearn = !toLearn })
                     DropdownMenuItem(text = { Text(if (pinned) "Unpin" else "Pin") }, leadingIcon = { Icon(if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin, null) },
                         onClick = { menu = false; pinned = !pinned })
                     DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Outlined.Share, null) }, onClick = {
@@ -323,6 +335,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
         )
         Column(Modifier.padding(pad).fillMaxSize().imePadding()) {
+            if (toLearn) ToLearnChip(Modifier.padding(start = 16.dp, top = 4.dp)) { toLearn = false }
             if (reading) Text(title.ifBlank { "Untitled" }, style = MaterialTheme.typography.headlineSmall,
                 color = if (title.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp))
@@ -358,6 +371,10 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                             onToggle = { line -> body = body.copy(text = Markdown.toggleCheck(body.text, line)) },
                             onNoteLink = { openNoteLink(it) },
                             onTag = { vm.noteSearch.value = "#$it"; nav.navigate(Routes.NOTES) { popUpTo(Routes.HOME) } })
+                    }
+                    // Sources attached to this note, to open in one tap (shown only when there are some).
+                    (original?.projectId ?: project?.id)?.let { pid ->
+                        Gap(12); LinkedSources(vm, SourceTarget.NOTE, id, pid, hideWhenEmpty = true)
                     }
                 }
             } else {
@@ -428,6 +445,11 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
             Text("$words words" + if (original != null) "  ·  saved" else "", style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
+    }
+    if (pickSource) {
+        val pid = original?.projectId ?: project?.id
+        if (pid == null) { pickSource = false; vm.toast("Pick a project first") }
+        else AttachSourceDialog(vm, SourceTarget.NOTE, id, pid) { pickSource = false; reading = true }
     }
     if (confirmDeleteNote) ConfirmDelete("this note", title.ifBlank { null }, onDismiss = { confirmDeleteNote = false }) {
         vm.run { vm.repo.deleteNote(id); nav.backOrHome() }

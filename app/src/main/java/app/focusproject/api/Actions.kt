@@ -568,11 +568,16 @@ class Actions(private val app: FocusApp) {
                 kind = a.strOrNull("kind")?.uppercase() ?: SourceKind.guess(url), author = a.strOrNull("author") ?: "",
                 description = a.strOrNull("description") ?: ""), setOfNotNull(a.strOrNull("habit_id")), setOfNotNull(a.strOrNull("task_id")), SRC_AI))
         },
-        Action("link_source", "Link a source to a habit, a task or a mistake (or unlink it with unlink=true).",
-            listOf(s("source_id", "Source id", true), s("target_type", "HABIT, TASK or MISTAKE", true, listOf("HABIT", "TASK", "MISTAKE")), s("target_id", "Habit or task id", true), b("unlink", "Remove the link")), true) { a ->
+        Action("link_source", "Link a source to a habit, a task, a mistake or a note (or unlink it with unlink=true).",
+            listOf(s("source_id", "Source id", true), s("target_type", "HABIT, TASK, MISTAKE or NOTE", true, listOf("HABIT", "TASK", "MISTAKE", "NOTE")),
+                s("target_id", "Habit, task, mistake or note id", true), b("unlink", "Remove the link")), true) { a ->
             if (a.boolOrNull("unlink") == true) repo.unlinkSource(a.str("source_id"), a.str("target_id"), SRC_AI)
             else repo.linkSource(a.str("source_id"), a.str("target_type").uppercase(), a.str("target_id"), SRC_AI)
             ok()
+        },
+        Action("set_to_learn", "Mark a note, source, flashcard or mistake as To learn (value=false takes the mark off). For a mistake, To learn means not learned yet.",
+            listOf(s("type", "What it is", true, listOf("NOTE", "SOURCE", "CARD", "MISTAKE")), s("id", "Its id", true), b("value", "true to mark (the default), false to unmark")), true) { a ->
+            repo.setToLearn(a.str("type").uppercase(), a.str("id"), a.boolOrNull("value") ?: true, SRC_AI); ok()
         },
         Action("delete_source", "Move a source to the recycle bin (it can be restored).", listOf(s("source_id", "Source id", true)), true) { a ->
             repo.deleteSource(a.str("source_id"), SRC_AI); ok()

@@ -51,6 +51,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -164,6 +165,22 @@ fun CardsScreen(vm: AppViewModel, nav: NavHostController) {
                         if (due + newAvail > 0) Button(onClick = { nav.navigate(Routes.study("all")) }) { Text("Study") }
                     }
                 }
+            }
+            val toLearn = cards.filter { it.toLearn && it.deletedAt == null }
+            if (toLearn.isNotEmpty()) item(key = "to-learn") {
+                var open by remember { mutableStateOf(false) }
+                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { open = !open },
+                    colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.School, null); HGap(10)
+                        Column(Modifier.weight(1f)) {
+                            Text("To learn", style = MaterialTheme.typography.titleMedium)
+                            Text("${toLearn.size} card${if (toLearn.size == 1) "" else "s"} marked  ·  tap to ${if (open) "hide" else "show"}", style = MaterialTheme.typography.labelMedium)
+                        }
+                        FilledTonalButton(onClick = { nav.navigate(Routes.study("tolearn")) }) { Text("Practise") }
+                    }
+                }
+                if (open) Column { toLearn.forEach { c -> CardRow(c, now, c.taskId?.let { taskById[it]?.title }) { nav.navigate(Routes.card(c.deckId, c.id)) } } }
             }
             if (cards.isEmpty()) item {
                 EmptyState(Icons.Outlined.Layers, "No flashcards yet",
@@ -331,6 +348,7 @@ fun CardRow(c: FlashCard, now: Long, taskTitle: String? = null, onClick: () -> U
                 Text(Markdown.plainText(c.back), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(listOfNotNull(taskTitle, cardStatus(c, now)).joinToString("  ·  "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                if (c.toLearn) app.focusproject.ui.ToLearnBadge(Modifier.padding(top = 2.dp))
             }
             if (c.reverseOf != null) Icon(Icons.Outlined.SwapHoriz, "Reverse card", tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(18.dp))
         }
@@ -410,23 +428,38 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
     var hasReverse by remember { mutableStateOf(false) }
     var task by remember { mutableStateOf(taskId) }
     var reverse by remember { mutableStateOf(false) }
+    var toLearn by remember { mutableStateOf(false) }
     var added by remember { mutableIntStateOf(0) }
     var pickTask by remember { mutableStateOf(false) }
     val frontMic = remember { DictationState() }
     val backMic = remember { DictationState() }
     LaunchedEffect(cardId) {
         if (cardId != "new") vm.repo.dao.card(cardId)?.let {
-            existing = it; task = it.taskId
+            existing = it; task = it.taskId; toLearn = it.toLearn
             front = TextFieldValue(it.front); back = TextFieldValue(it.back)
             hasReverse = it.reverseOf != null || vm.repo.dao.reverseCard(it.id) != null
         }
     }
+    /** More cards the AI wrote beyond the one in the editor, and which of them to save with it. */
+    var extra by remember { mutableStateOf<List<app.focusproject.study.Draft>>(emptyList()) }
+    var keep by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    fun takeDrafts(cards: List<app.focusproject.study.Draft>) {
+        val first = cards.firstOrNull() ?: run { vm.toast("The AI writer returned nothing"); return }
+        front = TextFieldValue(first.front); back = TextFieldValue(first.back)
+        extra = cards.drop(1); keep = extra.indices.toSet()
+    }
     fun save(again: Boolean) = vm.run {
         val e = existing
         if (e == null) {
-            vm.repo.createCard(deckId, front.text, back.text, taskId = task, noteId = noteId, reverse = reverse, habitId = if (task == null) habitId else null)
+            val made = vm.repo.createCard(deckId, front.text, back.text, taskId = task, noteId = noteId, reverse = reverse, habitId = if (task == null) habitId else null).toMutableList()
+            val more = extra.filterIndexed { i, _ -> i in keep }.filter { it.front.isNotBlank() }
+            more.forEach { d -> made += vm.repo.createCard(deckId, d.front, d.back, taskId = task, noteId = noteId, reverse = reverse, habitId = if (task == null) habitId else null) }
+            if (toLearn) made.forEach { vm.repo.setToLearn("CARD", it.id, true) }
+            if (more.isNotEmpty()) { added += more.size * (if (reverse) 2 else 1); vm.toast("${more.size + 1} cards added") }
+            extra = emptyList(); keep = emptySet()
         } else {
             vm.repo.updateCard(e.id, front.text, back.text)
+            if (toLearn != e.toLearn) vm.repo.setToLearn("CARD", e.id, toLearn)
             if (task != null && task != e.taskId) vm.repo.moveCard(e.id, task!!)
         }
         if (again) { front = TextFieldValue(""); back = TextFieldValue(""); added += if (reverse) 2 else 1 } else nav.backOrHome()
@@ -441,7 +474,7 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
         writing = true
         aiScope.launch {
             runCatching { app.focusproject.study.CardWriter(ai).write("Question: ${front.text}\nAnswer: ${back.text}", task?.let { taskById[it]?.title }) }
-                .onSuccess { cards -> cards.firstOrNull()?.let { front = TextFieldValue(it.front); back = TextFieldValue(it.back) } ?: vm.toast("The AI writer returned nothing") }
+                .onSuccess { cards -> takeDrafts(cards) }
                 .onFailure { vm.toast("The AI writer did not work. ${it.message}") }
             writing = false
         }
@@ -457,8 +490,8 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
         if (what.isBlank()) { vm.toast("Say or type what the card is about first"); return }
         explaining = kind
         aiScope.launch {
-            runCatching { app.focusproject.study.CardWriter(ai).explain(what, kind, task?.let { taskById[it]?.title }) }
-                .onSuccess { front = TextFieldValue(it.front); back = TextFieldValue(it.back) }
+            runCatching { app.focusproject.study.CardWriter(ai).explainAll(what, kind, task?.let { taskById[it]?.title }) }
+                .onSuccess { takeDrafts(it) }
                 .onFailure { vm.toast("The AI writer did not work. ${it.message}") }
             explaining = null
         }
@@ -502,7 +535,18 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
                 MicButton(backMic, { vm.toast(it) }) { p -> val (t, c) = insertPhrase(back.text, back.selection.end, p); back = TextFieldValue(t, TextRange(c)) }
             }
             androidx.compose.material3.OutlinedTextField(back, { back = it }, placeholder = { Text(backMic.partial.ifBlank { "Answer" }) }, minLines = 4, modifier = Modifier.fillMaxWidth())
+            if (existing == null && extra.isNotEmpty()) MoreAiCards(extra, keep, { keep = it }, onEdit = { i ->
+                // Swap: the chosen card goes into the editor, the editor's card takes its place in the list.
+                val d = extra[i]
+                extra = extra.toMutableList().also { it[i] = app.focusproject.study.Draft(front.text, back.text) }
+                front = TextFieldValue(d.front); back = TextFieldValue(d.back)
+            }, onRemove = { i -> extra = extra.filterIndexed { j, _ -> j != i }; keep = keep.filter { it != i }.map { if (it > i) it - 1 else it }.toSet() })
             Gap(8)
+            Row(Modifier.fillMaxWidth().clickable { toLearn = !toLearn }, verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.School, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.tertiary); HGap(8)
+                Text("To learn" + if (existing == null && extra.isNotEmpty()) " (all the cards saved)" else "", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Switch(toLearn, { toLearn = it })
+            }
             val e = existing
             when {
                 e == null -> Row(Modifier.fillMaxWidth().clickable { reverse = !reverse }, verticalAlignment = Alignment.CenterVertically) {
@@ -520,7 +564,8 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(vertical = 8.dp))
             Gap(16)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { save(false) }, enabled = front.text.isNotBlank() && (task != null || deckId != null)) { Text("Save") }
+                val n = 1 + (if (existing == null) extra.indices.count { it in keep } else 0)
+                Button(onClick = { save(false) }, enabled = front.text.isNotBlank() && (task != null || deckId != null)) { Text(if (n > 1) "Save $n cards" else "Save") }
                 if (existing == null) OutlinedButton(onClick = { save(true) }, enabled = front.text.isNotBlank() && (task != null || deckId != null)) { Text("Save and add another") }
             }
         }
@@ -558,6 +603,8 @@ fun StudyScreen(vm: AppViewModel, nav: NavHostController, scope: String) {
         val now = System.currentTimeMillis()
         val pool = when {
             scope == "all" -> project?.let { vm.repo.dao.cardsOfProject(it.id) }.orEmpty()
+            // Practice of the marked cards: all of them now, due or not (answers still schedule them as usual).
+            scope == "tolearn" -> project?.let { vm.repo.dao.cardsOfProject(it.id) }.orEmpty().filter { it.toLearn && !it.suspended }.map { it.copy(due = minOf(it.due, now)) }
             scope.startsWith("task:") -> vm.repo.dao.cardsOfTask(scope.removePrefix("task:"))
             else -> vm.repo.dao.cards(scope)
         }
@@ -567,7 +614,7 @@ fun StudyScreen(vm: AppViewModel, nav: NavHostController, scope: String) {
         card = q.next(now); shownAt = System.currentTimeMillis()
     }
     val q = queue
-    val title = if (scope.startsWith("task:")) taskById[scope.removePrefix("task:")]?.title ?: "Study" else "Study"
+    val title = if (scope.startsWith("task:")) taskById[scope.removePrefix("task:")]?.title ?: "Study" else if (scope == "tolearn") "To learn" else "Study"
     Scaffold(topBar = {
         TopAppBar(
             title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -683,4 +730,32 @@ private fun ExplainToAi(
             }
         }
     }
+}
+
+/** The other cards the AI wrote in one go: each can be kept (ticked), moved into the editor, or dropped. */
+@Composable
+private fun MoreAiCards(cards: List<app.focusproject.study.Draft>, keep: Set<Int>, onKeep: (Set<Int>) -> Unit, onEdit: (Int) -> Unit, onRemove: (Int) -> Unit) {
+    Gap(16)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary); HGap(6)
+        Text("The AI made ${cards.size} more card${if (cards.size == 1) "" else "s"}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        TextButton(onClick = { onKeep(if (keep.size == cards.size) emptySet() else cards.indices.toSet()) }) { Text(if (keep.size == cards.size) "Untick all" else "Tick all") }
+    }
+    cards.forEachIndexed { i, d ->
+        androidx.compose.material3.OutlinedCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.Top) {
+                androidx.compose.material3.Checkbox(i in keep, { on -> onKeep(if (on) keep + i else keep - i) })
+                Column(Modifier.weight(1f).padding(top = 12.dp, bottom = 8.dp)) {
+                    MarkdownView(d.front, textStyle = MaterialTheme.typography.bodyMedium)
+                    HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                    MarkdownView(d.back, textStyle = MaterialTheme.typography.bodySmall)
+                }
+                Column {
+                    IconButton(onClick = { onEdit(i) }) { Icon(Icons.Outlined.Edit, "Edit this card") }
+                    IconButton(onClick = { onRemove(i) }) { Icon(androidx.compose.material.icons.Icons.Outlined.Clear, "Drop this card") }
+                }
+            }
+        }
+    }
+    Text("Ticked cards are saved with the one above, under the same task.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

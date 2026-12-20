@@ -81,6 +81,9 @@ class HtmlViewerActivity : ComponentActivity() {
         private const val EXTRA_FULL = "fullscreen"
         private val DIRS = listOf("sources", "attachments", "html-open")
 
+        /** The loader that serves the page folders; also used by [HtmlPreview]. */
+        fun assetLoader(context: Context): WebViewAssetLoader = pageLoader(context.applicationContext, HOST, DIRS)
+
         /** True for a file the viewer can run. */
         fun isHtml(name: String, mime: String? = null): Boolean {
             val n = name.lowercase().substringBefore('?')
@@ -217,9 +220,7 @@ class HtmlViewerActivity : ComponentActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun makeWebView(): WebView {
-        val loader = WebViewAssetLoader.Builder().setDomain(HOST).apply {
-            DIRS.forEach { d -> addPathHandler("/$d/", WebViewAssetLoader.InternalStoragePathHandler(this@HtmlViewerActivity, File(filesDir, d).apply { mkdirs() })) }
-        }.build()
+        val loader = assetLoader(this)
         return WebView(this).apply {
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             setBackgroundColor(android.graphics.Color.WHITE)

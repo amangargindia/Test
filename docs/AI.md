@@ -105,3 +105,10 @@ Code: `study/CardWriter.kt` (`CardKind`, `explain`, `fromNote`), `ui/screens/Car
 memory, request shape, KPI and past-session tools).
 
 `V116Test`: schedule times (daily, weekdays, weekly, once), chunking, vectors, BM25, the meaning/word mix.
+
+## Several cards from one request
+
+When the AI writer returns more than one card (from "Write with AI" or "Explain to AI" on the New card
+screen), the first goes into the editor and the others are listed under it: "The AI made N more cards". Tick
+the ones to keep, tap the pencil to swap one into the editor, or drop it. Save stores all ticked cards under
+the same task ("Save N cards").

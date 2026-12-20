@@ -3,6 +3,7 @@ package app.focusproject.ui.screens
 import app.focusproject.ui.ConfirmDelete
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -108,7 +109,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.PushPin
 
-private enum class NoteFilter(val label: String) { ALL("All"), PINNED("Pinned"), NOTEBOOKS("Task notebooks"), LOOSE("Not in a task") }
+private enum class NoteFilter(val label: String) { ALL("All"), PINNED("Pinned"), NOTEBOOKS("Task notebooks"), LOOSE("Not in a task"), TO_LEARN("To learn"), PAGES("With pages") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -167,7 +168,17 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
 
     // Searching looks through every project; browsing shows the active one.
     val scoped = if (query.isNotBlank()) all else all.filter { it.projectId == project?.id }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val matches = remember(scoped, query) { NoteSearch.rank(scoped, query) }
+    // Pages a note holds: HTML files attached in its text, then page sources attached to it.
+    val pageSources by vm.sources.collectAsStateWithLifecycle()
+    val pageLinks by vm.sourceLinks.collectAsStateWithLifecycle()
+    val notePageSources = remember(pageSources, pageLinks) {
+        val byId = pageSources.filter { SourceFiles.isPage(it) }.associateBy { it.id }
+        pageLinks.filter { it.targetType == app.focusproject.data.SourceTarget.NOTE }.mapNotNull { l -> byId[l.sourceId]?.let { l.targetId to (it.title to "sources/${it.file}") } }
+            .groupBy({ it.first }, { it.second })
+    }
+    val pagesOf: (Note) -> List<Pair<String, String>> = { n -> app.focusproject.ui.notePages(n.body) + notePageSources[n.id].orEmpty() }
     val tags = remember(scoped) { scoped.flatMap { Markdown.tags(it.body) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(12).map { it.key } }
 
     Scaffold(
@@ -187,6 +198,15 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
                             notes.forEach { vm.repo.saveNote(it.copy(pinned = pin)) }
                         }
                     }) { Icon(Icons.Outlined.PushPin, "Pin or unpin") }
+                    IconButton(onClick = {
+                        val ids = selected.toList()
+                        vm.run {
+                            val notes = ids.mapNotNull { vm.repo.dao.note(it) }
+                            val mark = notes.any { !it.toLearn }
+                            notes.forEach { vm.repo.setToLearn("NOTE", it.id, mark) }
+                            vm.toast(if (mark) "Marked To learn" else "Taken off To learn")
+                        }
+                    }) { Icon(Icons.Outlined.School, "Mark or unmark To learn") }
                     IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Outlined.Delete, "Delete") }
                 },
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
@@ -282,15 +302,26 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
             } else {
                 val ranked = aiHits?.let { hits -> hits.map { it.note }.distinctBy { it.id }.filter { n -> scoped.any { it.id == n.id } } } ?: matches
                 val shown = ranked.filter {
-                    when (filter) { NoteFilter.PINNED -> it.pinned; NoteFilter.LOOSE -> it.taskId == null; else -> true }
+                    when (filter) {
+                        NoteFilter.PINNED -> it.pinned; NoteFilter.LOOSE -> it.taskId == null
+                        NoteFilter.PAGES -> pagesOf(it).isNotEmpty()
+                        NoteFilter.TO_LEARN -> it.toLearn
+                        else -> true
+                    }
                 }
                 if (shown.isEmpty()) item {
-                    if (query.isNotBlank()) EmptyState(Icons.Outlined.Search, "Nothing found", "No note contains \"$query\".")
+                    if (filter == NoteFilter.TO_LEARN) EmptyState(Icons.Outlined.School, "Nothing to learn",
+                        "Mark a note To learn from its menu (or several at once with a long press) to keep it here until you have learned it.")
+                    else if (filter == NoteFilter.PAGES) EmptyState(Icons.Outlined.Code, "No notes with pages",
+                        "Notes with an attached HTML page (a saved Claude artifact, say) or a linked page source show here, with the page running.")
+                    else if (query.isNotBlank()) EmptyState(Icons.Outlined.Search, "Nothing found", "No note contains \"$query\".")
                     else EmptyState(Icons.Outlined.StickyNote2, "No notes", "Keep ideas, formulas and plans here. Notes for a single task live in its notebook.")
                 }
                 items(shown, key = { it.id }) { n ->
+                    val open = { if (selected.isNotEmpty()) toggle(n.id) else nav.navigate(Routes.note(n.id)) }
                     NoteCard(n, query, place(n), n.habitId?.let { habitById[it] }?.color, selected = n.id in selected,
-                        onLongClick = { toggle(n.id) }) { if (selected.isNotEmpty()) toggle(n.id) else nav.navigate(Routes.note(n.id)) }
+                        onLongClick = { toggle(n.id) }, pages = if (filter == NoteFilter.PAGES) pagesOf(n) else emptyList(),
+                        onPage = { (title, path) -> if (!app.focusproject.ui.HtmlViewerActivity.open(context, path, title)) vm.toast("Could not open the page") }) { open() }
                 }
             }
         }
@@ -312,7 +343,7 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
 
 @Composable
 internal fun NoteCard(n: Note, query: String, taskTitle: String?, color: Long?, selected: Boolean = false, onLongClick: (() -> Unit)? = null,
-                      onClick: () -> Unit) {
+                      pages: List<Pair<String, String>> = emptyList(), onPage: (Pair<String, String>) -> Unit = {}, onClick: () -> Unit) {
     val plain = remember(n.body) { Markdown.plainText(n.body) }
     // Show the part of the note around the search match, with the matching words marked.
     val mark = MaterialTheme.colorScheme.tertiaryContainer
@@ -324,6 +355,7 @@ internal fun NoteCard(n: Note, query: String, taskTitle: String?, color: Long?, 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (selected) Icon(Icons.Outlined.CheckCircle, "Selected", Modifier.padding(end = 6.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 if (n.pinned) Icon(Icons.Filled.PushPin, "Pinned", Modifier.padding(end = 6.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                if (n.toLearn) Icon(Icons.Outlined.School, "To learn", Modifier.padding(end = 6.dp).size(18.dp), tint = MaterialTheme.colorScheme.tertiary)
                 Text(n.title.ifBlank { "Untitled" }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 color?.let { ColorDot(it.asColor()) }
             }
@@ -344,6 +376,12 @@ internal fun NoteCard(n: Note, query: String, taskTitle: String?, color: Long?, 
                     Text("  ·  ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, maxLines = 1, softWrap = false)
                 }
                 Text(formatDate(n.updatedAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, maxLines = 1, softWrap = false)
+            }
+            // "With pages": the note's first page runs right in the list; the rest are named.
+            pages.firstOrNull()?.let { p -> app.focusproject.ui.HtmlPreview(p.second, { onPage(p) }, Modifier.padding(top = 8.dp), height = 180.dp) }
+            pages.drop(1).forEach { p ->
+                Text(p.first.ifBlank { "Page" }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().clickable { onPage(p) }.padding(top = 6.dp))
             }
         }
     }

@@ -281,12 +281,15 @@ fun HtmlPageCard(label: String, src: String) {
             HGap(12)
             Column(Modifier.weight(1f)) {
                 Text(label.ifBlank { if (page) "HTML page" else "File" }, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(if (page) "HTML page, runs in the app" else "$ext file", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (page) "HTML page, runs in the app. Tap to open" else "$ext file", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (page) androidx.compose.material3.IconButton(onClick = { openAttachment(context, src, label, fullscreen = true) }) {
                 Icon(androidx.compose.material.icons.Icons.Outlined.Fullscreen, "Open full screen")
             } else HGap(12)
         }
+        // The page itself, running, so it can be seen without opening it.
+        if (page) HtmlPreview("attachments/" + src.removePrefix(Attachments.SCHEME).substringAfterLast('/'),
+            onOpen = { openAttachment(context, src, label) }, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp))
     }
 }
 

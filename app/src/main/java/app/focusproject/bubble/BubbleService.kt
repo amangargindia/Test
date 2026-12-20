@@ -387,12 +387,13 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
         LaunchedEffect(Unit) {
             while (true) {
                 val dao = app.repo.dao
-                timer = dao.runningSession()?.let { s ->
+                // A failed read must not stop the clock for good: try again next second.
+                runCatching { dao.runningSession()?.let { s ->
                     val seg = dao.openSegment(s.id)
                     val now = System.currentTimeMillis()
                     val live = if (seg != null && seg.type == SegmentType.FOCUS) now - seg.startedAt else 0L
                     TimerLine(dao.task(s.taskId)?.title ?: "Focus", s.focusMs + live, s.state == SessionState.BREAK, s.taskId)
-                }
+                } }.onSuccess { timer = it }
                 delay(1000)
             }
         }
@@ -417,7 +418,9 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
                             RecClock(on)
                         }
                         t == null -> Icon(Icons.Outlined.Style, "Open quick add", tint = on)
-                        else -> Text(if (t.onBreak) "Break" else clock(t.focusMs), color = on, style = MaterialTheme.typography.labelLarge)
+                        // Seconds always show, so a running timer visibly moves (over an hour: 1:18:42).
+                        else -> { val c = if (t.onBreak) "Break" else bubbleClock(t.focusMs)
+                            Text(c, color = on, style = if (c.length > 5) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge, maxLines = 1) }
                     }
                 }
             }
@@ -694,10 +697,8 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
         }
     }
 
-    private fun clock(ms: Long): String {
-        val s = (ms / 1000).coerceAtLeast(0)
-        return if (s >= 3600) "%d:%02d".format(s / 3600, (s / 60) % 60) else "%d:%02d".format(s / 60, s % 60)
-    }
+    private fun clock(ms: Long): String = bubbleClock(ms).let { if (it.count { c -> c == ':' } == 2) it.substringBeforeLast(':') else it }
+
 
     private fun notification(mic: Boolean = false): Notification {
         val nm = getSystemService(NotificationManager::class.java)
@@ -742,4 +743,10 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
         /** Only from Settings: the bubble itself has no way to hide. */
         fun stop(context: Context) { context.stopService(Intent(context, BubbleService::class.java)) }
     }
+}
+
+/** The bubble's clock: m:ss, or h:mm:ss from an hour on. */
+fun bubbleClock(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s / 60) % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }

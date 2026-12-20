@@ -94,6 +94,8 @@ data class Card(
     @ColumnInfo(defaultValue = "0") val syncSeq: Long = 0,
     /** The habit this card belongs to, for cards not tied to one task. */
     val habitId: String? = null,
+    /** Marked "To learn": still to be studied properly. */
+    @ColumnInfo(defaultValue = "0") val toLearn: Boolean = false,
 )
 
 /** One answer during a review: kept forever, so learning can be analysed later. */
@@ -364,11 +366,16 @@ data class Source(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val deletedAt: Long? = null,
+    /** Marked "To learn": still to be studied properly. */
+    @ColumnInfo(defaultValue = "0") val toLearn: Boolean = false,
 )
 
-object SourceTarget { const val HABIT = "HABIT"; const val TASK = "TASK"; const val MISTAKE = "MISTAKE" }
+object SourceTarget {
+    const val HABIT = "HABIT"; const val TASK = "TASK"; const val MISTAKE = "MISTAKE"; const val NOTE = "NOTE"
+    val all = listOf(HABIT, TASK, MISTAKE, NOTE)
+}
 
-/** A source linked to a habit or a task. */
+/** A source linked to a habit, a task, a mistake or a note. */
 @Serializable
 @Entity(tableName = "source_links", indices = [Index("sourceId"), Index("targetId")])
 data class SourceLink(

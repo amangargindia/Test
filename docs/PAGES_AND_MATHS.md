@@ -26,6 +26,18 @@ Backups: note attachments and source files (PDFs and pages) are in the Google Dr
 Code: `ui/HtmlViewerActivity.kt`, `ui/MarkdownView.kt` (`HtmlPageCard`), `notes/Attachments.kt`
 (`importPage`), `ui/screens/SourcesScreen.kt` (`SourceFiles.isPage`).
 
+### Live previews
+
+An HTML page attached to a note, and a page source in the Sources tab, show a live preview: the page itself
+runs (scripts, charts, CDN libraries) in a small window under its card. The preview cannot be scrolled or
+clicked into, so the list scrolls normally; tapping it opens the full viewer, where everything works.
+Links inside a preview never navigate away. "Online" libraries load from their CDN as in the full viewer.
+
+Notes > Notes tab > **With pages** lists the notes that hold a page (an attached HTML file, or a page source
+attached to the note), with the first page running in the list.
+
+Code: `ui/HtmlPreview.kt` (`HtmlPreview`, `notePages`).
+
 ## Maths (LaTeX)
 
 Write LaTeX in notes, flashcards and anywhere else Markdown is shown (AI answers, AI notes):

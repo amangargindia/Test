@@ -536,10 +536,31 @@ class Repository(private val db: AppDatabase) {
     suspend fun detachNoteFromMistake(mistakeId: String, noteId: String, source: String = SRC_USER) =
         command("detachNoteFromMistake", source, mapOf("id" to mistakeId, "noteId" to noteId)) { dao.deleteMistakeNote(MistakeNote.idOf(mistakeId, noteId)) }
 
+    // =================== To learn ===================
+
+    /**
+     * Marks a note, source, card or mistake as "To learn" (or takes the mark off). For a mistake this is the
+     * opposite of its "learned" switch. [type] is NOTE, SOURCE, CARD or MISTAKE.
+     */
+    suspend fun setToLearn(type: String, id: String, value: Boolean, source: String = SRC_USER) =
+        command("setToLearn", source, mapOf("type" to type, "id" to id, "value" to value)) {
+            when (type.uppercase()) {
+                "NOTE" -> { val n = dao.note(id) ?: error("Note not found"); put(n.copy(toLearn = value, updatedAt = now())) }
+                "SOURCE" -> { val s = dao.source(id) ?: error("Source not found"); dao.upsertSource(s.copy(toLearn = value, updatedAt = now())) }
+                "CARD" -> { val c = dao.card(id) ?: error("Card not found"); put(c.copy(toLearn = value, updatedAt = now())) }
+                "MISTAKE" -> { val m = dao.mistake(id) ?: error("Mistake not found"); dao.upsertMistake(m.copy(learned = !value, updatedAt = now())) }
+                else -> error("Mark a note, source, card or mistake")
+            }
+        }
+
     // =================== Sources ===================
 
-    /** Saves a new or changed source and sets its links to exactly [habitIds] and [taskIds]. */
-    suspend fun saveSource(src: Source, habitIds: Set<String>, taskIds: Set<String>, source: String = SRC_USER, mistakeIds: Set<String>? = null): Source =
+    /**
+     * Saves a new or changed source and sets its links to exactly [habitIds] and [taskIds], and to [mistakeIds]
+     * and [noteIds] when given (null keeps those links as they are).
+     */
+    suspend fun saveSource(src: Source, habitIds: Set<String>, taskIds: Set<String>, source: String = SRC_USER, mistakeIds: Set<String>? = null,
+                           noteIds: Set<String>? = null): Source =
         command(if (dao.source(src.id) == null) "createSource" else "updateSource", source, mapOf("id" to src.id, "title" to src.title)) {
             require(src.title.isNotBlank()) { "A source needs a title" }
             require(src.kind in SourceKind.all) { "Unknown source type" }
@@ -550,7 +571,9 @@ class Repository(private val db: AppDatabase) {
             val have = dao.linksOfSource(src.id)
             // Mistake links are kept unless given: the source dialog edits habits and tasks.
             val mistakes = mistakeIds ?: have.filter { it.targetType == SourceTarget.MISTAKE }.map { it.targetId }.toSet()
-            val want = habitIds.map { SourceTarget.HABIT to it } + taskIds.map { SourceTarget.TASK to it } + mistakes.map { SourceTarget.MISTAKE to it }
+            val notes = noteIds ?: have.filter { it.targetType == SourceTarget.NOTE }.map { it.targetId }.toSet()
+            val want = habitIds.map { SourceTarget.HABIT to it } + taskIds.map { SourceTarget.TASK to it } + mistakes.map { SourceTarget.MISTAKE to it } +
+                notes.map { SourceTarget.NOTE to it }
             have.filter { l -> want.none { it.second == l.targetId } }.forEach { dao.deleteSourceLink(it.id) }
             want.filter { w -> have.none { it.targetId == w.second } }.forEach { (type, target) ->
                 dao.upsertSourceLink(SourceLink(SourceLink.idOf(src.id, target), src.id, type, target))
@@ -558,11 +581,11 @@ class Repository(private val db: AppDatabase) {
             saved
         }
 
-    /** Links one more habit or task to a source. */
+    /** Links one more habit, task, mistake or note to a source. */
     suspend fun linkSource(sourceId: String, targetType: String, targetId: String, source: String = SRC_USER) =
         command("linkSource", source, mapOf("id" to sourceId, "target" to targetId)) {
             require(dao.source(sourceId)?.deletedAt == null) { "Source not found" }
-            require(targetType == SourceTarget.HABIT || targetType == SourceTarget.TASK || targetType == SourceTarget.MISTAKE) { "Link to a habit, a task or a mistake" }
+            require(targetType in SourceTarget.all) { "Link to a habit, a task, a mistake or a note" }
             dao.upsertSourceLink(SourceLink(SourceLink.idOf(sourceId, targetId), sourceId, targetType, targetId))
         }
 

@@ -114,7 +114,7 @@ fun MistakesPane(vm: AppViewModel, nav: NavHostController, query: String, adding
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(openOnly, { openOnly = !openOnly }, label = { Text("Not learned yet") })
+            FilterChip(openOnly, { openOnly = !openOnly }, label = { Text("To learn") })
             habitsUsed.forEach { h -> FilterChip(habitFilter == h.id, { habitFilter = if (habitFilter == h.id) null else h.id }, label = { Text(h.name) }) }
         }
         if (shown.isEmpty() && inProject.isNotEmpty()) EmptyState(Icons.Outlined.ReportProblem, "None match", "Try another filter or search.")

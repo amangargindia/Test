@@ -107,6 +107,12 @@ class CardWriter(private val settings: AiSettings) {
         return parseCards(content).firstOrNull() ?: throw Failed("The AI found nothing to make a card from")
     }
 
+    /** Like [explain], but keeps every card the AI wrote (it sometimes splits a big idea into several). */
+    suspend fun explainAll(description: String, kind: CardKind, topic: String? = null): List<Draft> {
+        val content = AiChat(settings).complete(explainPrompt(kind), explainUserPrompt(description, topic))
+        return parseCards(content).ifEmpty { throw Failed("The AI found nothing to make a card from") }
+    }
+
     /** Several cards from a written note. */
     suspend fun fromNote(title: String, body: String, topic: String? = null): List<Draft> {
         val content = AiChat(settings).complete(notePrompt(settings.template), noteUserPrompt(title, body, topic))

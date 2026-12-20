@@ -189,6 +189,8 @@ data class Note(
     val deletedAt: Long? = null,
     /** Order of the last change on this phone, for syncing other devices. */
     @androidx.room.ColumnInfo(defaultValue = "0") val syncSeq: Long = 0,
+    /** Marked "To learn": still to be studied properly. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val toLearn: Boolean = false,
 )
 
 /** Audit trail of every command, with its source (user, ai, system). */
