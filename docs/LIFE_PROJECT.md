@@ -18,7 +18,7 @@ driven entirely through the AI.
 |---|---|
 | **Journal** | Daily entries |
 | **Memories** (part of the journal) | Photos, audio recordings and captured moments |
-| **Money** | Spending and income, categories, budgets, statistics |
+| **Money** | A full budget app inside Focus (see "Money" below) |
 | **Habits to break** | Bad habits being removed: streaks, slips, triggers. Can use app blocking and focus lock |
 | **Custom trackers** | Name anything and track it, with statistics. Types: count, amount, yes/no, 1-10 scale, duration |
 | **Sleep** | Bedtime, wake time, quality, notes |
@@ -33,6 +33,47 @@ Notes:
 - Money and birthdays need their own structure.
 - Items should link to each other the way notes, mistakes and sources do (see LINKS.md). For example, a memory
   can link to a journal entry, a place, a person or a goal.
+
+## Money
+
+Money is a full budget app inside Focus, using the same kind of structure as Money Lover. That structure is the
+reference; the look and the names are Focus's own.
+
+- **Wallets**
+  - Several wallets: cash, bank accounts, cards, savings. Each has a balance and a currency.
+  - Choose which wallets count toward the total.
+  - A view of all wallets together.
+- **Transactions**
+  - Kinds: expense, income, and transfer between wallets.
+  - Each one has an amount, category, date, note, people involved, place, and receipt photos.
+- **Categories**
+  - Categories with subcategories, each with an icon. Expense and income categories are separate.
+  - A good default set to start with, which can be edited.
+- **Debts and loans**
+  - Money you owe and money owed to you, per person.
+  - Repayments are logged against the debt, so you can see what is still open.
+- **Budgets**
+  - A limit per category, or overall, for a period (week, month, custom).
+  - Shows what has been spent and what is left, with a warning before the limit is reached.
+- **Recurring transactions and bills**
+  - Rent, subscriptions and salary repeat on their own.
+  - Bills have due dates, reminders, and "mark as paid".
+- **Events**
+  - Tag transactions to an event, such as a trip, to see what it cost in total.
+- **Savings goals**
+  - A target amount and date, with progress. These link to the Goals module.
+- **Reports**
+  - Income against expense, by period.
+  - Spending by category, with drill-down into subcategories.
+  - Trends over months, and cash flow.
+  - Opening and closing balance for a period.
+- **Search and filters**
+  - Search by any field.
+  - Filter by wallet, category, person, event and date range.
+- **Several currencies,** with conversion for totals.
+- **Import and export:** CSV both ways. Possibly import a Money Lover export to bring in existing history.
+- **AI:** "paid 1200 rent from HDFC", "lent 500 to a friend" or "how much did I spend on food this month"
+  all work by voice. The evening check-in asks about anything not logged yet.
 
 ## AI first
 
@@ -87,7 +128,8 @@ The app should back up everything, to more than one place.
 
 1. Life shell (permanent, own layout), custom trackers, AI logging, check-ins
 2. Journal and memories
-3. Money
+3. Money: wallets, transactions and categories first; then budgets, recurring and bills; then debts, events,
+   reports and import
 4. Habits to break, sleep, birthdays
 5. Goals, quotes, media and finds
 6. More backup places and encryption
@@ -96,8 +138,8 @@ Encryption should land before money and the journal get real use.
 
 ## Open questions
 
-- Money: quick logging only (amount, category, note), or accounts, balances, transfers and recurring bills?
-  Import from bank SMS or statements?
+- Money: the structure is settled (see Money). Still open: import from bank SMS or statements, and whether to
+  import an existing Money Lover export.
 - Separate lock for Life: yes or no?
 - Check-in times and which questions each check-in asks.
 - How far the AI may change things without confirming, for example deleting entries.
