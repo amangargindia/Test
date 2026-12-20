@@ -82,6 +82,16 @@ class AiSettings(context: Context) {
  * repeat itself or mix several facts; the model sorts it into cards that follow the user's
  * template. Cards come back as drafts for the user to check before anything is saved.
  */
+/** The quick choices in the card editor's "Explain to AI" section. */
+enum class CardKind(val label: String, val instruction: String) {
+    CONCEPT("Concept", "Ask a question that checks understanding of the concept itself: what it is, why it holds or how it works. " +
+        "The back gives the answer in one to three sentences."),
+    EXAMPLE("Example", "Give a concrete example on the front and ask what it shows, which rule or idea it illustrates, or what " +
+        "category it belongs to. The back names the idea and says briefly why the example fits."),
+    PRACTICE("Practice", "Write a short practice problem that applies the idea, with specific values or a specific case, " +
+        "that can be solved in a minute or two. The back gives the answer and the key steps."),
+}
+
 class CardWriter(private val settings: AiSettings) {
 
     class Failed(message: String) : IOException(message)
@@ -91,7 +101,57 @@ class CardWriter(private val settings: AiSettings) {
         return parseCards(content).ifEmpty { throw Failed("The AI found nothing to make a card from") }
     }
 
+    /** One card about what the student described, in the chosen [kind]. */
+    suspend fun explain(description: String, kind: CardKind, topic: String? = null): Draft {
+        val content = AiChat(settings).complete(explainPrompt(kind), explainUserPrompt(description, topic))
+        return parseCards(content).firstOrNull() ?: throw Failed("The AI found nothing to make a card from")
+    }
+
+    /** Several cards from a written note. */
+    suspend fun fromNote(title: String, body: String, topic: String? = null): List<Draft> {
+        val content = AiChat(settings).complete(notePrompt(settings.template), noteUserPrompt(title, body, topic))
+        return parseCards(content).ifEmpty { throw Failed("The AI found nothing in this note to make a card from") }
+    }
+
     companion object {
+        /** The longest stretch of a note sent to the AI. */
+        const val NOTE_LIMIT = 12_000
+
+        fun explainPrompt(kind: CardKind) = """
+            A student tells you, in their own words and often through speech recognition, a fact, idea or skill
+            they want a flashcard about. Work out what they mean and write exactly one flashcard.
+            Correct obvious speech recognition mistakes. Keep the front short and clear; keep the back focused.
+
+            Kind of card: ${kind.label}
+            ${kind.instruction}
+
+            Reply with JSON only, in this shape:
+            {"cards": [{"front": "...", "back": "..."}]}
+        """.trimIndent()
+
+        fun notePrompt(template: String) = """
+            You turn a student's written note into flashcards. Pick the facts, definitions, rules and ideas worth
+            remembering and write one card per idea, at most 15 cards. Do not invent facts that are not in the note,
+            except for examples when the card style asks for them. Skip headings, to-dos and anything not worth learning.
+
+            Card style chosen by the student:
+            $template
+
+            Reply with JSON only, in this shape:
+            {"cards": [{"front": "...", "back": "...", "reverse": false}]}
+        """.trimIndent()
+
+        fun explainUserPrompt(description: String, topic: String?) = buildString {
+            if (!topic.isNullOrBlank()) append("Topic: ").append(topic.trim()).append("\n\n")
+            append("What the card is about:\n").append(description.trim())
+        }
+
+        fun noteUserPrompt(title: String, body: String, topic: String?) = buildString {
+            if (!topic.isNullOrBlank()) append("Topic: ").append(topic.trim()).append("\n")
+            if (title.isNotBlank()) append("Note title: ").append(title.trim()).append("\n")
+            append("\nNote:\n").append(body.trim().take(NOTE_LIMIT))
+        }
+
         fun systemPrompt(template: String) = """
             You turn a student's spoken notes into flashcards. The notes come from speech recognition: they may be
             out of order, repeat themselves, change their mind, contain filler words or say "question" and "answer"

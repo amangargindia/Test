@@ -80,6 +80,25 @@ tasks) and takes care of the obvious. Chats are saved (`assistant_chats`) and ca
   [1], [2], each a link to the note. The assistant has `search_notes_by_meaning`.
 - Assistant settings > Notes search by meaning: the embedding model and "Rebuild index".
 
+## Flashcards with AI
+
+Both use the AI writer set up under Cards, AI card writer (the same service and key).
+
+- **Explain to AI** (card editor, above the Front field). Type or dictate what fact or idea the card is
+  about, then pick one of three quick kinds:
+  - **Concept**: a question that checks understanding of the idea itself (what, why, how).
+  - **Example**: a concrete example on the front; the back names the idea it shows and why.
+  - **Practice**: a short problem with specific values; the back gives the answer and key steps.
+  The AI fills in the front and back; check them, then Save. With the box empty it uses what is already
+  in the front and back.
+- **Make cards with AI** (note editor, the three-dot menu). The AI drafts up to 15 cards from the note,
+  or from the selected text if there is a selection. Untick the ones you do not want, choose the task
+  (or keep the note's habit), and Add. Each card keeps the note as its source. "Make a flashcard" still
+  opens the editor with the selection as the front.
+
+Code: `study/CardWriter.kt` (`CardKind`, `explain`, `fromNote`), `ui/screens/CardsScreen.kt`
+(`ExplainToAi`), `ui/screens/NoteEditor.kt` (`NoteCardsDialog`). Tests: `CardKindTest.kt`.
+
 ## Tests
 
 `AssistantTest` drives the engine against a scripted fake service (tool calls, logging, ask and read-only modes,

@@ -20,6 +20,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Calculate
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
@@ -440,6 +446,23 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
             writing = false
         }
     }
+    var explainOpen by remember { mutableStateOf(cardId == "new") }
+    var explainText by remember { mutableStateOf("") }
+    var explaining by remember { mutableStateOf<app.focusproject.study.CardKind?>(null) }
+    /** "Explain to AI": the student says what the card is about, the AI writes one card of the chosen kind. */
+    fun explainWithAi(kind: app.focusproject.study.CardKind) {
+        val ai = app.focusproject.study.AiSettings(vm.app)
+        if (!ai.ready) { vm.toast("Set up the AI writer first"); nav.navigate(Routes.AI_CARDS); return }
+        val what = explainText.ifBlank { listOf(front.text, back.text).filter { it.isNotBlank() }.joinToString("\n") }
+        if (what.isBlank()) { vm.toast("Say or type what the card is about first"); return }
+        explaining = kind
+        aiScope.launch {
+            runCatching { app.focusproject.study.CardWriter(ai).explain(what, kind, task?.let { taskById[it]?.title }) }
+                .onSuccess { front = TextFieldValue(it.front); back = TextFieldValue(it.back) }
+                .onFailure { vm.toast("The AI writer did not work. ${it.message}") }
+            explaining = null
+        }
+    }
     var confirmCard by remember { mutableStateOf<app.focusproject.data.Card?>(null) }
     confirmCard?.let { c ->
         ConfirmDelete("this card", c.front.take(120), onDismiss = { confirmCard = null }) { vm.run { vm.repo.deleteCard(c.id); nav.backOrHome() } }
@@ -466,6 +489,8 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
                 if (task != null) TextButton(onClick = { nav.navigate(Routes.task(task!!, "cards")) }) { Text("Open task") }
             }
             if (added > 0) Text("$added added", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            ExplainToAi(explainOpen, { explainOpen = it }, explainText, { explainText = it }, explaining, ::explainWithAi)
+            Gap(8)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Front", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                 MicButton(frontMic, { vm.toast(it) }) { p -> val (t, c) = insertPhrase(front.text, front.selection.end, p); front = TextFieldValue(t, TextRange(c)) }
@@ -615,6 +640,44 @@ fun StudyScreen(vm: AppViewModel, nav: NavHostController, scope: String) {
                         }
                         if (g == Fsrs.GOOD) Button(onClick = click, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { content() }
                         else OutlinedButton(onClick = click, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { content() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+/** The card editor's "Explain to AI" section: a description box and the three kinds of card. */
+@Composable
+private fun ExplainToAi(
+    open: Boolean, onOpen: (Boolean) -> Unit, text: String, onText: (String) -> Unit,
+    busy: app.focusproject.study.CardKind?, onMake: (app.focusproject.study.CardKind) -> Unit,
+) {
+    androidx.compose.material3.OutlinedCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().clickable { onOpen(!open) }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            HGap(8)
+            Text("Explain to AI", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text(if (open) "Hide" else "Show", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        if (open) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+            Text("Say what fact or idea the card is about, then pick the kind of card. The AI fills in the front and back for you to check.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Gap(8)
+            OutlinedTextField(text, onText, placeholder = { Text("For example: the chain rule for derivatives") }, minLines = 2,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "What the card is about" })
+            Gap(8)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                app.focusproject.study.CardKind.entries.forEach { kind ->
+                    FilledTonalButton(onClick = { if (busy == null) onMake(kind) }, enabled = busy == null || busy == kind) {
+                        if (busy == kind) androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        else Icon(when (kind) {
+                            app.focusproject.study.CardKind.CONCEPT -> Icons.Outlined.Lightbulb
+                            app.focusproject.study.CardKind.EXAMPLE -> Icons.Outlined.Category
+                            app.focusproject.study.CardKind.PRACTICE -> Icons.Outlined.Calculate
+                        }, null, Modifier.size(18.dp))
+                        HGap(6); Text(kind.label)
                     }
                 }
             }

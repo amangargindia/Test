@@ -1,5 +1,10 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.clickable
 import android.media.MediaPlayer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -102,6 +107,7 @@ import app.focusproject.notes.insertPhrase
 import app.focusproject.notes.dictationBlocker
 import app.focusproject.ui.AppViewModel
 import app.focusproject.ui.ConfirmDelete
+import app.focusproject.ui.HGap
 import app.focusproject.ui.MarkdownView
 import app.focusproject.ui.Routes
 import app.focusproject.ui.backOrHome
@@ -148,6 +154,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
     var find by remember { mutableStateOf("") }
     var findAt by remember { mutableIntStateOf(0) }
     var makeTask by remember { mutableStateOf<String?>(null) }
+    var aiCards by remember { mutableStateOf(false) }
     var speaking by remember { mutableStateOf(false) }
     var recordingsTick by remember { mutableIntStateOf(0) }
     /** The note as it was before AI text went in, until the user edits again. */
@@ -269,6 +276,10 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                     DropdownMenuItem(text = { Text("Write with AI") }, leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) }, onClick = { menu = false; aiOpen = true })
                     DropdownMenuItem(text = { Text("Make a flashcard") }, leadingIcon = { Icon(Icons.Outlined.Style, null) }, onClick = {
                         menu = false; makeCard(body.text.substring(body.selection.min, body.selection.max).trim().ifBlank { title })
+                    })
+                    DropdownMenuItem(text = { Text("Make cards with AI") }, leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) }, onClick = {
+                        menu = false
+                        if (body.text.isBlank()) vm.toast("Write the note first") else { saveNow(); aiCards = true }
                     })
                     DropdownMenuItem(text = { Text("Add a picture") }, leadingIcon = { Icon(Icons.Outlined.Image, null) }, onClick = {
                         menu = false; picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -427,6 +438,13 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
         if (title.isBlank()) title = "Untitled"
         saveNow()
     }
+    if (aiCards) {
+        val sel = body.text.substring(body.selection.min, body.selection.max).trim()
+        NoteCardsDialog(vm, title = title, text = sel.ifBlank { body.text }, fromSelection = sel.isNotBlank(),
+            taskId = taskId, habitId = habitId, noteId = original?.id ?: id,
+            topic = taskId?.let { taskById[it]?.title } ?: habitId?.let { habitById[it]?.name },
+            onSetup = { aiCards = false; nav.navigate(Routes.AI_CARDS) }, onDismiss = { aiCards = false })
+    }
     makeTask?.let { start ->
         TaskFromTextDialog(vm, start, defaultHabit = taskId?.let { taskById[it]?.habitId } ?: habitId, noteTitle = title, onDismiss = { makeTask = null })
     }
@@ -540,3 +558,80 @@ fun TaskFromTextDialog(vm: AppViewModel, start: String, defaultHabit: String?, n
         onCreated = { vm.toast("Task added") }, onClose = onDismiss)
 }
 
+
+
+/**
+ * "Make cards with AI" from a note: the AI drafts cards from the note (or the selected part), the user
+ * unticks the ones they do not want, and the rest are saved under the note's task or habit with the note as source.
+ */
+@Composable
+private fun NoteCardsDialog(
+    vm: AppViewModel, title: String, text: String, fromSelection: Boolean, taskId: String?, habitId: String?, noteId: String,
+    topic: String?, onSetup: () -> Unit, onDismiss: () -> Unit,
+) {
+    val ai = remember { app.focusproject.study.AiSettings(vm.app) }
+    var drafts by remember { mutableStateOf<List<app.focusproject.study.Draft>?>(null) }
+    var keep by remember { mutableStateOf(setOf<Int>()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var target by remember { mutableStateOf(taskId) }
+    var pickTask by remember { mutableStateOf(false) }
+    val taskById by vm.taskById.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        if (!ai.ready) return@LaunchedEffect
+        runCatching { app.focusproject.study.CardWriter(ai).fromNote(title, text, topic) }
+            .onSuccess { drafts = it; keep = it.indices.toSet() }
+            .onFailure { error = it.message ?: "The AI writer did not work" }
+    }
+    if (pickTask) TaskPickerDialog(vm, "Put the cards under", onDismiss = { pickTask = false }) { t -> pickTask = false; target = t.id }
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text("Cards from this note") },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                when {
+                    !ai.ready -> Text("Set up the AI writer first: choose a service and add your key.")
+                    error != null -> Text(error!!, color = MaterialTheme.colorScheme.error)
+                    drafts == null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); HGap(12)
+                        Text(if (fromSelection) "Reading the selected part of the note" else "Reading the note")
+                    }
+                    else -> {
+                        AssistChip(onClick = { pickTask = true }, label = {
+                            Text(target?.let { taskById[it]?.title } ?: if (habitId != null) "Under the note's habit" else "Choose a task",
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        })
+                        Text("${keep.size} of ${drafts!!.size} chosen", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        drafts!!.forEachIndexed { i, d ->
+                            Row(Modifier.fillMaxWidth().clickable { keep = if (i in keep) keep - i else keep + i }.padding(vertical = 4.dp)) {
+                                Checkbox(i in keep, { keep = if (it) keep + i else keep - i })
+                                Column(Modifier.weight(1f).padding(top = 12.dp)) {
+                                    Text(d.front, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(d.back, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            when {
+                !ai.ready -> TextButton(onClick = onSetup) { Text("Set up") }
+                drafts != null -> TextButton(enabled = keep.isNotEmpty() && !saving && (target != null || habitId != null), onClick = {
+                    saving = true
+                    val chosen = drafts!!.filterIndexed { i, _ -> i in keep }
+                    vm.run {
+                        chosen.forEach { d ->
+                            vm.repo.createCard(null, d.front, d.back, taskId = target, noteId = noteId, reverse = d.reverse,
+                                habitId = if (target == null) habitId else null)
+                        }
+                        vm.toast("${chosen.size} card${if (chosen.size == 1) "" else "s"} added")
+                        onDismiss()
+                    }
+                }) { Text("Add ${keep.size}") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancel") } },
+    )
+}
