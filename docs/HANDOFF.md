@@ -41,7 +41,7 @@ if [ ! -d "$SDK/platforms/android-36" ]; then
 fi
 if [ -d Test ]; then echo "sdk.dir=$SDK" > Test/local.properties; fi
 command -v luajit >/dev/null || apt-get install -y -q luajit >/dev/null
-if [ -d rusreader ]; then (cd rusreader && npm install --silent); fi
+for d in RusReader rusreader; do if [ -d "$d" ]; then (cd "$d" && npm install --silent); fi; done
 ```
 
 If a session has no setup script:
