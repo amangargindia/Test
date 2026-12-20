@@ -68,6 +68,27 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Focus.Invisible" />
 
+        <!-- Runs HTML pages (saved Claude artifacts and the like) inside the app. -->
+        <activity
+            android:name=".ui.HtmlViewerActivity"
+            android:exported="true"
+            android:label="Open in Focus"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode|density"
+            android:hardwareAccelerated="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:mimeType="text/html" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/html" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

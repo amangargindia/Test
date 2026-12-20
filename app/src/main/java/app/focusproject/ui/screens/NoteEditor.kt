@@ -22,6 +22,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.outlined.Functions
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -236,6 +238,13 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
         reading = false
         body = body.copy(selection = TextRange(matches[findAt], matches[findAt] + find.length))
     }
+    val htmlPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            runCatching { Attachments.importPage(context, uri) }
+                .onSuccess { (src, name) -> reading = false; insertAtCursor("\n[$name]($src)\n") }
+                .onFailure { vm.toast(it.message ?: "The page could not be added") }
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             runCatching { Attachments.importImage(context, uri) }
@@ -280,6 +289,9 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                     DropdownMenuItem(text = { Text("Make cards with AI") }, leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) }, onClick = {
                         menu = false
                         if (body.text.isBlank()) vm.toast("Write the note first") else { saveNow(); aiCards = true }
+                    })
+                    DropdownMenuItem(text = { Text("Attach an HTML page") }, leadingIcon = { Icon(Icons.Outlined.Code, null) }, onClick = {
+                        menu = false; htmlPicker.launch(arrayOf("text/html", "application/xhtml+xml", "application/octet-stream", "text/plain"))
                     })
                     DropdownMenuItem(text = { Text("Add a picture") }, leadingIcon = { Icon(Icons.Outlined.Image, null) }, onClick = {
                         menu = false; picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -465,6 +477,14 @@ private fun FormatBar(dictation: DictationState, startVoice: Boolean, recordTo: 
             IconButton(onClick = { apply { linePrefix(it, "- [ ] ") } }) { Icon(Icons.Outlined.CheckBox, "Checkbox") }
             IconButton(onClick = { apply { linePrefix(it, "> ") } }) { Icon(Icons.Outlined.FormatQuote, "Quote") }
             IconButton(onClick = { apply { wrap(it, "`") } }) { Icon(Icons.Outlined.Code, "Code") }
+            Box {
+                var mathMenu by remember { mutableStateOf(false) }
+                IconButton(onClick = { mathMenu = true }) { Icon(Icons.Outlined.Functions, "Maths formula (LaTeX)") }
+                DropdownMenu(mathMenu, { mathMenu = false }) {
+                    DropdownMenuItem(text = { Text("Formula in the line   \$x^2\$") }, onClick = { mathMenu = false; apply { wrap(it, "$") } })
+                    DropdownMenuItem(text = { Text("Formula on its own line   \$\$ \$\$") }, onClick = { mathMenu = false; apply { wrap(it, "\n$$\n", "\n$$\n") } })
+                }
+            }
             IconButton(onClick = { apply { wrap(it, "[", "](https://)") } }) { Icon(Icons.Outlined.InsertLink, "Link") }
             IconButton(onClick = { apply { wrap(it, "[[", "]]") } }) { Icon(Icons.AutoMirrored.Outlined.MenuBook, "Link to a note") }
         }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Add
@@ -85,7 +86,11 @@ object SourceFiles {
         return Triple(name, display, mime)
     }
 
+    /** True when the source is an HTML file that runs in the app's own viewer. */
+    fun isPage(s: Source) = s.file.isNotBlank() && app.focusproject.ui.HtmlViewerActivity.isHtml(s.file, s.mime)
+
     fun open(context: Context, s: Source): Boolean = runCatching {
+        if (isPage(s)) return app.focusproject.ui.HtmlViewerActivity.open(context, "sources/${s.file}", s.title)
         val intent = if (s.file.isNotBlank()) {
             val f = File(dir(context), s.file)
             val uri = FileProvider.getUriForFile(context, context.packageName + ".exports", f)
@@ -103,6 +108,7 @@ fun sourceIcon(kind: String): ImageVector = when (kind) {
     SourceKind.VIDEO -> Icons.Outlined.PlayCircle
     SourceKind.ARTICLE -> Icons.AutoMirrored.Outlined.Article
     SourceKind.BOOK -> Icons.AutoMirrored.Outlined.MenuBook
+    SourceKind.PAGE -> Icons.Outlined.Code
     else -> Icons.Outlined.LibraryBooks
 }
 
@@ -129,7 +135,7 @@ fun SourcesPane(vm: AppViewModel, nav: NavHostController, query: String, adding:
                 leadingIcon = { Icon(sourceIcon(k), null, Modifier.size(16.dp)) }) }
         }
         if (shown.isEmpty()) EmptyState(Icons.Outlined.LibraryBooks, if (q.isNotEmpty()) "No source found" else "No sources yet",
-            "Sources are the references you study from: PDFs, YouTube videos, articles and textbooks. Add one with the plus button and link it to habits or tasks.")
+            "Sources are the references you study from: PDFs, YouTube videos, articles, textbooks and HTML pages such as saved Claude artifacts, which run inside the app. Add one with the plus button and link it to habits or tasks.")
         shown.forEach { s ->
             val linked = links.filter { it.sourceId == s.id }.mapNotNull { l ->
                 if (l.targetType == SourceTarget.HABIT) habitById[l.targetId]?.name else taskById[l.targetId]?.title
@@ -153,7 +159,7 @@ private fun SourceCard(s: Source, linked: List<String>, onOpen: () -> Unit, onEd
                     Text(s.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Text(listOfNotNull(SourceKind.label(s.kind), s.author.ifBlank { null },
-                    if (s.file.isNotBlank()) "file" else Uri.parse(s.url).host).joinToString("  ·  "),
+                    if (SourceFiles.isPage(s)) "runs in the app" else if (s.file.isNotBlank()) "file" else Uri.parse(s.url).host).joinToString("  ·  "),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (s.description.isNotBlank()) Text(s.description, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (linked.isNotEmpty()) Text("Linked: " + linked.joinToString(", "), style = MaterialTheme.typography.labelSmall,
@@ -192,7 +198,7 @@ fun SourceDialog(vm: AppViewModel, existing: Source?, projectId: String, presetH
         if (uri != null) runCatching { SourceFiles.copyIn(context, uri, id) }.onSuccess { (name, display, m) ->
             file = name; mime = m; fileLabel = display
             if (title.isBlank()) title = display.substringBeforeLast('.')
-            if (!kindTouched) kind = if (m == "application/pdf") SourceKind.PDF else if (m.startsWith("video")) SourceKind.VIDEO else SourceKind.BOOK
+            if (!kindTouched) kind = if (app.focusproject.ui.HtmlViewerActivity.isHtml(display, m)) SourceKind.PAGE else if (m == "application/pdf") SourceKind.PDF else if (m.startsWith("video")) SourceKind.VIDEO else SourceKind.BOOK
         }.onFailure { vm.toast("Could not copy the file: ${it.message}") }
     }
     AlertDialog(

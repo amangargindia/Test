@@ -1,0 +1,48 @@
+# HTML pages and maths
+
+## HTML pages (Claude artifacts and the like)
+
+Focus runs `.html` files inside the app, with JavaScript, local storage and the scripts and styles a
+page loads from the web (React, Tailwind, chart libraries).
+
+- **Sources**: add a source, choose an `.html` file. Its type becomes "HTML page"; tapping it runs it.
+- **Notes**: three-dot menu, "Attach an HTML page". The note gets a line `[name](att:<id>.html)`, shown
+  as a card. Tap the card to run the page, or the full-screen button to open it straight in full screen.
+- **From other apps**: open or share an `.html` file and choose "Open in Focus".
+
+The viewer has Reload, "Open in another app" and Full screen. In full screen the system bars hide
+(swipe from an edge to see them for a moment). A small round button in the corner, or Back, leaves full
+screen. Turning the phone does not reload the page. Pages can ask for files (`<input type="file">`),
+play video and use the browser's own full-screen mode. A link you tap to another site opens in the browser.
+
+How it works: pages are served from a private address
+`https://appassets.androidplatform.net/<folder>/<file>` (`WebViewAssetLoader`), not `file://`, so they
+behave as on the web and keep their local storage. Only the app's `sources/` and `attachments/`
+folders (and a page opened from another app, copied to `html-open/`) can be shown. File and content
+access from pages is off.
+
+Backups: note attachments and source files (PDFs and pages) are in the Google Drive backup.
+
+Code: `ui/HtmlViewerActivity.kt`, `ui/MarkdownView.kt` (`HtmlPageCard`), `notes/Attachments.kt`
+(`importPage`), `ui/screens/SourcesScreen.kt` (`SourceFiles.isPage`).
+
+## Maths (LaTeX)
+
+Write LaTeX in notes, flashcards and anywhere else Markdown is shown (AI answers, AI notes):
+
+| Write | For |
+|---|---|
+| `$x^2 + y^2 = r^2$` or `\(...\)` | a formula inside a sentence |
+| `$$ ... $$` or `\[ ... \]` | a formula on its own line, centred and larger; may span several lines |
+| `\$` | a plain dollar sign |
+
+Prices stay text: a single `$` is maths only with no space just inside it and no digit straight after
+the closing `$`, so "costs $5 and $10" is not maths. LaTeX that cannot be read is shown as written, in red.
+
+The note editor's formatting bar has a maths button (inline or on its own line). The AI card writer,
+note writer and assistant are told to write maths in LaTeX.
+
+Formulas are drawn on the phone with jlatexmath (no web view, works offline). The Kindle shows the
+LaTeX source as text.
+
+Code: `notes/Markdown.kt` (`Math`, `MathBlock`, `mathAt`), `ui/MathView.kt`. Tests: `MathAndPagesTest.kt`.

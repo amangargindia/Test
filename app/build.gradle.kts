@@ -14,8 +14,8 @@ android {
         applicationId = "app.focusproject"
         minSdk = 26
         targetSdk = 36
-        versionCode = 25
-        versionName = "1.18.0"
+        versionCode = 26
+        versionName = "1.19.0"
         ndk {
             // Phones (64-bit ARM) and the 64-bit emulator.
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -112,6 +112,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-service:2.9.4")
     implementation("androidx.navigation:navigation-compose:2.9.5")
     implementation("androidx.documentfile:documentfile:1.1.0")
+    implementation("androidx.webkit:webkit:1.14.0")
+    implementation("ru.noties:jlatexmath-android:0.2.0")
+    implementation("ru.noties:jlatexmath-android-font-greek:0.2.0")
+    implementation("ru.noties:jlatexmath-android-font-cyrillic:0.2.0")
     // Builds a full Material 3 colour scheme from the project's colour.
     implementation("com.materialkolor:material-kolor:4.0.5")
     // Home-screen widgets.

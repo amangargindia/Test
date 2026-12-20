@@ -1,0 +1,309 @@
+package app.focusproject.ui
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.OpenableColumns
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.FullscreenExit
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.WebViewAssetLoader
+import app.focusproject.ui.theme.FocusTheme
+import kotlinx.coroutines.delay
+import java.io.File
+
+/**
+ * Runs an HTML file (a saved Claude artifact, for example) inside the app, with JavaScript, local
+ * storage and its CDN scripts, and a full-screen mode. Files are served from a private https
+ * address (not file://), so pages behave as they do on the web. Only the app's own `sources/` and
+ * `attachments/` folders, and a page opened from another app, can be shown.
+ */
+class HtmlViewerActivity : ComponentActivity() {
+
+    companion object {
+        const val HOST = "appassets.androidplatform.net"
+        private const val EXTRA_PATH = "path"
+        private const val EXTRA_TITLE = "title"
+        private const val EXTRA_FULL = "fullscreen"
+        private val DIRS = listOf("sources", "attachments", "html-open")
+
+        /** True for a file the viewer can run. */
+        fun isHtml(name: String, mime: String? = null): Boolean {
+            val n = name.lowercase().substringBefore('?')
+            return n.endsWith(".html") || n.endsWith(".htm") || n.endsWith(".xhtml") || mime == "text/html" || mime == "application/xhtml+xml"
+        }
+
+        /**
+         * The viewer's address for a path inside the app's files folder ("sources/x.html"), or null
+         * when the path is outside the folders it may show.
+         */
+        fun urlFor(path: String): String? {
+            val clean = path.trimStart('/')
+            val dir = clean.substringBefore('/')
+            val name = clean.substringAfter('/', "")
+            if (dir !in DIRS || name.isBlank() || ".." in clean || '/' in name || '\\' in name) return null
+            return "https://$HOST/$dir/${Uri.encode(name)}"
+        }
+
+        fun intent(context: Context, path: String, title: String?, fullscreen: Boolean = false): Intent =
+            Intent(context, HtmlViewerActivity::class.java).putExtra(EXTRA_PATH, path).putExtra(EXTRA_TITLE, title).putExtra(EXTRA_FULL, fullscreen)
+
+        /** Opens [path] (relative to the files folder) in the viewer. */
+        fun open(context: Context, path: String, title: String? = null, fullscreen: Boolean = false): Boolean = runCatching {
+            if (urlFor(path) == null) return false
+            context.startActivity(intent(context, path, title, fullscreen).apply { if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+            true
+        }.getOrDefault(false)
+    }
+
+    private var web: WebView? = null
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private val fullscreen = mutableStateOf(false)
+    private val pageTitle = mutableStateOf("")
+    private val progress = mutableFloatStateOf(0f)
+    private val error = mutableStateOf<String?>(null)
+    private var path: String = ""
+
+    private val pickFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        fileCallback?.onReceiveValue(uris.toTypedArray()); fileCallback = null
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        path = resolvePath(intent) ?: run { finish(); return }
+        pageTitle.value = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+        val url = urlFor(path) ?: run { finish(); return }
+        val view = makeWebView()
+        web = view
+        if (savedInstanceState?.let { view.restoreState(it) } == null) view.loadUrl(url)
+        fullscreen.value = savedInstanceState?.getBoolean("fullscreen") ?: intent.getBooleanExtra(EXTRA_FULL, false)
+        applyFullscreen()
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    fullscreen.value -> setFullscreen(false)
+                    web?.canGoBack() == true -> web?.goBack()
+                    else -> finish()
+                }
+            }
+        })
+
+        setContent {
+            FocusTheme {
+                val full by fullscreen
+                Scaffold(topBar = { if (!full) Bar() }) { pad ->
+                    Box(Modifier.fillMaxSize().padding(if (full) androidx.compose.foundation.layout.PaddingValues(0.dp) else pad)) {
+                        AndroidView({ (view.parent as? ViewGroup)?.removeView(view); FrameLayout(it).apply { addView(view) } }, Modifier.fillMaxSize())
+                        val p by progress
+                        if (p in 0.01f..0.99f) LinearProgressIndicator({ p }, Modifier.align(Alignment.TopCenter).padding(0.dp))
+                        error.value?.let { e ->
+                            Column(Modifier.align(Alignment.Center).padding(24.dp)) {
+                                Text("The page could not be shown", style = MaterialTheme.typography.titleMedium)
+                                Text(e, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        if (full) ExitFullscreen(Modifier.align(Alignment.TopEnd))
+                    }
+                }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @androidx.compose.runtime.Composable
+    private fun Bar() {
+        TopAppBar(
+            title = { Text(pageTitle.value.ifBlank { "Page" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            navigationIcon = { IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Close") } },
+            actions = {
+                IconButton(onClick = { error.value = null; web?.reload() }) { Icon(Icons.Outlined.Refresh, "Reload") }
+                IconButton(onClick = { openElsewhere() }) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Open in another app") }
+                IconButton(onClick = { setFullscreen(true) }) { Icon(Icons.Outlined.Fullscreen, "Full screen") }
+            },
+        )
+    }
+
+    /** A small round button that fades after a few seconds but stays tappable; Back also leaves full screen. */
+    @androidx.compose.runtime.Composable
+    private fun ExitFullscreen(modifier: Modifier) {
+        var faded by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { delay(2500); faded = true }
+        val a by animateFloatAsState(if (faded) 0.3f else 0.9f, label = "exit")
+        Box(modifier.safeDrawingPadding().padding(8.dp).alpha(a).background(Color.Black.copy(alpha = 0.55f), CircleShape)) {
+            IconButton(onClick = { setFullscreen(false) }, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Outlined.FullscreenExit, "Leave full screen", tint = Color.White)
+            }
+        }
+    }
+
+    private fun setFullscreen(on: Boolean) { fullscreen.value = on; applyFullscreen() }
+
+    private fun applyFullscreen() {
+        val c = WindowCompat.getInsetsController(window, window.decorView)
+        c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (fullscreen.value) c.hide(WindowInsetsCompat.Type.systemBars()) else c.show(WindowInsetsCompat.Type.systemBars())
+    }
+
+    /** The file's path inside the files folder; a page shared or opened from another app is copied in first. */
+    private fun resolvePath(i: Intent): String? {
+        i.getStringExtra(EXTRA_PATH)?.let { return it }
+        val uri = i.data ?: (if (i.action == Intent.ACTION_SEND) i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) else null) ?: return null
+        return runCatching {
+            val display = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "page.html"
+            pageTitle.value = display.substringBeforeLast('.')
+            val dir = File(filesDir, "html-open").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+            val f = File(dir, "page.html")
+            contentResolver.openInputStream(uri)!!.use { input -> f.outputStream().use { input.copyTo(it) } }
+            "html-open/page.html"
+        }.getOrNull()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun makeWebView(): WebView {
+        val loader = WebViewAssetLoader.Builder().setDomain(HOST).apply {
+            DIRS.forEach { d -> addPathHandler("/$d/", WebViewAssetLoader.InternalStoragePathHandler(this@HtmlViewerActivity, File(filesDir, d).apply { mkdirs() })) }
+        }.build()
+        return WebView(this).apply {
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            setBackgroundColor(android.graphics.Color.WHITE)
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                @Suppress("DEPRECATION") databaseEnabled = true
+                mediaPlaybackRequiresUserGesture = false
+                loadWithOverviewMode = true
+                useWideViewPort = true
+                builtInZoomControls = true
+                displayZoomControls = false
+                setSupportZoom(true)
+                allowFileAccess = false
+                allowContentAccess = false
+                javaScriptCanOpenWindowsAutomatically = false
+                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                cacheMode = WebSettings.LOAD_DEFAULT
+            }
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                    loader.shouldInterceptRequest(request.url)
+
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    val u = request.url
+                    if (u.host == HOST) return false
+                    // Links the page opens on purpose (a tap) go to the browser; scripts and frames load in place.
+                    if (!request.isForMainFrame || !request.hasGesture()) return false
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, u)) }
+                    return true
+                }
+
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, e: android.webkit.WebResourceError) {
+                    if (request.isForMainFrame) error.value = e.description?.toString()
+                }
+            }
+            webChromeClient = object : WebChromeClient() {
+                private var custom: View? = null
+                override fun onProgressChanged(view: WebView, newProgress: Int) { this@HtmlViewerActivity.progress.floatValue = newProgress / 100f }
+                override fun onReceivedTitle(view: WebView, title: String?) {
+                    if (!title.isNullOrBlank() && !title.startsWith("https://")) pageTitle.value = title
+                }
+                override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                    fileCallback?.onReceiveValue(null); fileCallback = callback
+                    val types = params.acceptTypes.filter { it.contains('/') }.ifEmpty { listOf("*/*") }
+                    return runCatching { pickFiles.launch(types.toTypedArray()); true }.getOrElse { fileCallback = null; false }
+                }
+                // Video and the Fullscreen API of the page itself.
+                override fun onShowCustomView(v: View, callback: CustomViewCallback) {
+                    custom = v
+                    (window.decorView as ViewGroup).addView(v, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                    WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.systemBars())
+                }
+                override fun onHideCustomView() {
+                    custom?.let { (window.decorView as ViewGroup).removeView(it) }; custom = null
+                    applyFullscreen()
+                }
+            }
+        }
+    }
+
+    private fun openElsewhere() {
+        runCatching {
+            val f = File(filesDir, path)
+            val copy = File(File(cacheDir, "exports").apply { mkdirs() }, f.name.let { if (isHtml(it)) it else "$it.html" })
+            f.copyTo(copy, overwrite = true)
+            val uri = FileProvider.getUriForFile(this, "$packageName.exports", copy)
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "text/html").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), pageTitle.value))
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        web?.saveState(outState)
+        outState.putBoolean("fullscreen", fullscreen.value)
+    }
+
+    override fun onPause() { super.onPause(); web?.onPause() }
+    override fun onResume() { super.onResume(); web?.onResume() }
+
+    override fun onDestroy() {
+        fileCallback?.onReceiveValue(null); fileCallback = null
+        web?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
+        web = null
+        super.onDestroy()
+    }
+}

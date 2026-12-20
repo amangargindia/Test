@@ -114,6 +114,9 @@ class CardWriter(private val settings: AiSettings) {
     }
 
     companion object {
+        /** How the AI writes maths: the app draws LaTeX in cards and notes. */
+        const val MATH_RULE = "Write any mathematics in LaTeX: \$...\$ inside a sentence, \$\$...\$\$ for a formula on its own line. Plain words need no LaTeX."
+
         /** The longest stretch of a note sent to the AI. */
         const val NOTE_LIMIT = 12_000
 
@@ -124,6 +127,8 @@ class CardWriter(private val settings: AiSettings) {
 
             Kind of card: ${kind.label}
             ${kind.instruction}
+
+            $MATH_RULE
 
             Reply with JSON only, in this shape:
             {"cards": [{"front": "...", "back": "..."}]}
@@ -136,6 +141,8 @@ class CardWriter(private val settings: AiSettings) {
 
             Card style chosen by the student:
             $template
+
+            $MATH_RULE
 
             Reply with JSON only, in this shape:
             {"cards": [{"front": "...", "back": "...", "reverse": false}]}
@@ -161,6 +168,8 @@ class CardWriter(private val settings: AiSettings) {
 
             Card style chosen by the student:
             $template
+
+            $MATH_RULE
 
             Reply with JSON only, in this shape:
             {"cards": [{"front": "...", "back": "...", "reverse": false}]}

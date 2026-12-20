@@ -22,6 +22,8 @@ object Markdown {
     data class Rule(override val line: Int) : Block
     /** A picture on its own line: `![alt](src)`. */
     data class Image(override val line: Int, val alt: String, val src: String) : Block
+    /** Display maths: `$$ ... $$` or `\[ ... \]`, on one line or several. */
+    data class MathBlock(override val line: Int, val tex: String) : Block
     data class Blank(override val line: Int) : Block
 
     private val heading = Regex("^(#{1,6})\\s+(.*)$")
@@ -50,6 +52,25 @@ object Markdown {
                         body.append(lines[i]); i++
                     }
                     out += Code(start, lang, body.toString())
+                }
+                mathOpen(line) != null -> {
+                    val (open, close) = mathOpen(line)!!
+                    val start = i
+                    val first = line.trim().removePrefix(open)
+                    if (first.trimEnd().endsWith(close) && first.trimEnd().length >= close.length) {
+                        out += MathBlock(start, first.trimEnd().removeSuffix(close).trim())
+                    } else {
+                        val body = StringBuilder(first)
+                        var closed = false
+                        while (i + 1 < lines.size) {
+                            i++
+                            val l = lines[i].trimEnd()
+                            if (l.endsWith(close)) { body.append('\n').append(l.removeSuffix(close)); closed = true; break }
+                            body.append('\n').append(l)
+                        }
+                        if (closed) out += MathBlock(start, body.toString().trim())
+                        else { i = start; out += Paragraph(start, line.trim()) }
+                    }
                 }
                 line.isBlank() -> out += Blank(i)
                 rule.matches(line) -> out += Rule(i)
@@ -96,12 +117,22 @@ object Markdown {
         return out
     }
 
+    /** The delimiters when [line] starts a display-maths block, else null. */
+    private fun mathOpen(line: String): Pair<String, String>? {
+        val t = line.trim()
+        return when {
+            t.startsWith("$$") -> "$$" to "$$"
+            t.startsWith("\\[") -> "\\[" to "\\]"
+            else -> null
+        }
+    }
+
     private fun cells(line: String) = line.trim().removePrefix("|").removeSuffix("|").split('|').map { it.trim() }
 
     private fun continuesParagraph(next: String, after: String?): Boolean {
         val l = next.trimEnd()
         if (l.isBlank()) return false
-        if (l.trimStart().startsWith("```") || l.trimStart().startsWith(">")) return false
+        if (l.trimStart().startsWith("```") || l.trimStart().startsWith(">") || mathOpen(l) != null) return false
         if (heading.matches(l) || check.matches(l) || bullet.matches(l) || numbered.matches(l) || rule.matches(l)) return false
         if (l.contains('|') && after != null && tableSep.matches(after)) return false
         return true
@@ -129,6 +160,8 @@ object Markdown {
     data class Link(val label: String, val url: String) : Span
     data class NoteLink(val title: String) : Span
     data class Tag(val name: String) : Span
+    /** Maths in LaTeX: `$...$` or `\(...\)` inline, `$$...$$` shown larger. */
+    data class Math(val tex: String, val display: Boolean = false) : Span
 
     enum class Style { BOLD, ITALIC, STRIKE, HIGHLIGHT }
 
@@ -142,8 +175,10 @@ object Markdown {
         while (i < text.length) {
             val rest = text.substring(i)
             val c = text[i]
+            val math = mathAt(text, i)
+            if (math != null) { flush(); out += math.first; i = math.second; continue }
             // escaped character
-            if (c == '\\' && i + 1 < text.length && text[i + 1] in "\\`*_~=[]#|") { plain.append(text[i + 1]); i += 2; continue }
+            if (c == '\\' && i + 1 < text.length && text[i + 1] in "\\`*_~=[]#|$") { plain.append(text[i + 1]); i += 2; continue }
             if (c == '`') {
                 val end = text.indexOf('`', i + 1)
                 if (end > i) { flush(); out += InlineCode(text.substring(i + 1, end)); i = end + 1; continue }
@@ -189,6 +224,36 @@ object Markdown {
         }
         flush()
         return out
+    }
+
+    /**
+     * Maths starting at [i]: the span and the index after it, or null. A single `$` follows the usual
+     * rule so prices stay text: no space just inside either `$`, and no digit right after the closing one.
+     */
+    fun mathAt(text: String, i: Int): Pair<Math, Int>? {
+        fun closeAt(open: String, close: String, display: Boolean): Pair<Math, Int>? {
+            if (!text.startsWith(open, i)) return null
+            val end = text.indexOf(close, i + open.length)
+            if (end <= i + open.length) return null
+            val tex = text.substring(i + open.length, end)
+            if (tex.isBlank()) return null
+            return Math(tex.trim(), display) to end + close.length
+        }
+        if (text.startsWith("\\(", i)) return closeAt("\\(", "\\)", false)
+        if (text.startsWith("\\[", i)) return closeAt("\\[", "\\]", true)
+        if (text[i] != '$' || (i > 0 && text[i - 1] == '\\')) return null
+        if (text.startsWith("$$", i)) return closeAt("$$", "$$", true)
+        val first = text.getOrNull(i + 1) ?: return null
+        if (first.isWhitespace() || first == '$') return null
+        var j = text.indexOf('$', i + 1)
+        while (j > 0) {
+            val before = text[j - 1]
+            val after = text.getOrNull(j + 1)
+            if (before == '\\') { j = text.indexOf('$', j + 1); continue }
+            if (before.isWhitespace() || (after != null && after.isDigit())) return null
+            return Math(text.substring(i + 1, j), false) to j + 1
+        }
+        return null
     }
 
     private fun findClose(text: String, from: Int, d: String): Int {

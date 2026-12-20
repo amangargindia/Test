@@ -57,6 +57,8 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         speaker = Speaker(this, prefs, voices)
         timer = TimerController(this)
         links = app.focusproject.notes.LinkPreviews(this, db.dao())
+        // Load the maths fonts early, off the main thread, so the first formula draws without a pause.
+        Thread({ runCatching { app.focusproject.ui.MathRender.init(this) } }, "math-fonts").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
 
         repo.onDataChanged = { backup.requestSoon(); app.focusproject.widget.WidgetUpdater.request(this); app.focusproject.ai.NoteIndex.schedule(this) }
         repo.onSegmentsChanged = { calendar.requestSync() }

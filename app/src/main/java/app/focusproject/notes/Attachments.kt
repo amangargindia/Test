@@ -43,6 +43,22 @@ object Attachments {
         SCHEME + name
     }
 
+    /**
+     * Copies an HTML page the user chose (a saved Claude artifact, for example); returns its `att:`
+     * address and a name to show. Pages run in the app's own viewer.
+     */
+    suspend fun importPage(context: Context, uri: Uri): Pair<String, String> = withContext(Dispatchers.IO) {
+        val cr = context.contentResolver
+        val display = runCatching {
+            cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull() ?: "page.html"
+        val mime = cr.getType(uri)
+        require(app.focusproject.ui.HtmlViewerActivity.isHtml(display, mime)) { "Choose an .html file" }
+        val name = UUID.randomUUID().toString() + ".html"
+        cr.openInputStream(uri)!!.use { input -> File(dir(context), name).outputStream().use { input.copyTo(it) } }
+        SCHEME + name to display.substringBeforeLast('.').replace("[", "(").replace("]", ")").ifBlank { "Page" }
+    }
+
     private fun decode(context: Context, uri: Uri): Bitmap? = if (Build.VERSION.SDK_INT >= 28) {
         // ImageDecoder turns the picture the right way up from its camera data, and can shrink while decoding.
         runCatching {

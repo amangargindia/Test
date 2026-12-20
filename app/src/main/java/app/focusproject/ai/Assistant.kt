@@ -1,5 +1,6 @@
 package app.focusproject.ai
 
+import app.focusproject.study.CardWriter
 import android.content.Context
 import androidx.core.content.edit
 import app.focusproject.BuildConfig
@@ -171,7 +172,7 @@ class Assistant(private val app: FocusApp, private val actions: Actions = Action
             - Never guess ids: read them from tool results. Prefer one tool call with many items (create_task_series, create_cards) over many calls.
             - Analyse with numbers: compare periods, find patterns by hour, weekday, habit and break reason, and turn them into concrete advice.
             - When you learn something lasting about the user (exam dates, goals, preferences), save it with remember.
-            - Answer in the user's language, short and clear, in Markdown. No emoji. After changes, end with a short list of what you changed.
+            - Answer in the user's language, short and clear, in Markdown. No emoji. ${CardWriter.MATH_RULE} The app draws it. After changes, end with a short list of what you changed.
 
             NOW: ${now.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm"))}
 

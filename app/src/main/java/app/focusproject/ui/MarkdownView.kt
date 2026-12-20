@@ -56,6 +56,17 @@ import androidx.compose.ui.unit.dp
 import app.focusproject.data.LinkPreview
 import app.focusproject.notes.LinkPreviews
 import app.focusproject.notes.Markdown
+import app.focusproject.notes.Attachments
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Fullscreen
 
 /**
  * Renders Markdown. Checkboxes can be ticked in place ([onToggle] gets the source line),
@@ -76,9 +87,26 @@ fun MarkdownView(
     val uri = LocalUriHandler.current
     val linkStyles = TextLinkStyles(SpanStyle(color = scheme.primary, textDecoration = TextDecoration.Underline))
 
-    fun AnnotatedString.Builder.spans(spans: List<Markdown.Span>) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val baseStyle = textStyle
+
+    fun AnnotatedString.Builder.spans(spans: List<Markdown.Span>, inline: MutableMap<String, InlineTextContent>, style: TextStyle) {
         spans.forEach { s ->
             when (s) {
+                is Markdown.Math -> {
+                    val size = (if (style.fontSize.isSpecified) style.fontSize else baseStyle.fontSize.takeIf { it.isSpecified } ?: 16.sp)
+                    val sizePx = with(density) { size.toPx() } * (if (s.display) 1.15f else 1.08f)
+                    val color = (if (style.color.isSpecified) style.color else scheme.onSurface).toArgb()
+                    val d = MathRender.drawable(context, s.tex, sizePx, color, s.display)
+                    if (d == null) withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = scheme.error)) { append(s.tex) }
+                    else {
+                        val id = "math${inline.size}"
+                        appendInlineContent(id, s.tex)
+                        inline[id] = InlineTextContent(Placeholder(with(density) { d.intrinsicWidth.toSp() }, with(density) { d.intrinsicHeight.toSp() },
+                            PlaceholderVerticalAlign.TextCenter)) { MathImage(d) }
+                    }
+                }
                 is Markdown.Plain -> append(s.text)
                 is Markdown.InlineCode -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = scheme.surfaceVariant)) { append(" ${s.text} ") }
                 is Markdown.Styled -> withStyle(
@@ -88,8 +116,10 @@ fun MarkdownView(
                         Markdown.Style.STRIKE -> SpanStyle(textDecoration = TextDecoration.LineThrough)
                         Markdown.Style.HIGHLIGHT -> SpanStyle(background = scheme.tertiaryContainer, color = scheme.onTertiaryContainer)
                     }
-                ) { spans(s.children) }
-                is Markdown.Link -> withLink(LinkAnnotation.Clickable("url", linkStyles) { runCatching { uri.openUri(s.url) } }) { append(s.label) }
+                ) { spans(s.children, inline, style) }
+                is Markdown.Link -> withLink(LinkAnnotation.Clickable("url", linkStyles) {
+                    if (s.url.startsWith(Attachments.SCHEME)) openAttachment(context, s.url, s.label) else runCatching { uri.openUri(s.url) }
+                }) { append(s.label) }
                 is Markdown.NoteLink -> withLink(LinkAnnotation.Clickable("note", TextLinkStyles(SpanStyle(color = scheme.tertiary, fontWeight = FontWeight.Medium)))
                     { onNoteLink(s.title) }) { append(s.title) }
                 is Markdown.Tag -> withLink(LinkAnnotation.Clickable("tag", TextLinkStyles(SpanStyle(color = scheme.secondary, background = scheme.secondaryContainer)))
@@ -97,31 +127,44 @@ fun MarkdownView(
             }
         }
     }
-    fun rich(src: String) = buildAnnotatedString { spans(Markdown.inline(src)) }
+    fun rich(src: String, style: TextStyle = textStyle): Rich {
+        val inline = HashMap<String, InlineTextContent>()
+        return Rich(buildAnnotatedString { spans(Markdown.inline(src), inline, style) }, inline)
+    }
 
     Column(modifier) {
         blocks.forEach { b ->
             when (b) {
-                is Markdown.Heading -> Text(rich(b.text), style = when (b.level) {
-                    1 -> MaterialTheme.typography.headlineSmall
-                    2 -> MaterialTheme.typography.titleLarge
-                    3 -> MaterialTheme.typography.titleMedium
-                    else -> MaterialTheme.typography.titleSmall
-                }, modifier = Modifier.padding(top = if (b.level <= 2) 12.dp else 8.dp, bottom = 4.dp))
-                is Markdown.Paragraph -> Text(rich(b.text), style = textStyle, modifier = Modifier.padding(vertical = 2.dp))
+                is Markdown.Heading -> {
+                    val hs = when (b.level) {
+                        1 -> MaterialTheme.typography.headlineSmall
+                        2 -> MaterialTheme.typography.titleLarge
+                        3 -> MaterialTheme.typography.titleMedium
+                        else -> MaterialTheme.typography.titleSmall
+                    }
+                    RichText(rich(b.text, hs), hs, Modifier.padding(top = if (b.level <= 2) 12.dp else 8.dp, bottom = 4.dp))
+                }
+                is Markdown.Paragraph -> {
+                    val page = htmlLink.matchEntire(b.text.trim())
+                    if (page != null) HtmlPageCard(page.groupValues[1], page.groupValues[2])
+                    else RichText(rich(b.text), textStyle, Modifier.padding(vertical = 2.dp))
+                }
+                is Markdown.MathBlock -> MathBlockView(b.tex, textStyle)
                 is Markdown.Bullet -> Row(Modifier.padding(start = (b.indent * 16).dp, top = 2.dp, bottom = 2.dp)) {
                     Text(if (b.number != null) "${b.number}." else "•", style = textStyle, modifier = Modifier.width(24.dp))
-                    Text(rich(b.text), style = textStyle)
+                    RichText(rich(b.text), textStyle)
                 }
                 is Markdown.Check -> Row(Modifier.padding(start = (b.indent * 16).dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(b.checked, onCheckedChange = onToggle?.let { t -> { _: Boolean -> t(b.line) } }, modifier = Modifier.size(36.dp))
-                    Text(rich(b.text), style = textStyle.copy(
+                    val cs = textStyle.copy(
                         textDecoration = if (b.checked) TextDecoration.LineThrough else null,
-                        color = if (b.checked) scheme.onSurfaceVariant else textStyle.color))
+                        color = if (b.checked) scheme.onSurfaceVariant else textStyle.color)
+                    RichText(rich(b.text, cs), cs)
                 }
                 is Markdown.Quote -> Row(Modifier.padding(vertical = 4.dp).height(IntrinsicSize.Min)) {
                     Box(Modifier.width(3.dp).fillMaxHeight().background(scheme.primary))
-                    Text(rich(b.text), style = textStyle.copy(fontStyle = FontStyle.Italic, color = scheme.onSurfaceVariant), modifier = Modifier.padding(start = 12.dp))
+                    val qs = textStyle.copy(fontStyle = FontStyle.Italic, color = scheme.onSurfaceVariant)
+                    RichText(rich(b.text, qs), qs, Modifier.padding(start = 12.dp))
                 }
                 is Markdown.Code -> Text(b.text, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(8.dp)).background(scheme.surfaceVariant)
@@ -132,10 +175,10 @@ fun MarkdownView(
                     (listOf(b.header) + b.rows).forEachIndexed { r, row ->
                         Row(if (r == 0) Modifier.background(scheme.surfaceVariant) else Modifier) {
                             (0 until cols).forEach { c ->
-                                Text(rich(row.getOrElse(c) { "" }), style = if (r == 0) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium,
+                                val ts = if (r == 0) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium
+                                RichText(rich(row.getOrElse(c) { "" }, ts), ts, Modifier.width(140.dp).padding(8.dp),
                                     textAlign = when (b.aligns.getOrNull(c)) { "center" -> androidx.compose.ui.text.style.TextAlign.Center
-                                        "right" -> androidx.compose.ui.text.style.TextAlign.End; else -> androidx.compose.ui.text.style.TextAlign.Start },
-                                    modifier = Modifier.width(140.dp).padding(8.dp))
+                                        "right" -> androidx.compose.ui.text.style.TextAlign.End; else -> androidx.compose.ui.text.style.TextAlign.Start })
                             }
                         }
                         if (r < b.rows.size) HorizontalDivider(color = scheme.outlineVariant)
@@ -148,6 +191,42 @@ fun MarkdownView(
             if (previews != null) {
                 val src = when (b) { is Markdown.Paragraph -> b.text; is Markdown.Bullet -> b.text; is Markdown.Check -> b.text; else -> null }
                 src?.let { Markdown.urls(it) }?.take(3)?.forEach { LinkPreviewCard(it, previews) }
+            }
+        }
+    }
+}
+
+/** Formatted text with its formulas. */
+class Rich(val text: AnnotatedString, val inline: Map<String, InlineTextContent>)
+
+@Composable
+private fun RichText(r: Rich, style: TextStyle, modifier: Modifier = Modifier, textAlign: androidx.compose.ui.text.style.TextAlign? = null) {
+    Text(r.text, modifier, style = style, inlineContent = r.inline, textAlign = textAlign)
+}
+
+/** A paragraph that is only a link to an HTML page attached to the note. */
+private val htmlLink = Regex("""\[([^\]]*)]\((att:[^)\s]+\.(?:html?|xhtml))\)""", RegexOption.IGNORE_CASE)
+
+/** Opens a file attached to a note: HTML pages run in the app's viewer. */
+fun openAttachment(context: android.content.Context, src: String, title: String?, fullscreen: Boolean = false): Boolean {
+    val name = src.removePrefix(Attachments.SCHEME).substringAfterLast('/')
+    return HtmlViewerActivity.isHtml(name) && HtmlViewerActivity.open(context, "attachments/$name", title, fullscreen)
+}
+
+/** A card for an HTML page in a note: tap to run it in the app, or go straight to full screen. */
+@Composable
+fun HtmlPageCard(label: String, src: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    OutlinedCard(Modifier.fillMaxWidth().padding(vertical = 6.dp).clickable { openAttachment(context, src, label) }) {
+        Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(androidx.compose.material.icons.Icons.Outlined.Code, null, tint = MaterialTheme.colorScheme.primary)
+            HGap(12)
+            Column(Modifier.weight(1f)) {
+                Text(label.ifBlank { "HTML page" }, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("HTML page, runs in the app", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            androidx.compose.material3.IconButton(onClick = { openAttachment(context, src, label, fullscreen = true) }) {
+                Icon(androidx.compose.material.icons.Icons.Outlined.Fullscreen, "Open full screen")
             }
         }
     }

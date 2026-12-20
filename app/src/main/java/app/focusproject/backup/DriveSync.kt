@@ -1,5 +1,6 @@
 package app.focusproject.backup
 
+import app.focusproject.ui.screens.SourceFiles
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -161,6 +162,10 @@ class DriveSync(private val app: FocusApp) {
             File(app.applicationInfo.dataDir, "shared_prefs").listFiles().orEmpty().filter { it.isFile && it.name != "${AiSettings.SECRETS_FILE}.xml" }.forEach { add("shared_prefs/${it.name}", it.readBytes()) }
             // Pictures in notes. Dictation recordings stay on the phone: they are large and the text is in the notes.
             Attachments.dir(app).listFiles().orEmpty().filter { it.isFile }.forEach { add("attachments/${it.name}", it.readBytes()) }
+            // Source files (PDFs, HTML pages): streamed, as they can be large.
+            SourceFiles.dir(app).listFiles().orEmpty().filter { it.isFile }.forEach { f ->
+                z.putNextEntry(ZipEntry("sources/${f.name}")); f.inputStream().use { it.copyTo(z) }; z.closeEntry()
+            }
             add("README.txt", ("Focus backup made ${Date()} by app version ${BuildConfig.VERSION_NAME}.\n" +
                 "data.json holds all study data; settings.json holds the settings.\n" +
                 "Restore it in Focus: Settings, Google Drive, Restore.\n").toByteArray())
@@ -195,6 +200,9 @@ class DriveSync(private val app: FocusApp) {
                     else -> if (e.name.startsWith("attachments/") && !e.name.contains("..")) {
                         val f = File(Attachments.dir(app), e.name.substringAfter('/'))
                         if (f.name.isNotBlank()) f.writeBytes(z.readBytes())
+                    } else if (e.name.startsWith("sources/") && !e.name.contains("..")) {
+                        val f = File(SourceFiles.dir(app), e.name.substringAfter('/'))
+                        if (f.name.isNotBlank()) f.outputStream().use { z.copyTo(it) }
                     }
                 }
             }

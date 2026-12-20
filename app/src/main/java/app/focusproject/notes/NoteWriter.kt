@@ -39,6 +39,7 @@ class NoteWriter(private val settings: AiSettings) {
             if you are unsure of something, say so in the note instead of guessing. When rewriting the student's note,
             keep every fact, name and number they wrote, fix spelling and grammar, and do not invent sources.
             The note may come from speech recognition, so it can ramble or repeat itself.
+            ${app.focusproject.study.CardWriter.MATH_RULE}
             Reply with JSON only: {"title": "a short title", "markdown": "the whole note"}.
         """.trimIndent()
 

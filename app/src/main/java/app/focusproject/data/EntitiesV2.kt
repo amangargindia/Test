@@ -324,9 +324,11 @@ object SourceKind {
     const val VIDEO = "VIDEO"
     const val ARTICLE = "ARTICLE"
     const val BOOK = "BOOK"
+    /** An HTML page kept as a file (a saved Claude artifact, for example); it runs inside the app. */
+    const val PAGE = "PAGE"
     const val OTHER = "OTHER"
-    val all = listOf(PDF, VIDEO, ARTICLE, BOOK, OTHER)
-    fun label(k: String) = when (k) { PDF -> "PDF"; VIDEO -> "Video"; ARTICLE -> "Article"; BOOK -> "Textbook"; else -> "Other" }
+    val all = listOf(PDF, VIDEO, ARTICLE, BOOK, PAGE, OTHER)
+    fun label(k: String) = when (k) { PDF -> "PDF"; VIDEO -> "Video"; ARTICLE -> "Article"; BOOK -> "Textbook"; PAGE -> "HTML page"; else -> "Other" }
     /** A guess from a link: YouTube and Vimeo are videos, a .pdf link is a PDF, the rest are articles. */
     fun guess(url: String): String {
         val u = url.lowercase()
