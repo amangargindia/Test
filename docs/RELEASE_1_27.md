@@ -37,3 +37,8 @@
 ## Not done
 - Dictation in ordinary text boxes still stops with the screen. Carrying on in the background with the audio attached
   is in `docs/IDEAS.md`.
+
+## 1.27.1
+- Notes list: turning formulas into readable text in previews is now capped to the first 4000 characters of a note and
+  can never throw, after a report that opening Notes closed the app. Not reproduced off the phone; if it still
+  happens, the crash log is needed (see the PR).

@@ -266,11 +266,22 @@ object Markdown {
     /** [text] with each formula replaced by its readable form (see [texToText]). */
     fun withMathAsText(text: String): String {
         if ('$' !in text && "\\(" !in text && "\\[" !in text) return text
-        val sb = StringBuilder()
-        var at = 0
-        for ((r, m) in mathRanges(text)) { sb.append(text, at, r.first).append(texToText(m.tex)); at = r.last + 1 }
-        return sb.append(text, at, text.length).toString()
+        // Previews only need the start of a note, and a long note full of stray dollar signs must never slow a list down.
+        val head = if (text.length > MATH_PREVIEW_LIMIT) text.substring(0, MATH_PREVIEW_LIMIT) else text
+        return try {
+            val sb = StringBuilder()
+            var at = 0
+            for ((r, m) in mathRanges(head)) {
+                if (r.first < at || r.last + 1 > head.length) continue
+                sb.append(head, at, r.first).append(texToText(m.tex)); at = r.last + 1
+            }
+            sb.append(head, at, head.length).toString() + (if (head.length < text.length) text.substring(head.length) else "")
+        } catch (t: Throwable) {
+            text
+        }
     }
+
+    private const val MATH_PREVIEW_LIMIT = 4000
 
     fun mathRanges(text: String): List<Pair<IntRange, Math>> {
         val out = ArrayList<Pair<IntRange, Math>>()
