@@ -114,6 +114,22 @@ object Attachments {
         return BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
+    private val pictureLine = Regex("""^\s*!\[[^\]]*]\((att:[^)\s]+)\)\s*$""")
+
+    /**
+     * Splits text into its words and its pictures (lines that are only an `att:` picture), so a form can
+     * show the text in a box and the pictures as thumbnails.
+     */
+    fun splitPictures(text: String): Pair<String, List<String>> {
+        val pics = ArrayList<String>()
+        val rest = text.lines().filter { l -> pictureLine.find(l)?.let { pics += it.groupValues[1]; false } ?: true }
+        return rest.joinToString("\n").replace(Regex("\n{3,}"), "\n\n").trim() to pics
+    }
+
+    /** The text with its pictures put back at the end. */
+    fun joinPictures(text: String, pictures: List<String>): String =
+        (listOf(text.trim()).filter { it.isNotBlank() } + pictures.map { "![picture]($it)" }).joinToString("\n\n")
+
     /** Addresses of every picture a note uses. */
     fun inText(text: String): List<String> = Regex("""!\[[^\]]*]\((att:[^)\s]+)\)""").findAll(text).map { it.groupValues[1] }.toList()
 }

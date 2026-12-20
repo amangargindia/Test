@@ -1,5 +1,19 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.notes.Attachments
+import app.focusproject.ui.MarkdownView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -139,7 +153,17 @@ fun MistakeDialog(vm: AppViewModel, existing: Mistake?, projectId: String, prese
     val habitById by vm.habitById.collectAsStateWithLifecycle()
     val taskById by vm.taskById.collectAsStateWithLifecycle()
     var title by remember { mutableStateOf(existing?.title ?: "") }
-    var details by remember { mutableStateOf(existing?.details ?: "") }
+    val split = remember { Attachments.splitPictures(existing?.details ?: "") }
+    var details by remember { mutableStateOf(split.first) }
+    var pictures by remember { mutableStateOf(split.second) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun addPicture(uri: android.net.Uri) = scope.launch {
+        runCatching { Attachments.importImage(context, uri) }.onSuccess { pictures = pictures + it }.onFailure { vm.toast(it.message ?: "The picture could not be added") }
+    }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris -> uris.forEach { addPicture(it) } }
+    var cameraUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) cameraUri?.let { addPicture(it) } }
     var lesson by remember { mutableStateOf(existing?.lesson ?: "") }
     var taskId by remember { mutableStateOf(existing?.taskId ?: presetTask) }
     var habitId by remember { mutableStateOf(existing?.habitId ?: presetHabit ?: presetTask?.let { taskById[it]?.habitId }) }
@@ -167,12 +191,27 @@ fun MistakeDialog(vm: AppViewModel, existing: Mistake?, projectId: String, prese
                     TextButton(onClick = { pickTask = true }) { Text(if (taskId == null) "Choose task" else "Change task") }
                 }
                 OutlinedTextField(details, { details = it }, Modifier.fillMaxWidth(), label = { Text("What happened (optional)") }, minLines = 2, maxLines = 6)
+                if (pictures.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pictures.forEach { src -> PictureThumb(src) { pictures = pictures - src } }
+                }
+                Row {
+                    TextButton(onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                        Icon(Icons.Outlined.Image, null, Modifier.size(18.dp)); HGap(6); Text("Add picture")
+                    }
+                    TextButton(onClick = {
+                        runCatching {
+                            val f = java.io.File(java.io.File(context.cacheDir, "exports").apply { mkdirs() }, "mistake-photo.jpg")
+                            val u = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".exports", f)
+                            cameraUri = u; camera.launch(u)
+                        }.onFailure { vm.toast("No camera app here") }
+                    }) { Icon(Icons.Outlined.PhotoCamera, null, Modifier.size(18.dp)); HGap(6); Text("Take photo") }
+                }
                 OutlinedTextField(lesson, { lesson = it }, Modifier.fillMaxWidth(), label = { Text("What I will do differently (optional)") }, minLines = 2, maxLines = 6)
             }
         },
         confirmButton = {
             TextButton(enabled = title.isNotBlank(), onClick = {
-                val m = (existing ?: Mistake(projectId = projectId, title = title)).copy(title = title, details = details, lesson = lesson, habitId = habitId, taskId = taskId)
+                val m = (existing ?: Mistake(projectId = projectId, title = title)).copy(title = title, details = Attachments.joinPictures(details, pictures), lesson = lesson, habitId = habitId, taskId = taskId)
                 onDone(m.id)
                 vm.run { vm.repo.saveMistake(m) }
             }) { Text(if (existing == null) "Log it" else "Save") }
@@ -185,6 +224,23 @@ fun MistakeDialog(vm: AppViewModel, existing: Mistake?, projectId: String, prese
         habitId = h.id
     }
     if (pickTask) TaskPickerDialog(vm, "Which task?", onDismiss = { pickTask = false }) { t -> pickTask = false; taskId = t.id; habitId = t.habitId }
+}
+
+/** A small picture in the mistake form, with a button to take it out. */
+@Composable
+private fun PictureThumb(src: String, onRemove: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val bmp by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, src) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Attachments.load(context, src, 300) }
+    }
+    Box(Modifier.size(84.dp)) {
+        bmp?.let { androidx.compose.foundation.Image(it.asImageBitmap(), "Picture", Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+        IconButton(onClick = onRemove, modifier = Modifier.align(Alignment.TopEnd).size(28.dp)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f), CircleShape)) {
+            Icon(Icons.Outlined.Close, "Remove picture", Modifier.size(16.dp))
+        }
+    }
 }
 
 /** One mistake: what happened, the lesson, where, its sources and its notes. */
@@ -238,8 +294,9 @@ fun MistakeScreen(vm: AppViewModel, nav: NavHostController, id: String) {
                     Switch(x.learned, { v -> vm.run { vm.repo.saveMistake(x.copy(learned = v)) } })
                 }
                 SectionTitle("What happened")
-                Text(x.details.ifBlank { "Not written yet. Tap edit to describe it." }, style = MaterialTheme.typography.bodyMedium,
-                    color = if (x.details.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                if (x.details.isBlank()) Text("Not written yet. Tap edit to describe it or add a picture.", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else MarkdownView(x.details, textStyle = MaterialTheme.typography.bodyMedium)
                 SectionTitle("The lesson")
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                     Row(Modifier.padding(12.dp)) {

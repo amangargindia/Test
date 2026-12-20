@@ -20,3 +20,15 @@ Notes > Mistakes. "Learn from your mistakes": the more you log, the more you lea
 
 Every text box has a microphone (Whisper on the phone, or Android speech, as set in Voice settings), except fields for
 numbers, keys, passwords and links. The words go in where the cursor is. Shared component: `ui/VoiceFields.kt`.
+
+## Pictures
+
+In the mistake form, under "What happened", "Add picture" picks pictures from the phone (several at a
+time) and "Take photo" uses the camera, for a photo of the worked problem or a screenshot of the wrong
+answer. They show as thumbnails with a remove button. The mistake's page shows them under "What
+happened"; tap one to see it full screen.
+
+Pictures are stored like note pictures (shrunk to 1600 pixels, in `files/attachments/`, in the Google
+Drive backup), and in the mistake's text as `![picture](att:<id>.jpg)` lines after the words.
+`Attachments.splitPictures` / `joinPictures` move them between the text and the thumbnails.
+Test: `MistakePicturesTest.kt`.
