@@ -363,6 +363,28 @@ interface FocusDao {
     suspend fun lastEndedSessionOfTask(taskId: String): Session?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertSubtasks(l: List<Subtask>)
     @Query("DELETE FROM subtasks") suspend fun clearSubtasks()
+
+    // ----- KPIs (version 9) -----
+    @Query("SELECT * FROM kpis WHERE deletedAt IS NULL ORDER BY sortOrder, createdAt") fun observeKpis(): kotlinx.coroutines.flow.Flow<List<Kpi>>
+    @Query("SELECT * FROM kpis WHERE id = :id") suspend fun kpi(id: String): Kpi?
+    @Query("SELECT * FROM kpis WHERE id = :id") fun observeKpi(id: String): kotlinx.coroutines.flow.Flow<Kpi?>
+    @Query("SELECT * FROM kpis") suspend fun allKpis(): List<Kpi>
+    @Query("SELECT * FROM kpis WHERE projectId = :projectId AND deletedAt IS NULL") suspend fun kpisOf(projectId: String): List<Kpi>
+    @Upsert suspend fun upsertKpi(k: Kpi)
+    @Query("SELECT * FROM kpi_entries") fun observeKpiEntries(): kotlinx.coroutines.flow.Flow<List<KpiEntry>>
+    @Query("SELECT * FROM kpi_entries WHERE kpiId = :kpiId ORDER BY day") fun observeEntriesOf(kpiId: String): kotlinx.coroutines.flow.Flow<List<KpiEntry>>
+    @Query("SELECT * FROM kpi_entries WHERE kpiId = :kpiId ORDER BY day") suspend fun entriesOf(kpiId: String): List<KpiEntry>
+    @Query("SELECT * FROM kpi_entries") suspend fun allKpiEntries(): List<KpiEntry>
+    @Upsert suspend fun upsertKpiEntry(e: KpiEntry)
+    @Query("DELETE FROM kpi_entries WHERE id = :id") suspend fun deleteKpiEntry(id: String)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertKpis(l: List<Kpi>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertKpiEntries(l: List<KpiEntry>)
+    @Query("DELETE FROM kpis") suspend fun clearKpis()
+    @Query("DELETE FROM kpi_entries") suspend fun clearKpiEntries()
+
+    /** A focus or break segment overlapping [start, end) (a running one counts up to [now]), for logging past time. */
+    @Query("SELECT g.* FROM segments g JOIN sessions s ON s.id = g.sessionId WHERE g.deletedAt IS NULL AND s.deletedAt IS NULL AND g.startedAt < :end AND COALESCE(g.endedAt, :now) > :start ORDER BY g.startedAt LIMIT 1")
+    suspend fun segmentOverlapping(start: Long, end: Long, now: Long): Segment?
 }
 
 data class SubtaskTime(val subtaskId: String, val ms: Long)

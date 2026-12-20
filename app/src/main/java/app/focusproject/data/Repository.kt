@@ -503,6 +503,80 @@ class Repository(private val db: AppDatabase) {
         }
     }
 
+    // =================== KPIs ===================
+
+    suspend fun createKpi(projectId: String, habitId: String?, name: String, kind: String, negative: Boolean, unit: String, target: Double?,
+                          source: String = SRC_USER): Kpi =
+        command("createKpi", source, mapOf("name" to name, "kind" to kind, "negative" to negative)) {
+            require(name.isNotBlank()) { "A KPI needs a name" }
+            require(kind == KpiKind.YES_NO || kind == KpiKind.NUMBER) { "Unknown KPI type" }
+            require(target == null || (target.isFinite() && target >= 0)) { "The target must be a number of 0 or more" }
+            if (habitId != null) require(dao.habit(habitId)?.projectId == projectId) { "That habit is not in this project" }
+            Kpi(projectId = projectId, habitId = habitId, name = name.trim(), kind = kind, negative = negative, unit = unit.trim(),
+                target = if (kind == KpiKind.NUMBER) target else null, sortOrder = dao.kpisOf(projectId).size).also { dao.upsertKpi(it) }
+        }
+
+    /** Changes a KPI's name, habit, unit, target or direction. Its type stays (entries would not fit another). */
+    suspend fun updateKpi(k: Kpi, source: String = SRC_USER) = command("updateKpi", source, mapOf("id" to k.id, "name" to k.name)) {
+        val old = dao.kpi(k.id) ?: error("KPI not found")
+        require(k.name.isNotBlank()) { "A KPI needs a name" }
+        require(k.target == null || (k.target.isFinite() && k.target >= 0)) { "The target must be a number of 0 or more" }
+        if (k.habitId != null) require(dao.habit(k.habitId)?.projectId == old.projectId) { "That habit is not in this project" }
+        dao.upsertKpi(k.copy(name = k.name.trim(), unit = k.unit.trim(), kind = old.kind, projectId = old.projectId,
+            target = if (old.kind == KpiKind.NUMBER) k.target else null, createdAt = old.createdAt, updatedAt = now()))
+    }
+
+    /** To the recycle bin; its entries stay and come back with it. */
+    suspend fun deleteKpi(id: String, source: String = SRC_USER) = command("deleteKpi", source, mapOf("id" to id)) {
+        val k = dao.kpi(id) ?: error("KPI not found")
+        dao.upsertKpi(k.copy(deletedAt = now(), updatedAt = now()))
+    }
+
+    /** Records [value] for [day] (1 or 0 for yes or no), replacing what that day had. Null clears the day. */
+    suspend fun recordKpi(kpiId: String, day: java.time.LocalDate, value: Double?, note: String = "", source: String = SRC_USER) =
+        command("recordKpi", source, mapOf("id" to kpiId, "day" to day.toString(), "value" to value)) {
+            val k = dao.kpi(kpiId)?.takeIf { it.deletedAt == null } ?: error("KPI not found")
+            require(!day.isAfter(java.time.LocalDate.now())) { "A day in the future cannot be recorded yet" }
+            val id = KpiEntry.idOf(kpiId, day.toEpochDay())
+            if (value == null) { dao.deleteKpiEntry(id); return@command }
+            require(value.isFinite()) { "Not a number" }
+            val v = if (k.kind == KpiKind.YES_NO) (if (value > 0) 1.0 else 0.0) else value
+            dao.upsertKpiEntry(KpiEntry(id, kpiId, day.toEpochDay(), v, note.trim(), now()))
+        }
+
+    // =================== Logging time after the fact ===================
+
+    /**
+     * Records a session that happened without the timer, from [start] to [end], exactly as the timer would have:
+     * a finished session with one focus segment, waiting for its review, on the calendar like any other.
+     * Refused if it overlaps time already logged, or lies in the future.
+     */
+    suspend fun logPastSession(taskId: String, start: Long, end: Long, goal: String, subtaskId: String? = null, source: String = SRC_USER): Session =
+        command("logPastSession", source, mapOf("taskId" to taskId, "start" to start, "end" to end, "subtaskId" to subtaskId)) {
+            val t = now()
+            require(end > start) { "The end must be after the start" }
+            require(end <= t + 60_000) { "That time has not happened yet" }
+            require(end - start <= 24 * 3_600_000L) { "A session can be at most 24 hours" }
+            require(goal.isNotBlank()) { "Say what you worked on" }
+            val task = dao.task(taskId)?.takeIf { it.deletedAt == null } ?: error("Task not found")
+            if (subtaskId != null) require(dao.subtask(subtaskId)?.taskId == taskId) { "That subtask is not part of this task" }
+            dao.segmentOverlapping(start, end, t)?.let { seg ->
+                val other = dao.session(seg.sessionId)?.let { dao.task(it.taskId)?.title } ?: "another session"
+                val f = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+                error("This overlaps time already logged for \"$other\" (${f.format(java.util.Date(seg.startedAt))} to ${f.format(java.util.Date(seg.endedAt ?: t))}). Pick a time around it.")
+            }
+            val s = Session(
+                taskId = task.id, habitId = task.habitId, phaseId = task.phaseId, projectId = task.projectId,
+                mode = SessionMode.STOPWATCH, goal = goal.trim(), state = SessionState.ENDED, startedAt = start, endedAt = end,
+                focusMs = end - start, zoneId = ZoneId.systemDefault().id, lastHeartbeat = end, subtaskId = subtaskId,
+            )
+            dao.upsertSession(s)
+            dao.upsertSegment(Segment(sessionId = s.id, type = SegmentType.FOCUS, startedAt = start, endedAt = end, syncState = SyncState.PENDING))
+            if (task.status == TaskStatus.TODO) dao.upsertTask(task.copy(status = TaskStatus.DOING, updatedAt = t))
+            onSegmentsChanged?.invoke()
+            s
+        }
+
     // =================== Sessions (timer) ===================
 
     suspend fun startSession(taskId: String, mode: String, goal: String, focusMinutes: Int?, breakMinutes: Int?, source: String = SRC_USER,
@@ -966,6 +1040,7 @@ class Repository(private val db: AppDatabase) {
             out += TrashItem(TrashKind.SESSION, se.id, "Session: " + (tasks[se.taskId]?.title ?: "task"), java.text.DateFormat.getDateTimeInstance().format(java.util.Date(se.startedAt)), se.deletedAt!!, who(se.id, se.deletedAt, false))
         }
         projects.values.filter { it.deletedAt != null }.forEach { p -> out += TrashItem(TrashKind.PROJECT, p.id, p.name, "", p.deletedAt!!, who(p.id, p.deletedAt, false)) }
+        dao.allKpis().filter { it.deletedAt != null }.forEach { k -> out += TrashItem(TrashKind.KPI, k.id, k.name, habits[k.habitId]?.name ?: inProject(k.projectId), k.deletedAt!!, who(k.id, k.deletedAt, false)) }
         out.sortedByDescending { it.deletedAt }
     }
 
@@ -998,6 +1073,7 @@ class Repository(private val db: AppDatabase) {
                 dao.upsertSession(se.copy(deletedAt = null, updatedAt = t))
             }
             TrashKind.PROJECT -> dao.project(id)?.let { dao.upsertProject(it.copy(deletedAt = null, updatedAt = t)) }
+            TrashKind.KPI -> dao.kpi(id)?.let { dao.upsertKpi(it.copy(deletedAt = null, updatedAt = t)) }
         }
         Unit
     }
@@ -1014,7 +1090,7 @@ class Repository(private val db: AppDatabase) {
 
     suspend fun replaceAll(snapshot: Snapshot) {
         db.withTransaction {
-            dao.clearSubtasks(); dao.clearRewards(); dao.clearCardReviews(); dao.clearCards(); dao.clearDecks(); dao.clearDependencies()
+            dao.clearKpiEntries(); dao.clearKpis(); dao.clearSubtasks(); dao.clearRewards(); dao.clearCardReviews(); dao.clearCards(); dao.clearDecks(); dao.clearDependencies()
             dao.clearEvents(); dao.clearReviews(); dao.clearSegments(); dao.clearSessions(); dao.clearNotes()
             dao.clearTasks(); dao.clearHabits(); dao.clearPhases(); dao.clearProjects()
             dao.insertProjects(snapshot.projects); dao.insertPhases(snapshot.phases); dao.insertHabits(snapshot.habits)
@@ -1023,6 +1099,7 @@ class Repository(private val db: AppDatabase) {
             dao.insertDependencies(snapshot.dependencies); dao.insertDecks(snapshot.decks)
             dao.insertCards(snapshot.cards); dao.insertCardReviews(snapshot.cardReviews); dao.insertRewards(snapshot.rewards)
             dao.insertSubtasks(snapshot.subtasks)
+            dao.insertKpis(snapshot.kpis); dao.insertKpiEntries(snapshot.kpiEntries)
             dao.log(EventLog(source = SRC_SYSTEM, command = "restore", payload = "{\"exportedAt\":\"${snapshot.exportedAt}\"}"))
         }
         onDataChanged?.invoke()
@@ -1036,6 +1113,7 @@ class Repository(private val db: AppDatabase) {
             events = dao.allEvents(),
             dependencies = dao.allDependencies(), decks = dao.allDecks(), cards = dao.allCards(), cardReviews = dao.allCardReviews(), rewards = dao.allRewards(),
             subtasks = dao.allSubtasks(),
+            kpis = dao.allKpis(), kpiEntries = dao.allKpiEntries(),
         )
     }
 
@@ -1077,8 +1155,11 @@ data class Snapshot(
     val rewards: List<Reward> = emptyList(),
     // Version 5 (database 6).
     val subtasks: List<Subtask> = emptyList(),
+    // Version 6 (database 9).
+    val kpis: List<Kpi> = emptyList(),
+    val kpiEntries: List<KpiEntry> = emptyList(),
 ) {
-    companion object { const val SCHEMA_VERSION = 5 }
+    companion object { const val SCHEMA_VERSION = 6 }
 }
 
 /** Changes exchanged with another device, such as the Kindle companion. See docs/SYNC.md. */
@@ -1101,7 +1182,7 @@ data class SyncBatch(
 @kotlinx.serialization.Serializable
 data class SyncResult(val accepted: Int, val cursor: Long, val rescheduled: Int)
 
-enum class TrashKind(val label: String) { NOTE("Note"), CARD("Flashcard"), DECK("Deck"), TASK("Task"), HABIT("Habit"), PHASE("Phase"), SESSION("Session"), PROJECT("Project") }
+enum class TrashKind(val label: String) { NOTE("Note"), CARD("Flashcard"), DECK("Deck"), TASK("Task"), HABIT("Habit"), PHASE("Phase"), SESSION("Session"), PROJECT("Project"), KPI("KPI") }
 
 /** One deleted thing in the recycle bin. [deletedBy] says who removed it, from the event log. */
 data class TrashItem(val kind: TrashKind, val id: String, val title: String, val where: String, val deletedAt: Long, val deletedBy: String)

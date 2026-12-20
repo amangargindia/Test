@@ -181,3 +181,54 @@ data class Subtask(
     @androidx.room.ColumnInfo(defaultValue = "0") val spentMs: Long = 0,
     val doneAt: Long? = null,
 )
+
+/*
+ * Version 9: KPIs, measures you define yourself and record once a day. Additive migration.
+ */
+
+object KpiKind {
+    /** Done or not, each day. */
+    const val YES_NO = "YES_NO"
+    /** A number each day, with an optional unit and daily target. */
+    const val NUMBER = "NUMBER"
+}
+
+/**
+ * A measure you track every day, attached to a habit or to the whole project.
+ *
+ * [negative]: something to avoid. A "yes" (or any amount over [target]) is a slip; for a number without a target,
+ * a good day is zero. Otherwise [target] is the daily goal to reach. Deleted KPIs go to the recycle bin and keep
+ * their entries.
+ */
+@Serializable
+@Entity(tableName = "kpis", indices = [Index("projectId"), Index("habitId")])
+data class Kpi(
+    @PrimaryKey val id: String = newId(),
+    val projectId: String,
+    val habitId: String? = null,
+    val name: String,
+    val kind: String = KpiKind.YES_NO,
+    val negative: Boolean = false,
+    val unit: String = "",
+    val target: Double? = null,
+    val sortOrder: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null,
+)
+
+/** One day's value of a KPI: 1 or 0 for yes or no, the amount for a number. One per KPI per day. */
+@Serializable
+@Entity(tableName = "kpi_entries", indices = [Index("kpiId"), Index("day")])
+data class KpiEntry(
+    /** "<kpiId>:<day>", so recording a day again replaces it. */
+    @PrimaryKey val id: String,
+    val kpiId: String,
+    /** Days since 1970-01-01 in the phone's time zone (LocalDate.toEpochDay). */
+    val day: Long,
+    val value: Double,
+    val note: String = "",
+    val updatedAt: Long = System.currentTimeMillis(),
+) {
+    companion object { fun idOf(kpiId: String, day: Long) = "$kpiId:$day" }
+}

@@ -101,6 +101,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val subtasks: StateFlow<Map<String, List<app.focusproject.data.Subtask>>> =
         StateFlowOf(dao.observeAllSubtasks().map { l -> l.groupBy { it.taskId } }, emptyMap())
 
+    /** KPIs of every project (screens keep the active project's), and their entries by KPI. */
+    val kpis: StateFlow<List<app.focusproject.data.Kpi>> = StateFlowOf(dao.observeKpis(), emptyList())
+    val kpiEntries: StateFlow<Map<String, List<app.focusproject.data.KpiEntry>>> =
+        StateFlowOf(dao.observeKpiEntries().map { l -> l.groupBy { it.kpiId } }, emptyMap())
+
     private val uiPrefs = application.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
     /** Habits folded shut on Home and Plan; one set, so folding a habit in one place folds it in both. */
     val collapsedHabits = kotlinx.coroutines.flow.MutableStateFlow(uiPrefs.getStringSet("collapsed_habits", emptySet())!!.toSet())

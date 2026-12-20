@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.FolderSpecial
@@ -125,6 +126,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
             ) else TopAppBar(
                 title = { ProjectSwitcher(vm, nav, project) },
                 actions = {
+                    IconButton(onClick = { nav.navigate("kpis") }) { Icon(Icons.Outlined.Insights, "KPIs") }
                     IconButton(onClick = { nav.navigate(Routes.PROJECTS) }) { Icon(Icons.Outlined.FolderSpecial, "Projects") }
                     IconButton(onClick = { nav.navigate(Routes.SETTINGS) }) { Icon(Icons.Outlined.Settings, "Settings") }
                 },
@@ -172,6 +174,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
                     }
                 }
             }
+            item { KpiTodayCard(vm, nav, project?.id) }
             if (heat.any { it.second > 0 }) item {
                 SectionTitle("Last 16 weeks")
                 Box(Modifier.clickable { nav.navigate(Routes.CALENDAR) }) { Heatmap(heat, MaterialTheme.colorScheme.primary) }

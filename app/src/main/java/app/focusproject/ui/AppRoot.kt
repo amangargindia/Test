@@ -3,6 +3,9 @@ package app.focusproject.ui
 import app.focusproject.data.Repository.EarnedReward
 import app.focusproject.ui.screens.StrictSetupScreen
 import app.focusproject.ui.screens.TrashScreen
+import app.focusproject.ui.screens.KpisScreen
+import app.focusproject.ui.screens.KpiDetailScreen
+import app.focusproject.ui.screens.LogPastScreen
 import app.focusproject.ui.screens.RewardEarnedDialog
 import app.focusproject.ui.screens.RoadmapScreen
 import app.focusproject.ui.screens.AiCardsScreen
@@ -230,6 +233,11 @@ fun AppRoot(activity: MainActivity) {
             composable("start/{taskId}?sub={sub}", arguments = listOf(androidx.navigation.navArgument("sub") { nullable = true; defaultValue = null })) { e ->
                 StartSessionScreen(vm, nav, e.arguments?.getString("taskId")!!, e.arguments?.getString("sub"))
             }
+            composable("logpast/{taskId}?sub={sub}", arguments = listOf(navArgument("sub") { nullable = true; defaultValue = null })) { e ->
+                LogPastScreen(vm, nav, e.arguments?.getString("taskId")!!, e.arguments?.getString("sub"))
+            }
+            composable("kpis") { KpisScreen(vm, nav) }
+            composable("kpi/{kpiId}") { e -> KpiDetailScreen(vm, nav, e.arguments?.getString("kpiId")!!) }
             composable("review/{sessionId}") { e -> ReviewScreen(vm, nav, e.arguments?.getString("sessionId")!!) }
             composable("note/{noteId}?taskId={taskId}&title={title}&voice={voice}&ai={ai}&habitId={habitId}",
                 arguments = listOf(navArgument("taskId") { defaultValue = "" }, navArgument("title") { defaultValue = "" },

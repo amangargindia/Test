@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Coffee
 import androidx.compose.material.icons.outlined.Edit
@@ -167,6 +168,10 @@ fun StartSessionScreen(vm: AppViewModel, nav: NavHostController, taskId: String,
                     }
                 },
             ) { Icon(Icons.Outlined.PlayArrow, null); HGap(8); Text("Start") }
+            TextButton(
+                onClick = { nav.navigate("logpast/$taskId" + (subtaskId?.let { "?sub=$it" } ?: "")) },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Icon(Icons.Outlined.History, null); HGap(8); Text("Already worked on this? Log the time") }
         }
     }
 }
