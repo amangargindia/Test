@@ -17,6 +17,9 @@ import app.focusproject.data.SessionMode
 import app.focusproject.data.RewardTarget
 import app.focusproject.data.TaskStatus
 import app.focusproject.data.Unlocks
+import app.focusproject.data.KpiKind
+import app.focusproject.data.TrashKind
+import app.focusproject.kpi.KpiStats
 import app.focusproject.stats.Insights
 import app.focusproject.stats.Period
 import app.focusproject.stats.Stats
@@ -84,6 +87,7 @@ class Actions(private val app: FocusApp) {
         fun intOrNull(n: String) = longOrNull(n)?.toInt()
         fun int(n: String) = intOrNull(n) ?: throw IllegalArgumentException("Missing parameter '$n'")
         fun long(n: String) = longOrNull(n) ?: throw IllegalArgumentException("Missing parameter '$n'")
+        fun doubleOrNull(n: String) = raw(n)?.jsonPrimitive?.let { it.contentOrNull?.toDoubleOrNull() }
         fun boolOrNull(n: String) = raw(n)?.jsonPrimitive?.let { it.booleanOrNull ?: it.contentOrNull?.toBooleanStrictOrNull() }
         fun array(n: String) = raw(n)?.jsonArray ?: JsonArray(emptyList())
         fun obj(n: String) = raw(n) as? JsonObject ?: throw IllegalArgumentException("Parameter '$n' must be an object")
@@ -458,6 +462,79 @@ class Actions(private val app: FocusApp) {
             enc(repo.syncPush(batch))
         },
 
+        // ------------------------------- subtasks -------------------------------
+        Action("list_subtasks", "The checklist of a task.", listOf(s("task_id", "Task id", true)), false) { a ->
+            enc(dao.allSubtasks().filter { it.taskId == a.str("task_id") && it.deletedAt == null }.sortedBy { it.sortOrder })
+        },
+        Action("add_subtask", "Add a checklist item to a task.", listOf(s("task_id", "Task id", true), s("title", "Title", true)), true) { a ->
+            enc(repo.addSubtask(a.str("task_id"), a.str("title"), SRC_AI))
+        },
+        Action("update_subtask", "Rename a subtask or tick it off.", listOf(s("subtask_id", "Subtask id", true), s("title", "New title"), b("done", "Ticked off")), true) { a ->
+            repo.updateSubtask(a.str("subtask_id"), a.strOrNull("title"), a.boolOrNull("done"), SRC_AI); ok()
+        },
+        Action("delete_subtask", "Delete a subtask (kept in the recycle bin).", listOf(s("subtask_id", "Subtask id", true)), true) { a -> repo.deleteSubtask(a.str("subtask_id"), SRC_AI); ok() },
+
+        // ------------------------------- KPIs -------------------------------
+        Action("list_kpis", "KPIs (daily measures) of a project with their statistics: success rate, streaks, days since the last slip, totals and averages. Entries are in the kpi_entries table (day = days since 1970-01-01).",
+            listOf(s("project_id", "Project id; default the active project"), b("with_entries", "Also return every day's value")), false) { a ->
+            val pid = a.strOrNull("project_id") ?: dao.activeProject()?.id ?: throw IllegalArgumentException("No active project")
+            val today = LocalDate.now()
+            buildJsonArray {
+                dao.kpisOf(pid).filter { it.deletedAt == null }.forEach { k ->
+                    val entries = dao.entriesOf(k.id)
+                    val st = KpiStats.summary(k, entries, today, Instant.ofEpochMilli(k.createdAt).atZone(ZoneId.systemDefault()).toLocalDate())
+                    add(buildJsonObject {
+                        put("kpi", enc(k)); put("goal", KpiStats.goal(k))
+                        put("stats", buildJsonObject {
+                            put("recorded_days", st.recorded); put("good_days", st.good); put("slips", st.slips); st.rate?.let { put("success_rate", it) }
+                            put("streak", st.streak); put("best_streak", st.bestStreak); st.sinceSlip?.let { put("days_since_slip", it) }
+                            put("total", st.total); st.average?.let { put("average", it) }; st.last7?.let { put("last_7_days", it) }; st.last30?.let { put("last_30_days", it) }
+                        })
+                        entries.firstOrNull { it.day == today.toEpochDay() }?.let { put("today", it.value) }
+                        if (a.boolOrNull("with_entries") == true) putJsonArray("entries") { entries.sortedBy { it.day }.forEach { e -> add(buildJsonObject { put("date", LocalDate.ofEpochDay(e.day).toString()); put("value", e.value); if (e.note.isNotBlank()) put("note", e.note) }) } }
+                    })
+                }
+            }
+        },
+        Action("create_kpi", "Create a KPI: a daily measure. YES_NO (did it happen) or NUMBER (an amount). negative=true for something to avoid. target: daily goal for NUMBER (a limit when negative).",
+            listOf(s("name", "Name", true), s("kind", "Type", true, listOf(KpiKind.YES_NO, KpiKind.NUMBER)), b("negative", "Something to avoid"),
+                s("unit", "Unit for numbers, e.g. pages"), Param("target", "number", "Daily goal or limit (NUMBER only)"), s("habit_id", "Attach to this habit"), s("project_id", "Default the active project")), true) { a ->
+            val pid = a.strOrNull("project_id") ?: dao.activeProject()?.id ?: throw IllegalArgumentException("No active project")
+            enc(repo.createKpi(pid, a.strOrNull("habit_id"), a.str("name"), a.str("kind").uppercase(), a.boolOrNull("negative") ?: false, a.strOrNull("unit") ?: "", a.doubleOrNull("target"), SRC_AI))
+        },
+        Action("update_kpi", "Change a KPI's name, habit, unit, target or direction (its type stays).",
+            listOf(s("kpi_id", "KPI id", true), s("name", "Name"), b("negative", "Something to avoid"), s("unit", "Unit"), Param("target", "number", "Daily goal or limit; negative number removes it"), s("habit_id", "Habit id, or empty for the whole project")), true) { a ->
+            val k = dao.kpi(a.str("kpi_id")) ?: throw IllegalArgumentException("KPI not found")
+            val t = a.doubleOrNull("target")
+            repo.updateKpi(k.copy(name = a.strOrNull("name") ?: k.name, negative = a.boolOrNull("negative") ?: k.negative, unit = a.strOrNull("unit") ?: k.unit,
+                target = if (t == null) k.target else t.takeIf { it >= 0 }, habitId = a.strOrNull("habit_id")?.let { it.ifBlank { null } } ?: k.habitId), SRC_AI); ok()
+        },
+        Action("delete_kpi", "Delete a KPI (kept in the recycle bin with its entries).", listOf(s("kpi_id", "KPI id", true)), true) { a -> repo.deleteKpi(a.str("kpi_id"), SRC_AI); ok() },
+        Action("record_kpi", "Record a KPI's value for a day (1 yes / 0 no, or the amount). Replaces that day. Omit value to clear the day.",
+            listOf(s("kpi_id", "KPI id", true), Param("value", "number", "Value; omit to clear"), s("date", "YYYY-MM-DD; default today"), s("note", "Note")), true) { a ->
+            repo.recordKpi(a.str("kpi_id"), a.strOrNull("date")?.let(LocalDate::parse) ?: LocalDate.now(), a.doubleOrNull("value"), a.strOrNull("note") ?: "", SRC_AI); ok()
+        },
+
+        // ------------------------------- time worked without the timer -------------------------------
+        Action("log_past_session", "Log focus time that happened without the timer, exactly like a timed session (stats, calendar, review). Refused if it overlaps logged time or is in the future.",
+            listOf(s("task_id", "Task id", true), s("start", "Start, ISO local date-time like 2026-03-01T14:00 or epoch ms", true), s("end", "End, same format", true),
+                s("goal", "What was worked on", true), s("subtask_id", "Subtask id")), true) { a ->
+            fun t(v: String): Long = v.toLongOrNull() ?: runCatching { java.time.OffsetDateTime.parse(v).toInstant().toEpochMilli() }.getOrNull()
+                ?: java.time.LocalDateTime.parse(v).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            enc(repo.logPastSession(a.str("task_id"), t(a.str("start")), t(a.str("end")), a.str("goal"), a.strOrNull("subtask_id"), SRC_AI))
+        },
+
+        // ------------------------------- recycle bin -------------------------------
+        Action("list_trash", "Everything in the recycle bin (it is never emptied).", emptyList(), false) {
+            buildJsonArray { repo.trash().forEach { t -> add(buildJsonObject { put("kind", t.kind.name); put("id", t.id); put("title", t.title); put("where", t.where); put("deleted_at", iso(t.deletedAt)); put("deleted_by", t.deletedBy) }) } }
+        },
+        Action("restore_item", "Bring something back from the recycle bin.", listOf(s("kind", "Kind from list_trash", true, TrashKind.entries.map { it.name }), s("id", "Id", true)), true) { a ->
+            repo.restoreItem(TrashKind.valueOf(a.str("kind").uppercase()), a.str("id"), SRC_AI); ok()
+        },
+        Action("list_ai_actions", "The log of tools the in-app assistant has run, oldest first after a cursor.", listOf(i("after_id", "Return entries after this id"), i("limit", "Maximum, default 100")), false) { a ->
+            enc(dao.assistantActionsAfter(a.longOrNull("after_id") ?: 0, a.intOrNull("limit") ?: 100))
+        },
+
         // ------------------------------- safety -------------------------------
         Action("backup_now", "Write a backup now, to app storage and the chosen backup folder.", emptyList(), true) {
             val err = app.backup.backup(BackupManager.KIND_MANUAL)
@@ -470,9 +547,11 @@ class Actions(private val app: FocusApp) {
     /** Actions the current settings allow. */
     fun allowed(): List<Action> = if (app.prefs.apiAllowWrites) all else all.filter { !it.write }
 
-    suspend fun call(name: String, args: JsonObject): JsonElement {
+    fun find(name: String): Action? = byName[name]
+
+    suspend fun call(name: String, args: JsonObject, allowWrites: Boolean = app.prefs.apiAllowWrites): JsonElement {
         val a = byName[name] ?: throw NoSuchElementException("Unknown action '$name'")
-        if (a.write && !app.prefs.apiAllowWrites) throw SecurityException("Changes by AI are turned off in Settings")
+        if (a.write && !allowWrites) throw SecurityException("Changes by AI are turned off in Settings")
         return a.run(Args(args))
     }
 }

@@ -1,0 +1,294 @@
+package app.focusproject.ai
+
+import android.content.Context
+import androidx.core.content.edit
+import app.focusproject.BuildConfig
+import app.focusproject.FocusApp
+import app.focusproject.api.Actions
+import app.focusproject.data.AssistantAction
+import app.focusproject.data.AssistantChat
+import app.focusproject.study.AiSettings
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+
+/** How freely the assistant may change data. Reads are always allowed. */
+enum class AssistantMode(val label: String, val detail: String) {
+    ACT("Act on its own", "Makes the changes it thinks help, then tells you. Everything is logged and deletions go to the recycle bin."),
+    ASK("Ask before each change", "Reads freely, but shows you every change first."),
+    READ("Read only", "Looks and advises, never changes anything."),
+}
+
+/** Assistant preferences and its long-term memory about the user. */
+class AssistantPrefs(context: Context) {
+    private val sp = context.getSharedPreferences("assistant", Context.MODE_PRIVATE)
+
+    var mode: AssistantMode
+        get() = runCatching { AssistantMode.valueOf(sp.getString("mode", null) ?: "") }.getOrDefault(AssistantMode.ACT)
+        set(v) = sp.edit { putString("mode", v.name) }
+    /** Run a check-in the first time the assistant opens each day. */
+    var dailyCheckIn: Boolean
+        get() = sp.getBoolean("dailyCheckIn", true)
+        set(v) = sp.edit { putBoolean("dailyCheckIn", v) }
+    var lastCheckInDay: Long
+        get() = sp.getLong("lastCheckInDay", -1)
+        set(v) = sp.edit { putLong("lastCheckInDay", v) }
+    /** The user has seen the key pop-up and chose "Later"; ask again only when they open the assistant. */
+    var keyPromptDismissedAt: Long
+        get() = sp.getLong("keyPromptDismissedAt", 0)
+        set(v) = sp.edit { putLong("keyPromptDismissedAt", v) }
+
+    data class Memory(val id: String, val text: String, val at: Long)
+
+    var memories: List<Memory>
+        get() = runCatching {
+            Json.parseToJsonElement(sp.getString("memories", "[]")!!).jsonArray.map { e ->
+                val o = e.jsonObject
+                Memory(o["id"]!!.jsonPrimitive.content, o["text"]!!.jsonPrimitive.content, o["at"]!!.jsonPrimitive.content.toLong())
+            }
+        }.getOrDefault(emptyList())
+        set(v) = sp.edit {
+            putString("memories", buildJsonArray { v.forEach { m -> add(buildJsonObject { put("id", m.id); put("text", m.text); put("at", m.at) }) } }.toString())
+        }
+}
+
+/**
+ * The in-app assistant: a chat model that knows the app, sees all its data through the action catalogue
+ * (plus read-only SQL over every table) and acts through the same command layer as the UI. Every tool it runs
+ * is written to the assistant log; every change is also in the event log with source "ai".
+ */
+class Assistant(private val app: FocusApp, private val actions: Actions = Actions(app)) {
+    val settings = AiSettings(app)
+    val prefs = AssistantPrefs(app)
+    private val dao get() = app.repo.dao
+
+    /** What the screen shows while the assistant works. */
+    sealed class Step {
+        data class Tool(val name: String, val args: JsonObject, val ok: Boolean, val write: Boolean) : Step()
+        data class Thinking(val round: Int) : Step()
+    }
+
+    class Declined : Exception("The user declined this change")
+
+    /** Actions the assistant gets as tools. Sync plumbing and the full export are left to query_sql. */
+    private fun catalogue(): List<Actions.Action> = actions.all.filter { it.name !in HIDDEN }
+        .filter { prefs.mode != AssistantMode.READ || !it.write }
+
+    fun tools(): JsonArray = buildJsonArray {
+        catalogue().forEach { a -> add(tool(a.name, a.description, clean(a.schema()))) }
+        add(tool("remember", "Save a lasting fact about the user (goals, exam dates, preferences, what works for them). Shown to you in every future chat.",
+            buildJsonObject { put("type", "object"); put("properties", buildJsonObject { put("text", buildJsonObject { put("type", "string"); put("description", "The fact, one sentence") }) }); put("required", JsonArray(listOf(JsonPrimitive("text")))) }))
+        add(tool("forget", "Remove a saved memory that is wrong or out of date.",
+            buildJsonObject { put("type", "object"); put("properties", buildJsonObject { put("memory_id", buildJsonObject { put("type", "string") }) }); put("required", JsonArray(listOf(JsonPrimitive("memory_id")))) }))
+    }
+
+    private fun tool(name: String, description: String, params: JsonObject) = buildJsonObject {
+        put("type", "function")
+        put("function", buildJsonObject { put("name", name); put("description", description); put("parameters", params) })
+    }
+
+    /** Some services (Gemini) refuse JSON schema keywords OpenAI allows; send the common subset. */
+    private fun clean(e: JsonElement): JsonObject = cleanEl(e) as JsonObject
+    private fun cleanEl(e: JsonElement): JsonElement = when (e) {
+        is JsonObject -> JsonObject(e.filterKeys { it != "additionalProperties" }.mapValues { cleanEl(it.value) })
+        is JsonArray -> JsonArray(e.map { cleanEl(it) })
+        else -> e
+    }
+
+    suspend fun systemPrompt(): String {
+        val now = ZonedDateTime.now()
+        val overview = runCatching { actions.call("get_overview", JsonObject(emptyMap()), allowWrites = false).toString() }
+            .getOrElse { "(could not load: ${it.message})" }.let { if (it.length > OVERVIEW_CHARS) it.take(OVERVIEW_CHARS) + " ...(cut; call get_overview or query_sql for the rest)" else it }
+        val memories = prefs.memories
+        val names = catalogue().joinToString(", ") { it.name }
+        return """
+            You are the assistant inside Focus, an Android study tracker (version ${BuildConfig.VERSION_NAME}). You work for the person using this phone.
+
+            WHAT THE APP IS
+            - Hierarchy: Project > Phase > Habit > Task > Subtask. Several projects can exist; one is ACTIVE (shown in the app). A phase is a stage of a project; habits are subjects or areas inside a phase; tasks belong to a habit and can depend on other tasks (locked until a condition is met: completed, started, or N minutes spent).
+            - Time tracking: a session is focus time on one task (or subtask), Pomodoro or stopwatch. It is made of focus and break segments; every break has a reason. After a session the user reviews it: was the goal met (YES/PARTLY/NO), focus, energy and satisfaction 1 to 5, and a reflection. Time worked without the timer can be logged afterwards (log_past_session).
+            - Notes: Markdown notes, often in a task's notebook. Flashcards: decks and cards attached to tasks, scheduled with FSRS; reviews are logged. A Kindle plugin syncs cards and notes (decks named "Kindle · book").
+            - KPIs: daily measures the user records, YES_NO or NUMBER, to do or to avoid (negative), with an optional daily target or limit, attached to a project or a habit.
+            - Rewards can be attached to tasks, habits, phases and projects. A recycle bin keeps every deleted item for ever (it is never emptied). There is also a phone focus lock, calendar sync and backups, which the user runs themselves.
+
+            YOUR ACCESS
+            - You can see all of the data. The overview below is only a summary. For anything else use the tools, and for deep analysis use get_schema once and then query_sql: read-only SQLite over every table (sessions, segments, reviews, tasks, notes, cards, card_reviews, kpis, kpi_entries, event_log and the rest). Times are epoch milliseconds; the phone's time zone is ${ZoneId.systemDefault().id}. Rows with deletedAt set are in the recycle bin. If something is not in a tool, it is in the database: query it rather than say you cannot see it.
+            - Your tools: $names, remember, forget.
+            - Change mode: ${prefs.mode.label}. ${prefs.mode.detail}
+            - Every tool you run is logged where the user can see it, and every change is also in the app's event log as made by "ai". Deletions go to the recycle bin and can be restored with restore_item. There is no way to empty the recycle bin, and you must not try to get around these safeguards.
+
+            HOW TO WORK
+            - Be proactive. Before answering, look at the data that matters. When you see something that would clearly help (a task that should be done or split, a missing review, a KPI not recorded today, a habit falling behind, overdue tasks, cards piling up), do it or offer it, and say what you did. For changes that are big, hard to undo or a matter of taste, propose first.
+            - Never guess ids: read them from tool results. Prefer one tool call with many items (create_task_series, create_cards) over many calls.
+            - Analyse with numbers: compare periods, find patterns by hour, weekday, habit and break reason, and turn them into concrete advice.
+            - When you learn something lasting about the user (exam dates, goals, preferences), save it with remember.
+            - Answer in the user's language, short and clear, in Markdown. No emoji. After changes, end with a short list of what you changed.
+
+            NOW: ${now.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm"))}
+
+            WHAT YOU REMEMBER ABOUT THE USER
+            ${if (memories.isEmpty()) "(nothing yet)" else memories.joinToString("\n") { "- [${it.id}] ${it.text}" }}
+
+            OVERVIEW (JSON)
+            $overview
+        """.trimIndent()
+    }
+
+    /**
+     * Runs one user turn: appends [userText] to [history], then calls the model and its tools until it answers.
+     * [approve] is asked before each change when the mode is ASK. Returns the updated history.
+     */
+    suspend fun send(
+        chatId: String,
+        history: List<JsonObject>,
+        userText: String,
+        onStep: (Step) -> Unit = {},
+        onHistory: (List<JsonObject>) -> Unit = {},
+        approve: suspend (name: String, args: JsonObject) -> Boolean = { _, _ -> true },
+    ): List<JsonObject> {
+        val msgs = history.toMutableList()
+        msgs += buildJsonObject { put("role", "user"); put("content", userText) }
+        onHistory(msgs.toList())
+        val client = AiClient(settings)
+        val tools = tools()
+        val system = buildJsonObject { put("role", "system"); put("content", systemPrompt()) }
+        val turnStart = msgs.size - 1
+        for (round in 1..MAX_ROUNDS) {
+            onStep(Step.Thinking(round))
+            val reply = client.chat(JsonArray(listOf(system) + window(msgs, turnStart)), tools)
+            val calls = (reply["tool_calls"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+            val text = (reply["content"] as? JsonPrimitive)?.contentOrNull
+            msgs += buildJsonObject {
+                put("role", "assistant")
+                if (text != null) put("content", text) else if (calls.isEmpty()) put("content", "")
+                if (calls.isNotEmpty()) put("tool_calls", JsonArray(calls))
+            }
+            if (calls.isEmpty()) { onHistory(msgs.toList()); save(chatId, msgs); return msgs }
+            for (call in calls) {
+                val fn = call["function"]?.jsonObject ?: continue
+                val name = fn["name"]?.jsonPrimitive?.content ?: continue
+                val args = parseArgs(fn["arguments"])
+                val result = runTool(chatId, name, args, onStep, approve)
+                msgs += buildJsonObject {
+                    put("role", "tool")
+                    put("tool_call_id", call["id"]?.jsonPrimitive?.contentOrNull ?: name)
+                    put("content", if (result.length > RESULT_CHARS) result.take(RESULT_CHARS) + "\n...(cut at $RESULT_CHARS characters; narrow it with filters or query_sql with LIMIT)" else result)
+                }
+            }
+            onHistory(msgs.toList())
+            save(chatId, msgs)
+        }
+        msgs += buildJsonObject { put("role", "assistant"); put("content", "I stopped after $MAX_ROUNDS steps. Ask me to continue if there is more to do.") }
+        onHistory(msgs.toList()); save(chatId, msgs)
+        return msgs
+    }
+
+    private fun parseArgs(e: JsonElement?): JsonObject = when (e) {
+        is JsonObject -> e
+        is JsonPrimitive -> e.contentOrNull?.takeIf { it.isNotBlank() }?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() } ?: JsonObject(emptyMap())
+        else -> JsonObject(emptyMap())
+    }
+
+    /** Runs one tool and logs it. Errors go back to the model as text so it can correct itself. */
+    suspend fun runTool(chatId: String, name: String, args: JsonObject, onStep: (Step) -> Unit = {},
+                        approve: suspend (String, JsonObject) -> Boolean = { _, _ -> true }): String {
+        val action = actions.find(name)
+        val write = when (name) { "remember", "forget" -> false; else -> action?.write ?: false }
+        val started = System.currentTimeMillis()
+        var ok = true
+        val result = try {
+            if (name !in LOCAL && (action == null || name in HIDDEN)) throw IllegalArgumentException("Unknown tool '$name'")
+            if (write && prefs.mode == AssistantMode.READ) throw SecurityException("Read-only mode: changes are turned off")
+            if (write && prefs.mode == AssistantMode.ASK && !approve(name, args)) throw Declined()
+            when (name) {
+                "remember" -> {
+                    val text = args["text"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    require(text.isNotBlank()) { "Nothing to remember" }
+                    val m = AssistantPrefs.Memory("m" + System.currentTimeMillis().toString(36), text, System.currentTimeMillis())
+                    prefs.memories = (prefs.memories + m).takeLast(MAX_MEMORIES)
+                    buildJsonObject { put("ok", true); put("memory_id", m.id) }.toString()
+                }
+                "forget" -> {
+                    val id = args["memory_id"]?.jsonPrimitive?.contentOrNull
+                    val before = prefs.memories
+                    prefs.memories = before.filter { it.id != id }
+                    buildJsonObject { put("ok", before.size != prefs.memories.size) }.toString()
+                }
+                else -> actions.call(name, args, allowWrites = prefs.mode != AssistantMode.READ).toString()
+            }
+        } catch (t: Throwable) {
+            ok = false
+            buildJsonObject { put("ok", false); put("error", t.message ?: t.javaClass.simpleName) }.toString()
+        }
+        runCatching {
+            dao.logAssistantAction(AssistantAction(chatId = chatId, tool = name, args = args.toString(), result = result.take(LOG_CHARS),
+                ok = ok, write = write, durationMs = System.currentTimeMillis() - started))
+        }
+        onStep(Step.Tool(name, args, ok, write))
+        return result
+    }
+
+    /**
+     * What is sent: the conversation from a user message on, at most [WINDOW] messages; tool results from earlier
+     * turns are shortened so long chats stay within the model's limits.
+     */
+    private fun window(msgs: List<JsonObject>, turnStart: Int): List<JsonObject> {
+        var from = maxOf(0, msgs.size - WINDOW)
+        while (from < msgs.size && from < turnStart && msgs[from]["role"]?.jsonPrimitive?.contentOrNull != "user") from++
+        if (from > turnStart) from = turnStart
+        return msgs.subList(from, msgs.size).mapIndexed { i, m ->
+            val idx = from + i
+            val content = (m["content"] as? JsonPrimitive)?.contentOrNull
+            if (idx < turnStart && m["role"]?.jsonPrimitive?.contentOrNull == "tool" && content != null && content.length > OLD_RESULT_CHARS)
+                JsonObject(m + ("content" to JsonPrimitive(content.take(OLD_RESULT_CHARS) + " ...(older result shortened)")))
+            else m
+        }
+    }
+
+    private suspend fun save(chatId: String, msgs: List<JsonObject>) {
+        val old = dao.assistantChat(chatId)
+        val title = old?.title?.takeIf { it.isNotBlank() } ?: msgs.firstOrNull { it["role"]?.jsonPrimitive?.contentOrNull == "user" }
+            ?.get("content")?.jsonPrimitive?.contentOrNull?.lineSequence()?.firstOrNull()?.take(60).orEmpty()
+        dao.upsertAssistantChat(AssistantChat(id = chatId, title = title, messages = JsonArray(msgs).toString(),
+            createdAt = old?.createdAt ?: System.currentTimeMillis(), updatedAt = System.currentTimeMillis()))
+    }
+
+    companion object {
+        val HIDDEN = setOf("sync_pull", "sync_push", "export_all")
+        val LOCAL = setOf("remember", "forget")
+        const val MAX_ROUNDS = 30
+        const val WINDOW = 80
+        const val RESULT_CHARS = 24_000
+        const val OLD_RESULT_CHARS = 1_500
+        const val OVERVIEW_CHARS = 14_000
+        const val LOG_CHARS = 4_000
+        const val MAX_MEMORIES = 60
+
+        const val CHECK_IN = "Daily check-in: look at my data (today, the last 7 days, tasks, reviews still open, KPIs, flashcards due) " +
+            "and tell me where I stand and what to do today. Take care of the obvious things yourself."
+
+        fun parse(json: String): List<JsonObject> = runCatching { Json.parseToJsonElement(json).jsonArray.filterIsInstance<JsonObject>() }.getOrDefault(emptyList())
+
+        /** A short label for a tool call, for the chat and the log. */
+        fun label(name: String, args: JsonObject): String {
+            val verb = name.replace('_', ' ').replaceFirstChar { it.uppercase() }
+            val what = listOf("title", "name", "text", "goal", "query", "sql", "period").firstNotNullOfOrNull { k ->
+                (args[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull?.takeIf { it.isNotBlank() }
+            }
+            return if (what == null) verb else "$verb: ${what.replace('\n', ' ').take(70)}"
+        }
+    }
+}

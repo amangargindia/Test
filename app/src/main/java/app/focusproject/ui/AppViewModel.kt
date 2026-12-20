@@ -1,5 +1,6 @@
 package app.focusproject.ui
 
+import app.focusproject.ai.AssistantSession
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -140,4 +141,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toast(msg: String) { messages.tryEmit(msg) }
+
+    /** The assistant conversation; it lives here so it keeps running while other screens are open. */
+    val assistant by lazy { AssistantSession(app, viewModelScope) }
+    val assistantChats by lazy { StateFlowOf(dao.observeAssistantChats(), emptyList()) }
+    val assistantLog by lazy { StateFlowOf(dao.observeAssistantActions(1000), emptyList()) }
 }

@@ -274,6 +274,14 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                 }
             }
 
+            SectionTitle("AI assistant")
+            Card(Modifier.fillMaxWidth().clickable { nav.navigate("ai_settings") }) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Service, free key, what it may change, daily check-in, memory", style = MaterialTheme.typography.titleSmall)
+                    Text("Open the assistant from the sparkle icon on Home. Its activity log shows everything it did.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
             SectionTitle("AI writer")
             Card(Modifier.fillMaxWidth().clickable { nav.navigate(Routes.AI_CARDS) }) {
                 Column(Modifier.padding(16.dp)) {

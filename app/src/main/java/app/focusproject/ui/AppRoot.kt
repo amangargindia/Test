@@ -4,6 +4,9 @@ import app.focusproject.data.Repository.EarnedReward
 import app.focusproject.ui.screens.StrictSetupScreen
 import app.focusproject.ui.screens.TrashScreen
 import app.focusproject.ui.screens.KpisScreen
+import app.focusproject.ui.screens.AssistantScreen
+import app.focusproject.ui.screens.AssistantSettingsScreen
+import app.focusproject.ui.screens.AssistantLogScreen
 import app.focusproject.ui.screens.KpiDetailScreen
 import app.focusproject.ui.screens.LogPastScreen
 import app.focusproject.ui.screens.RewardEarnedDialog
@@ -237,6 +240,9 @@ fun AppRoot(activity: MainActivity) {
                 LogPastScreen(vm, nav, e.arguments?.getString("taskId")!!, e.arguments?.getString("sub"))
             }
             composable("kpis") { KpisScreen(vm, nav) }
+            composable("assistant") { AssistantScreen(vm, nav) }
+            composable("ai_settings") { AssistantSettingsScreen(vm, nav) }
+            composable("ai_log") { AssistantLogScreen(vm, nav) }
             composable("kpi/{kpiId}") { e -> KpiDetailScreen(vm, nav, e.arguments?.getString("kpiId")!!) }
             composable("review/{sessionId}") { e -> ReviewScreen(vm, nav, e.arguments?.getString("sessionId")!!) }
             composable("note/{noteId}?taskId={taskId}&title={title}&voice={voice}&ai={ai}&habitId={habitId}",

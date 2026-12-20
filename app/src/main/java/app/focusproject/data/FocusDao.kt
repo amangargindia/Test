@@ -385,6 +385,15 @@ interface FocusDao {
     /** A focus or break segment overlapping [start, end) (a running one counts up to [now]), for logging past time. */
     @Query("SELECT g.* FROM segments g JOIN sessions s ON s.id = g.sessionId WHERE g.deletedAt IS NULL AND s.deletedAt IS NULL AND g.startedAt < :end AND COALESCE(g.endedAt, :now) > :start ORDER BY g.startedAt LIMIT 1")
     suspend fun segmentOverlapping(start: Long, end: Long, now: Long): Segment?
+
+    // ---------- AI assistant ----------
+    @Query("SELECT * FROM assistant_chats ORDER BY updatedAt DESC") fun observeAssistantChats(): Flow<List<AssistantChat>>
+    @Query("SELECT * FROM assistant_chats WHERE id = :id") suspend fun assistantChat(id: String): AssistantChat?
+    @Upsert suspend fun upsertAssistantChat(c: AssistantChat)
+    @Query("DELETE FROM assistant_chats WHERE id = :id") suspend fun deleteAssistantChat(id: String)
+    @Insert suspend fun logAssistantAction(a: AssistantAction): Long
+    @Query("SELECT * FROM assistant_actions ORDER BY id DESC LIMIT :limit") fun observeAssistantActions(limit: Int): Flow<List<AssistantAction>>
+    @Query("SELECT * FROM assistant_actions WHERE id > :afterId ORDER BY id LIMIT :limit") suspend fun assistantActionsAfter(afterId: Long, limit: Int): List<AssistantAction>
 }
 
 data class SubtaskTime(val subtaskId: String, val ms: Long)

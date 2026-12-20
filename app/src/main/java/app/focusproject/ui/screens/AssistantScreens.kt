@@ -1,0 +1,574 @@
+package app.focusproject.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavHostController
+import app.focusproject.ai.AiClient
+import app.focusproject.ai.AiProvider
+import app.focusproject.ai.AiProviders
+import app.focusproject.ai.Assistant
+import app.focusproject.ai.AssistantMode
+import app.focusproject.data.AssistantAction
+import app.focusproject.study.AiChat
+import app.focusproject.study.AiSettings
+import app.focusproject.ui.AppViewModel
+import app.focusproject.ui.Gap
+import app.focusproject.ui.HGap
+import app.focusproject.ui.MarkdownView
+import app.focusproject.ui.SectionTitle
+import app.focusproject.ui.backOrHome
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.text.DateFormat
+import java.time.LocalDate
+import java.util.Date
+
+private val suggestions = listOf(
+    "Check in on my day" to Assistant.CHECK_IN,
+    "Analyse my last 30 days" to "Analyse my study over the last 30 days in depth: when, what and how well I focus, break reasons, goals met, and what I should change.",
+    "Plan my week" to "Look at my open tasks, dependencies and due dates and plan this week for me, day by day. Ask before changing anything big.",
+    "What should I do now?" to "Given the time now and my tasks, what should I work on right now and for how long?",
+    "Set up KPIs for me" to "Suggest a few KPIs that fit my project and habits, and create the ones that clearly make sense.",
+)
+
+/** The assistant chat. Opens the key pop-up when no AI key is set, and runs the daily check-in once a day. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun AssistantScreen(vm: AppViewModel, nav: NavHostController) {
+    val session = vm.assistant
+    val messages by session.messages.collectAsStateWithLifecycle()
+    val busy by session.busy.collectAsStateWithLifecycle()
+    val status by session.status.collectAsStateWithLifecycle()
+    val error by session.error.collectAsStateWithLifecycle()
+    val approval by session.approval.collectAsStateWithLifecycle()
+    val chats by vm.assistantChats.collectAsStateWithLifecycle()
+    val settings = session.assistant.settings
+    val prefs = session.assistant.prefs
+    var hasKey by remember { mutableStateOf(settings.key.isNotBlank()) }
+    var askKey by remember { mutableStateOf(!hasKey) }
+    var input by remember { mutableStateOf("") }
+    var history by remember { mutableStateOf(false) }
+    val list = rememberLazyListState()
+
+    LaunchedEffect(hasKey) {
+        val today = LocalDate.now().toEpochDay()
+        if (hasKey && prefs.dailyCheckIn && prefs.lastCheckInDay != today && messages.isEmpty() && !busy) {
+            prefs.lastCheckInDay = today
+            session.send(Assistant.CHECK_IN)
+        }
+    }
+    LaunchedEffect(messages.size, busy) { if (messages.isNotEmpty()) list.animateScrollToItem(messages.size) }
+
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Assistant") }, navigationIcon = {
+            IconButton(onClick = { nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+        }, actions = {
+            IconButton(onClick = { session.newChat() }) { Icon(Icons.Outlined.Add, "New chat") }
+            Box {
+                IconButton(onClick = { history = true }) { Icon(Icons.Outlined.History, "Earlier chats") }
+                DropdownMenu(history, { history = false }) {
+                    if (chats.isEmpty()) DropdownMenuItem(text = { Text("No earlier chats") }, onClick = { history = false }, enabled = false)
+                    chats.take(30).forEach { c ->
+                        DropdownMenuItem(text = {
+                            Column {
+                                Text(c.title.ifBlank { "Chat" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(c.updatedAt)),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }, onClick = { history = false; session.open(c) })
+                    }
+                }
+            }
+            IconButton(onClick = { nav.navigate("ai_log") }) { Icon(Icons.AutoMirrored.Outlined.ReceiptLong, "Everything the AI did") }
+            IconButton(onClick = { nav.navigate("ai_settings") }) { Icon(Icons.Outlined.Tune, "Assistant settings") }
+        })
+    }) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().imePadding()) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+                if (messages.isEmpty()) item {
+                    Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
+                        Gap(12)
+                        Text("Your study assistant", style = MaterialTheme.typography.titleLarge)
+                        Gap(4)
+                        Text("It knows the app and can see all your data: projects, tasks, sessions, reviews, notes, flashcards and KPIs. " +
+                            "Ask for analysis, plans or changes. Everything it does is logged.",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Gap(16)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            suggestions.forEach { (label, prompt) -> AssistChip(onClick = { if (hasKey) session.send(prompt) else askKey = true }, label = { Text(label) }) }
+                        }
+                        if (!hasKey) {
+                            Gap(16)
+                            Button(onClick = { askKey = true }) { Icon(Icons.Outlined.Key, null); HGap(); Text("Add a free AI key") }
+                        }
+                    }
+                }
+                items(renderable(messages)) { m -> MessageItem(m, vm) }
+                if (busy) item {
+                    Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); HGap(12)
+                        Text(status ?: "Thinking", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                error?.let { e ->
+                    item {
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(e, color = MaterialTheme.colorScheme.onErrorContainer)
+                                Row {
+                                    TextButton(onClick = { session.clearError(); nav.navigate("ai_settings") }) { Text("Check settings") }
+                                    TextButton(onClick = { session.clearError() }) { Text("Dismiss") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(input, { input = it }, Modifier.weight(1f).heightIn(max = 160.dp), placeholder = { Text("Ask or tell it what to do") }, maxLines = 6)
+                HGap()
+                if (busy) IconButton(onClick = { session.stop() }) { Icon(Icons.Outlined.Stop, "Stop") }
+                else IconButton(enabled = input.isNotBlank(), onClick = {
+                    if (!hasKey) askKey = true else { session.send(input); input = "" }
+                }) { Icon(Icons.AutoMirrored.Outlined.Send, "Send") }
+            }
+        }
+    }
+
+    if (askKey) AiKeyDialog(settings, onDismiss = { askKey = false; prefs.keyPromptDismissedAt = System.currentTimeMillis() }) {
+        askKey = false; hasKey = true
+    }
+    approval?.let { a ->
+        AlertDialog(
+            onDismissRequest = {},
+            icon = { Icon(Icons.Outlined.Edit, null) },
+            title = { Text("Allow this change?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(Assistant.label(a.name, a.args), style = MaterialTheme.typography.titleMedium)
+                    Gap()
+                    Text(pretty(a.args.toString()), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { session.answer(true) }) { Text("Allow") } },
+            dismissButton = { TextButton(onClick = { session.answer(false) }) { Text("Decline") } },
+        )
+    }
+}
+
+/** A chat line: the user's words, the assistant's answer, or one tool it ran with its result. */
+private sealed class Line {
+    data class User(val text: String) : Line()
+    data class Answer(val text: String) : Line()
+    data class Tool(val name: String, val args: JsonObject, val result: String?) : Line()
+}
+
+private fun renderable(messages: List<JsonObject>): List<Line> {
+    val results = messages.filter { it.str("role") == "tool" }.associate { (it.str("tool_call_id") ?: "") to (it.str("content") ?: "") }
+    return messages.flatMap { m ->
+        when (m.str("role")) {
+            "user" -> listOf(Line.User(m.str("content").orEmpty()).let { if (it.text == Assistant.CHECK_IN) Line.User("Daily check-in") else it })
+            "assistant" -> {
+                val tools = (m["tool_calls"] as? JsonArray).orEmpty().mapNotNull { c ->
+                    val o = c as? JsonObject ?: return@mapNotNull null
+                    val fn = o["function"] as? JsonObject ?: return@mapNotNull null
+                    val args = when (val a = fn["arguments"]) {
+                        is JsonObject -> a
+                        is JsonPrimitive -> runCatching { Json.parseToJsonElement(a.content).jsonObject }.getOrDefault(JsonObject(emptyMap()))
+                        else -> JsonObject(emptyMap())
+                    }
+                    Line.Tool(fn.str("name").orEmpty(), args, results[o.str("id")])
+                }
+                listOfNotNull(m.str("content")?.takeIf { it.isNotBlank() }?.let { Line.Answer(it) }) + tools
+            }
+            else -> emptyList()
+        }
+    }
+}
+
+private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
+
+private fun failed(result: String?): Boolean = result != null && runCatching {
+    (Json.parseToJsonElement(result) as? JsonObject)?.get("ok")?.jsonPrimitive?.booleanOrNull == false
+}.getOrDefault(false)
+
+private fun pretty(json: String): String = runCatching {
+    Json { prettyPrint = true }.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), Json.parseToJsonElement(json))
+}.getOrDefault(json)
+
+@Composable
+private fun MessageItem(line: Line, vm: AppViewModel) {
+    when (line) {
+        is Line.User -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.End) {
+            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(16.dp), modifier = Modifier.widthIn(max = 320.dp)) {
+                Text(line.text, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+        }
+        is Line.Answer -> MarkdownView(line.text, Modifier.fillMaxWidth().padding(vertical = 6.dp), previews = vm.app.links)
+        is Line.Tool -> ToolLine(line.name, line.args, line.result)
+    }
+}
+
+@Composable
+private fun ToolLine(name: String, args: JsonObject, result: String?, write: Boolean? = null, at: Long? = null) {
+    var open by remember { mutableStateOf(false) }
+    val bad = failed(result)
+    val isWrite = write ?: (name !in setOf("remember", "forget") && (name.startsWith("create") || name.startsWith("update") || name.startsWith("delete") ||
+        name.startsWith("set") || name.startsWith("add") || name.startsWith("record") || name.startsWith("log_") || name.startsWith("restore") ||
+        name.startsWith("start") || name.startsWith("end") || name.startsWith("submit") || name.startsWith("move") || name.startsWith("review") ||
+        name.startsWith("edit") || name.startsWith("select") || name.startsWith("activate") || name.startsWith("complete") || name.startsWith("resume") || name == "backup_now"))
+    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp).clip8().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)).clickable { open = !open }.padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(when { bad -> Icons.Outlined.ErrorOutline; isWrite -> Icons.Outlined.Edit; else -> Icons.Outlined.Search }, null, Modifier.size(16.dp),
+                tint = if (bad) MaterialTheme.colorScheme.error else if (isWrite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+            HGap(8)
+            Text(Assistant.label(name, args), style = MaterialTheme.typography.bodySmall, maxLines = if (open) 4 else 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f), color = if (bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+            at?.let { Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (result == null && at == null) { HGap(6); CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp) }
+        }
+        if (open) {
+            Gap(4)
+            Text("Input", style = MaterialTheme.typography.labelSmall)
+            Text(pretty(args.toString()).take(3000), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+            result?.let {
+                Gap(4)
+                Text("Result", style = MaterialTheme.typography.labelSmall)
+                Text(pretty(it).take(4000), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+private fun Modifier.clip8() = this.clip(RoundedCornerShape(8.dp))
+
+/**
+ * Asks for an AI key, suggesting free services and how to get a key from each. [onSaved] runs once a key
+ * has been checked against the service and saved.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AiKeyDialog(settings: AiSettings, onDismiss: () -> Unit, onSaved: () -> Unit) {
+    val ctx = LocalContext.current
+    var provider by remember { mutableStateOf(AiProviders.of(settings.baseUrl).takeIf { settings.key.isNotBlank() } ?: AiProviders.GEMINI) }
+    var key by remember { mutableStateOf("") }
+    var testing by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = { if (!testing) onDismiss() },
+        icon = { Icon(Icons.Outlined.AutoAwesome, null) },
+        title = { Text("Connect an AI") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("The assistant needs an AI key (a password for an AI service). You can get one for free in about two minutes. Pick a service:",
+                    style = MaterialTheme.typography.bodyMedium)
+                Gap(8)
+                AiProviders.all.forEach { p ->
+                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { provider = p },
+                        colors = CardDefaults.cardColors(containerColor = if (p == provider) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
+                        Column(Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(p == provider, { provider = p })
+                                Text(p.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                Text(if (p.free) "Free" else "Paid", style = MaterialTheme.typography.labelMedium,
+                                    color = if (p.free) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (p == provider) {
+                                Text(p.steps, style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(p.keyPage))) } }) {
+                                    Icon(Icons.Outlined.OpenInNew, null, Modifier.size(16.dp)); HGap(6); Text(if (p.free) "Get a free key" else "Get a key")
+                                }
+                            }
+                        }
+                    }
+                }
+                Gap(8)
+                OutlinedTextField(key, { key = it; problem = null }, Modifier.fillMaxWidth(), label = { Text("Paste the key here") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                Text("Kept on this phone only, never in backups. Each person (for example a friend using the same app) uses their own key.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                problem?.let { Gap(6); Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = key.isNotBlank() && !testing, onClick = {
+                testing = true; problem = null
+                val old = Triple(settings.baseUrl, settings.model, settings.key)
+                settings.baseUrl = provider.baseUrl; settings.model = provider.model; settings.key = key
+                scope.launch {
+                    val err = runCatching { AiChat(settings).complete("Reply with the word OK.", "Test", json = false) }.exceptionOrNull()
+                    testing = false
+                    if (err == null) onSaved()
+                    else {
+                        settings.baseUrl = old.first; settings.model = old.second; settings.key = old.third
+                        problem = "That did not work: ${err.message}"
+                    }
+                }
+            }) { Text(if (testing) "Checking" else "Save and check") }
+        },
+        dismissButton = { TextButton(enabled = !testing, onClick = onDismiss) { Text("Later") } },
+    )
+}
+
+/** Service, key, model, how freely it may act, the daily check-in and what it remembers. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun AssistantSettingsScreen(vm: AppViewModel, nav: NavHostController) {
+    val a = vm.assistant.assistant
+    val settings = a.settings
+    val prefs = a.prefs
+    var url by remember { mutableStateOf(settings.baseUrl) }
+    var model by remember { mutableStateOf(settings.model) }
+    var key by remember { mutableStateOf(settings.key) }
+    var showKey by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(prefs.mode) }
+    var checkIn by remember { mutableStateOf(prefs.dailyCheckIn) }
+    var memories by remember { mutableStateOf(prefs.memories) }
+    var models by remember { mutableStateOf<List<String>>(emptyList()) }
+    var modelMenu by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+    var keyDialog by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun save() { settings.baseUrl = url; settings.model = model; settings.key = key; prefs.mode = mode; prefs.dailyCheckIn = checkIn }
+
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Assistant settings") }, navigationIcon = {
+            IconButton(onClick = { save(); nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+        }, actions = { TextButton(onClick = { save(); vm.toast("Saved") }) { Text("Save") } })
+    }) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            SectionTitle("AI service")
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Used by the assistant and the card writer. ${AiProviders.of(url)?.name ?: "Custom service"}" +
+                        if (key.isBlank()) ", no key yet." else ".", style = MaterialTheme.typography.bodyMedium)
+                    OutlinedButton(onClick = { keyDialog = true }) { Icon(Icons.Outlined.Key, null); HGap(); Text(if (key.isBlank()) "Add a free key" else "Change service or key") }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AiProviders.all.forEach { p -> FilterChip(url.trimEnd('/') == p.baseUrl, { url = p.baseUrl; model = p.model }, label = { Text(p.name) }) }
+                    }
+                    OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), label = { Text("Address") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                    Box {
+                        OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("Model") }, singleLine = true)
+                        DropdownMenu(modelMenu, { modelMenu = false }) {
+                            models.take(200).forEach { m -> DropdownMenuItem(text = { Text(m) }, onClick = { model = m; modelMenu = false }) }
+                        }
+                    }
+                    OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("API key") }, singleLine = true,
+                        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        trailingIcon = { IconButton(onClick = { showKey = !showKey }) { Icon(if (showKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, "Show key") } })
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(enabled = !busy && key.isNotBlank(), onClick = {
+                            save(); busy = true; note = null
+                            scope.launch {
+                                runCatching { AiClient(settings).models() }.fold({ models = it; modelMenu = it.isNotEmpty(); note = "${it.size} models" }, { note = it.message })
+                                busy = false
+                            }
+                        }) { Text("Load models") }
+                        HGap()
+                        OutlinedButton(enabled = !busy && key.isNotBlank(), onClick = {
+                            save(); busy = true; note = null
+                            scope.launch {
+                                note = runCatching { AiChat(settings).complete("Reply with the word OK.", "Test", json = false) }.fold({ "Works: $it".take(80) }, { "Did not work. ${it.message}" })
+                                busy = false
+                            }
+                        }) { Text("Test") }
+                        if (busy) { HGap(); CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }
+                    }
+                    note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+
+            SectionTitle("What it may do")
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(8.dp)) {
+                    AssistantMode.entries.forEach { m ->
+                        Row(Modifier.fillMaxWidth().clickable { mode = m }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(mode == m, { mode = m })
+                            Column(Modifier.weight(1f)) {
+                                Text(m.label, style = MaterialTheme.typography.bodyLarge)
+                                Text(m.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    Text("It can always read everything. Every tool it runs is in the activity log, every change is also in the app's history, " +
+                        "and deleted things stay in the recycle bin.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(8.dp))
+                    TextButton(onClick = { nav.navigate("ai_log") }) { Icon(Icons.AutoMirrored.Outlined.ReceiptLong, null); HGap(); Text("Open the activity log") }
+                }
+            }
+
+            SectionTitle("Daily check-in")
+            Card(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().clickable { checkIn = !checkIn }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Check in the first time I open it each day")
+                        Text("It looks at your day, takes care of the obvious and tells you what to do next.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checkIn, { checkIn = it })
+                }
+            }
+
+            SectionTitle("What it remembers about you")
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    if (memories.isEmpty()) Text("Nothing yet. It saves lasting facts you tell it, like exam dates and goals.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    memories.forEach { m ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(m.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            IconButton(onClick = { prefs.memories = prefs.memories.filter { it.id != m.id }; memories = prefs.memories }) { Icon(Icons.Outlined.Delete, "Forget") }
+                        }
+                    }
+                }
+            }
+            Gap(24)
+        }
+    }
+    if (keyDialog) AiKeyDialog(settings, onDismiss = { keyDialog = false }) {
+        keyDialog = false; url = settings.baseUrl; model = settings.model; key = settings.key; vm.toast("Key saved")
+    }
+}
+
+/** Every tool the assistant ran, newest first: what it read and what it changed. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AssistantLogScreen(vm: AppViewModel, nav: NavHostController) {
+    val log by vm.assistantLog.collectAsStateWithLifecycle()
+    val chats by vm.assistantChats.collectAsStateWithLifecycle()
+    var filter by remember { mutableStateOf("all") }
+    val shown = remember(log, filter) {
+        when (filter) { "changes" -> log.filter { it.write }; "errors" -> log.filter { !it.ok }; else -> log }
+    }
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("AI activity") }, navigationIcon = {
+            IconButton(onClick = { nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+        })
+    }) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+            item {
+                Text("Everything the assistant looked at or changed. Changes are also in the app's history as made by the AI, " +
+                    "and anything it deleted is in the recycle bin.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+                    FilterChip(filter == "all", { filter = "all" }, label = { Text("All (${log.size})") })
+                    FilterChip(filter == "changes", { filter = "changes" }, label = { Text("Changes (${log.count { it.write }})") })
+                    FilterChip(filter == "errors", { filter = "errors" }, label = { Text("Errors (${log.count { !it.ok }})") })
+                }
+            }
+            if (shown.isEmpty()) item { Text("Nothing yet.", style = MaterialTheme.typography.bodyMedium) }
+            var lastDay: LocalDate? = null
+            shown.forEach { a ->
+                val day = java.time.Instant.ofEpochMilli(a.at).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                if (day != lastDay) {
+                    lastDay = day
+                    item(key = "d${a.id}") { SectionTitle(DateFormat.getDateInstance(DateFormat.FULL).format(Date(a.at))) }
+                }
+                item(key = a.id) {
+                    val args = runCatching { Json.parseToJsonElement(a.args).jsonObject }.getOrDefault(JsonObject(emptyMap()))
+                    Column {
+                        ToolLine(a.tool, args, a.result, a.write, a.at)
+                        chats.firstOrNull { it.id == a.chatId }?.let { c ->
+                            Text("In: ${c.title.ifBlank { "Chat" }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 10.dp, bottom = 4.dp).clickable { vm.assistant.open(c); nav.navigate("assistant") })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

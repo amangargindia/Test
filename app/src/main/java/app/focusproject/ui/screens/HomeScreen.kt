@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.FolderSpecial
@@ -112,6 +113,12 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
     androidx.activity.compose.BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
     fun select(id: String) { selected = if (id in selected) selected - id else selected + id }
 
+    // Once, if no AI key is set: offer the assistant and show where to get a free key.
+    var aiPrompt by remember { mutableStateOf(vm.assistant.assistant.settings.key.isBlank() && vm.assistant.assistant.prefs.keyPromptDismissedAt == 0L) }
+    if (aiPrompt) AiKeyDialog(vm.assistant.assistant.settings, onDismiss = {
+        aiPrompt = false; vm.assistant.assistant.prefs.keyPromptDismissedAt = System.currentTimeMillis()
+    }) { aiPrompt = false; vm.assistant.assistant.prefs.keyPromptDismissedAt = System.currentTimeMillis(); nav.navigate("assistant") }
+
     Scaffold(
         topBar = {
             if (selected.isNotEmpty()) app.focusproject.ui.TaskSelectionBar(selected.size,
@@ -126,6 +133,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
             ) else TopAppBar(
                 title = { ProjectSwitcher(vm, nav, project) },
                 actions = {
+                    IconButton(onClick = { nav.navigate("assistant") }) { Icon(Icons.Outlined.AutoAwesome, "Assistant") }
                     IconButton(onClick = { nav.navigate("kpis") }) { Icon(Icons.Outlined.Insights, "KPIs") }
                     IconButton(onClick = { nav.navigate(Routes.PROJECTS) }) { Icon(Icons.Outlined.FolderSpecial, "Projects") }
                     IconButton(onClick = { nav.navigate(Routes.SETTINGS) }) { Icon(Icons.Outlined.Settings, "Settings") }

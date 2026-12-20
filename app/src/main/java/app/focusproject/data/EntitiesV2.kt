@@ -232,3 +232,35 @@ data class KpiEntry(
 ) {
     companion object { fun idOf(kpiId: String, day: Long) = "$kpiId:$day" }
 }
+
+/*
+ * Schema version 10: the in-app AI assistant. Its chats, and a log of every tool it ran (reads and changes),
+ * so the user can always see what the AI looked at and what it did.
+ */
+
+/** One conversation with the assistant; [messages] is the OpenAI-format message list as JSON (no system prompt). */
+@Serializable
+@Entity(tableName = "assistant_chats")
+data class AssistantChat(
+    @PrimaryKey val id: String = newId(),
+    val title: String = "",
+    val messages: String = "[]",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+/** One tool call made by the assistant. Changes are also in the event log with source "ai". */
+@Serializable
+@Entity(tableName = "assistant_actions", indices = [Index("chatId"), Index("at")])
+data class AssistantAction(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val at: Long = System.currentTimeMillis(),
+    val chatId: String,
+    val tool: String,
+    val args: String,
+    val result: String,
+    val ok: Boolean,
+    /** True when the tool changes data. */
+    val write: Boolean,
+    val durationMs: Long = 0,
+)
