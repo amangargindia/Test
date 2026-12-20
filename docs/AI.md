@@ -121,3 +121,13 @@ listed under it to tick. Without the AI writer, the selection (or the title) bec
 
 Write with AI on a card that has a question but no answer now answers the question (a Concept card), instead of
 returning nothing.
+
+## Several cards and pages as context in Explain to AI
+
+Explain to AI writes one card unless you ask for more ("make 5 cards on metric length units") or name several
+things; then it writes that many, at most 15, listed under the editor to tick.
+
+"Attach page" adds HTML pages as context: an HTML file from the phone, a page source, or a page attached to the
+note the card comes from. Their readable text (for script-only artifacts, the script text) goes to the AI, which
+takes its facts from it; with a page attached, the description may stay empty. Several pages share about 12,000
+characters. Code: `study/PageText.kt`.

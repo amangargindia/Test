@@ -108,8 +108,8 @@ class CardWriter(private val settings: AiSettings) {
     }
 
     /** Like [explain], but keeps every card the AI wrote (it sometimes splits a big idea into several). */
-    suspend fun explainAll(description: String, kind: CardKind, topic: String? = null): List<Draft> {
-        val content = AiChat(settings).complete(explainPrompt(kind), explainUserPrompt(description, topic))
+    suspend fun explainAll(description: String, kind: CardKind, topic: String? = null, material: String? = null): List<Draft> {
+        val content = AiChat(settings).complete(explainPrompt(kind), explainUserPrompt(description, topic, material))
         return parseCards(content).ifEmpty { throw Failed("The AI found nothing to make a card from") }
     }
 
@@ -128,7 +128,9 @@ class CardWriter(private val settings: AiSettings) {
 
         fun explainPrompt(kind: CardKind) = """
             A student tells you, in their own words and often through speech recognition, a fact, idea or skill
-            they want a flashcard about. Work out what they mean and write exactly one flashcard.
+            they want flashcards about. Work out what they mean. Write one flashcard, unless they ask for a number of
+            cards or for several things (a list, a range, "and so on"): then write that many, one idea per card, at most 15.
+            When they attach material (pages), take the facts from it.
             Correct obvious speech recognition mistakes. Keep the front short and clear; keep the back focused.
 
             Kind of card: ${kind.label}
@@ -154,9 +156,10 @@ class CardWriter(private val settings: AiSettings) {
             {"cards": [{"front": "...", "back": "...", "reverse": false}]}
         """.trimIndent()
 
-        fun explainUserPrompt(description: String, topic: String?) = buildString {
+        fun explainUserPrompt(description: String, topic: String?, material: String? = null) = buildString {
             if (!topic.isNullOrBlank()) append("Topic: ").append(topic.trim()).append("\n\n")
-            append("What the card is about:\n").append(description.trim())
+            append("What the cards are about:\n").append(description.trim().ifEmpty { "The most important facts in the attached material." })
+            if (!material.isNullOrBlank()) append("\n\nAttached material:\n").append(material.trim())
         }
 
         fun noteUserPrompt(title: String, body: String, topic: String?) = buildString {

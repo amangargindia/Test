@@ -35,6 +35,8 @@ import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SwapHoriz
@@ -499,6 +501,37 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
             writing = false
         }
     }
+    // Pages attached as context for "Explain to AI": (name, readable text).
+    var material by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    fun attachText(name: String, html: String) {
+        val text = app.focusproject.study.PageText.extract(html)
+        if (text.isBlank()) { vm.toast("Nothing readable in $name"); return }
+        material = material.filter { it.first != name } + (name to text)
+    }
+    val pageFile = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) aiScope.launch {
+            runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val name = ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null } ?: "Page"
+                    name to (ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().take(3_000_000).toByteArray().decodeToString() } ?: "")
+                }
+            }.onSuccess { (n, html) -> attachText(n, html) }.onFailure { vm.toast("Could not read the file: ${it.message}") }
+        }
+    }
+    val allSources by vm.sources.collectAsStateWithLifecycle()
+    var cardNote by remember { mutableStateOf<app.focusproject.data.Note?>(null) }
+    LaunchedEffect(noteId) { cardNote = noteId?.let { vm.repo.dao.note(it) } }
+    // Pages already in the app: page sources, and the pages of the note this card comes from.
+    val pageChoices = remember(allSources, cardNote) {
+        cardNote?.body?.let { app.focusproject.ui.notePages(it) }.orEmpty() +
+            allSources.filter { SourceFiles.isPage(it) }.map { it.title to "sources/${it.file}" }
+    }
+    fun attachStored(name: String, path: String) = aiScope.launch {
+        runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { java.io.File(ctx.filesDir, path).readText() } }
+            .onSuccess { attachText(name, it) }.onFailure { vm.toast("Could not read $name") }
+    }
     var explainOpen by remember { mutableStateOf(cardId == "new") }
     var explainText by remember { mutableStateOf("") }
     var explaining by remember { mutableStateOf<app.focusproject.study.CardKind?>(null) }
@@ -507,10 +540,10 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
         val ai = app.focusproject.study.AiSettings(vm.app)
         if (!ai.ready) { vm.toast("Set up the AI writer first"); nav.navigate(Routes.AI_CARDS); return }
         val what = explainText.ifBlank { listOf(front.text, back.text).filter { it.isNotBlank() }.joinToString("\n") }
-        if (what.isBlank()) { vm.toast("Say or type what the card is about first"); return }
+        if (what.isBlank() && material.isEmpty()) { vm.toast("Say or type what the card is about, or attach a page, first"); return }
         explaining = kind
         aiScope.launch {
-            runCatching { app.focusproject.study.CardWriter(ai).explainAll(what, kind, task?.let { taskById[it]?.title }) }
+            runCatching { app.focusproject.study.CardWriter(ai).explainAll(what, kind, task?.let { taskById[it]?.title }, app.focusproject.study.PageText.combine(material)) }
                 .onSuccess { takeDrafts(it) }
                 .onFailure { vm.toast("The AI writer did not work. ${it.message}") }
             explaining = null
@@ -547,7 +580,9 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
                 Text(if (front0.isNullOrBlank()) "The AI is reading the note and writing cards" else "The AI is writing cards from the selected text",
                     style = MaterialTheme.typography.bodyMedium)
             }
-            ExplainToAi(explainOpen, { explainOpen = it }, explainText, { explainText = it }, explaining, ::explainWithAi)
+            ExplainToAi(explainOpen, { explainOpen = it }, explainText, { explainText = it }, explaining, ::explainWithAi,
+                attached = material.map { it.first }, choices = pageChoices, onPickFile = { pageFile.launch(arrayOf("text/html", "application/xhtml+xml", "*/*")) },
+                onPick = { (n, p) -> attachStored(n, p) }, onRemove = { n -> material = material.filter { it.first != n } })
             Gap(8)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Front", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
@@ -725,6 +760,8 @@ fun StudyScreen(vm: AppViewModel, nav: NavHostController, scope: String) {
 private fun ExplainToAi(
     open: Boolean, onOpen: (Boolean) -> Unit, text: String, onText: (String) -> Unit,
     busy: app.focusproject.study.CardKind?, onMake: (app.focusproject.study.CardKind) -> Unit,
+    attached: List<String> = emptyList(), choices: List<Pair<String, String>> = emptyList(), onPickFile: () -> Unit = {},
+    onPick: (Pair<String, String>) -> Unit = {}, onRemove: (String) -> Unit = {},
 ) {
     androidx.compose.material3.OutlinedCard(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clickable { onOpen(!open) }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -734,12 +771,28 @@ private fun ExplainToAi(
             Text(if (open) "Hide" else "Show", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
         if (open) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
-            Text("Say what fact or idea the card is about, then pick the kind of card. The AI fills in the front and back for you to check.",
+            Text("Say what the card is about (or ask for several: \"make 5 cards on...\"), attach pages if you like, then pick the kind of card. The AI fills in the cards for you to check.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Gap(8)
             OutlinedTextField(text, onText, placeholder = { Text("For example: the chain rule for derivatives") }, minLines = 2,
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = "What the card is about" })
-            Gap(8)
+            // Pages as context: the AI takes its facts from them.
+            var menu by remember { mutableStateOf(false) }
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                attached.forEach { n -> androidx.compose.material3.InputChip(true, { onRemove(n) }, label = { Text(n, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = { Icon(Icons.Outlined.Code, null, Modifier.size(16.dp)) },
+                    trailingIcon = { Icon(androidx.compose.material.icons.Icons.Outlined.Clear, "Remove $n", Modifier.size(16.dp)) }) }
+                Box {
+                    TextButton(onClick = { menu = true }) { Icon(Icons.Outlined.AttachFile, null, Modifier.size(18.dp)); HGap(4); Text("Attach page") }
+                    androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Choose an HTML file") }, leadingIcon = { Icon(Icons.Outlined.AttachFile, null) },
+                            onClick = { menu = false; onPickFile() })
+                        choices.forEach { c -> androidx.compose.material3.DropdownMenuItem(text = { Text(c.first.ifBlank { "Page" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = { Icon(Icons.Outlined.Code, null) }, onClick = { menu = false; onPick(c) }) }
+                    }
+                }
+            }
+            Gap(4)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 app.focusproject.study.CardKind.entries.forEach { kind ->
                     FilledTonalButton(onClick = { if (busy == null) onMake(kind) }, enabled = busy == null || busy == kind) {

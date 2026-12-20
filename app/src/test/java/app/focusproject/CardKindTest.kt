@@ -16,10 +16,10 @@ class CardKindTest {
             val p = CardWriter.explainPrompt(k)
             assertTrue(p.contains("Kind of card: ${k.label}"))
             assertTrue(p.contains(k.instruction))
-            assertTrue(p.contains("exactly one flashcard"))
+            assertTrue(p.contains("Write one flashcard, unless they ask for a number of"))
         }
         val u = CardWriter.explainUserPrompt("  the chain rule ", "Calculus")
-        assertEquals("Topic: Calculus\n\nWhat the card is about:\nthe chain rule", u)
+        assertEquals("Topic: Calculus\n\nWhat the cards are about:\nthe chain rule", u)
     }
 
     @Test fun notePromptCarriesTitleTopicAndTrimsLongNotes() {
