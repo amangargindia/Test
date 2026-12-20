@@ -223,7 +223,7 @@ fun LogDetailScreen(vm: AppViewModel, nav: NavHostController, sessionId: String)
                         Column(Modifier.weight(1f)) {
                             Text("${if (isBreak) "Break" else "Focus"} · ${formatDuration((seg.endedAt ?: System.currentTimeMillis()) - seg.startedAt)}", style = MaterialTheme.typography.titleSmall)
                             Text("${formatTime(seg.startedAt)} to ${seg.endedAt?.let { formatTime(it) } ?: "now"}", style = MaterialTheme.typography.bodySmall)
-                            if (isBreak) Text(BreakReason.of(seg.reasonCategory)?.label?.let { it + if (seg.reasonText.isNotBlank()) ": ${seg.reasonText}" else "" } ?: "No reason",
+                            if (isBreak) Text(app.focusproject.data.BreakReasons.label(seg.reasonCategory)?.let { it + if (seg.reasonText.isNotBlank()) ": ${seg.reasonText}" else "" } ?: "No reason",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (seg.endedAt != null) {
@@ -254,7 +254,7 @@ fun LogDetailScreen(vm: AppViewModel, nav: NavHostController, sessionId: String)
     )
     editSeg?.let { seg -> SegmentTimeDialog(seg, onDismiss = { editSeg = null }) { a, b -> editSeg = null; vm.run { vm.repo.editSegmentTimes(seg.id, a, b) } } }
     reasonSeg?.let { seg ->
-        BreakReasonDialog("Break reason", BreakReason.of(seg.reasonCategory), "Save", onDismiss = { reasonSeg = null }) { r, t ->
+        BreakReasonDialog("Break reason", seg.reasonCategory, "Save", onDismiss = { reasonSeg = null }) { r, t ->
             reasonSeg = null; vm.run { vm.repo.setBreakReason(seg.id, r, t) }
         }
     }

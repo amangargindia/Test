@@ -63,6 +63,15 @@ class Prefs(context: Context) {
     var driveEveryHours: Int
         get() = sp.getInt("driveEveryHours", 6)
         set(v) { sp.edit { putInt("driveEveryHours", v) }; bump() }
+    /** The user's own break reasons, as JSON (see [BreakReasons]). */
+    var customBreakReasons: String
+        get() = sp.getString("customBreakReasons", "") ?: ""
+        set(v) { sp.edit { putString("customBreakReasons", v) }; bump() }
+    /** Built-in break reasons taken off the list. */
+    var hiddenBreakReasons: Set<String>
+        get() = sp.getStringSet("hiddenBreakReasons", emptySet())?.toSet() ?: emptySet()
+        set(v) { sp.edit { putStringSet("hiddenBreakReasons", v) }; bump() }
+
     var driveWifiOnly: Boolean
         get() = sp.getBoolean("driveWifiOnly", false)
         set(v) { sp.edit { putBoolean("driveWifiOnly", v) }; bump() }

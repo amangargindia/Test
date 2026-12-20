@@ -49,6 +49,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
+        app.focusproject.data.BreakReasons.init(prefs)
         BackupManager.preUpdateCopy(this, prefs)
         db = AppDatabase.build(this)
         repo = Repository(db).also { r -> r.deviceId = prefs.deviceId; r.fsrsParams = { prefs.fsrsParams() } }

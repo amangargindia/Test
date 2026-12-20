@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteDatabase
 import app.focusproject.BuildConfig
 import app.focusproject.FocusApp
 import app.focusproject.backup.BackupManager
+import app.focusproject.data.BreakReasons
 import app.focusproject.data.SyncBatch
 import app.focusproject.data.Source
 import app.focusproject.data.Mistake
@@ -197,7 +198,7 @@ class Actions(private val app: FocusApp) {
             putJsonArray("by_hour_minutes") { d.byHour.forEach { add(JsonPrimitive(it / 60_000)) } }
             putJsonArray("avg_by_weekday_minutes") { d.byWeekday.forEach { (w, ms) -> add(buildJsonObject { put("weekday", w.name); put("minutes", ms / 60_000) }) } }
             putJsonArray("session_lengths") { d.lengths.forEach { (l, n) -> add(buildJsonObject { put("bucket", l); put("sessions", n) }) } }
-            putJsonArray("break_reasons") { r.breakReasons.forEach { (k, n, ms) -> add(buildJsonObject { put("reason", k); put("count", n); put("minutes", ms / 60_000) }) } }
+            putJsonArray("break_reasons") { r.breakReasons.forEach { (k, n, ms) -> add(buildJsonObject { put("reason", k); put("label", BreakReasons.label(k) ?: k); put("count", n); put("minutes", ms / 60_000) }) } }
             put("goal_outcomes", buildJsonObject { d.goalCounts.forEach { (k, v) -> put(k, v) } })
             put("tasks_completed", d.tasksCompleted)
             d.cardRetention?.let { put("flashcard_recall", it); put("flashcard_reviews", d.cardReviews) }
@@ -238,7 +239,8 @@ class Actions(private val app: FocusApp) {
         }
     }
 
-    private val reasons = BreakReason.entries.map { it.name }
+    /** Built-in reason keys; the user's own reasons are accepted by name too (see list_break_reasons). */
+    private val reasonHelp = "A built-in key (REST, FOOD, DISTRACTION, PHONE, INTERRUPTION, POMODORO, OTHER) or the name of one of the user's own reasons from list_break_reasons"
 
     val all: List<Action> = listOf(
         // ------------------------------- reading -------------------------------
@@ -385,14 +387,18 @@ class Actions(private val app: FocusApp) {
             app.timer.start(a.str("task_id"), mode, a.str("goal"), a.intOrNull("focus_minutes") ?: app.prefs.defaultFocusMinutes, a.intOrNull("break_minutes") ?: app.prefs.defaultBreakMinutes, SRC_AI)
             timerJson()
         },
-        Action("start_break", "Pause the running session for a break.", listOf(s("reason", "Why", enum = reasons)), true) { a ->
-            app.timer.startBreak(a.strOrNull("reason")?.let { BreakReason.of(it) }, source = SRC_AI); timerJson()
+        Action("list_break_reasons", "The break reasons the user can choose: built-in ones and their own from Settings, with keys and whether each counts as a distraction.", emptyList(), false) {
+            buildJsonObject { putJsonArray("reasons") { BreakReasons.selectable().forEach { o -> add(buildJsonObject {
+                put("key", o.key); put("name", o.label); put("distraction", BreakReasons.isDistraction(o.key)) }) } } }
         },
-        Action("resume_focus", "End the break and return to focus. The break reason is required.", listOf(s("reason", "Why the break happened", true, reasons), s("note", "Free text")), true) { a ->
-            app.timer.resume(BreakReason.of(a.str("reason")) ?: BreakReason.OTHER, a.strOrNull("note") ?: "", SRC_AI); timerJson()
+        Action("start_break", "Pause the running session for a break.", listOf(s("reason", "Why. $reasonHelp")), true) { a ->
+            app.timer.startBreak(BreakReasons.parse(a.strOrNull("reason")), source = SRC_AI); timerJson()
         },
-        Action("end_session", "Stop the running session. The app then asks the user for a review unless submit_review is called.", listOf(s("break_reason", "If ending during a break, its reason", enum = reasons)), true) { a ->
-            enc(app.timer.end(a.strOrNull("break_reason")?.let { BreakReason.of(it) }, source = SRC_AI))
+        Action("resume_focus", "End the break and return to focus. The break reason is required.", listOf(s("reason", "Why the break happened. $reasonHelp", true), s("note", "Free text")), true) { a ->
+            app.timer.resume(BreakReasons.parse(a.str("reason")) ?: BreakReason.OTHER.name, a.strOrNull("note") ?: "", SRC_AI); timerJson()
+        },
+        Action("end_session", "Stop the running session. The app then asks the user for a review unless submit_review is called.", listOf(s("break_reason", "If ending during a break, its reason. $reasonHelp")), true) { a ->
+            enc(app.timer.end(BreakReasons.parse(a.strOrNull("break_reason")), source = SRC_AI))
         },
         Action("submit_review", "Save the review of an ended session.", listOf(s("session_id", "Session id", true), s("goal_outcome", "Was the goal met", true, listOf(GoalOutcome.YES, GoalOutcome.PARTLY, GoalOutcome.NO)),
             i("focus", "1 to 5", true), i("energy", "1 to 5", true), i("satisfaction", "1 to 5", true), s("reflection", "Free text")), true) { a ->

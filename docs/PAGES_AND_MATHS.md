@@ -42,7 +42,19 @@ the closing `$`, so "costs $5 and $10" is not maths. LaTeX that cannot be read i
 The note editor's formatting bar has a maths button (inline or on its own line). The AI card writer,
 note writer and assistant are told to write maths in LaTeX.
 
+`$$ ... $$` or `\[ ... \]` written inside a sentence is drawn at text size, as part of the sentence;
+only on a line of its own is it a centred display formula.
+
+Wide formulas shrink to fit the screen (down to about 60%), and scroll sideways beyond that. In a table,
+columns with words give way (down to 90dp) so the columns with formulas keep the width they need.
+
+While editing, formulas are tinted and their characters are never hidden by the live preview (so `a*b*c`
+inside a formula does not turn into italics). A "Formula preview" under the text box draws the formula
+the cursor is in, and one still being typed (a `$` opened on the current line, once what follows looks
+like maths, or a `$$` block still open in the paragraph).
+
 Formulas are drawn on the phone with jlatexmath (no web view, works offline). The Kindle shows the
 LaTeX source as text.
 
-Code: `notes/Markdown.kt` (`Math`, `MathBlock`, `mathAt`), `ui/MathView.kt`. Tests: `MathAndPagesTest.kt`.
+Code: `notes/Markdown.kt` (`Math`, `MathBlock`, `mathAt`, `mathRanges`, `formulaAt`), `notes/NoteEditing.kt`,
+`ui/MathView.kt`. Tests: `MathAndPagesTest.kt`, `MathEditingTest.kt`.

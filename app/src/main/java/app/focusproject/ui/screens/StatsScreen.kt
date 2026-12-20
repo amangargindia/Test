@@ -253,7 +253,7 @@ fun StatsScreen(vm: AppViewModel, nav: NavHostController) {
             }
             if (result.breakReasons.isNotEmpty()) {
                 SectionTitle("Break reasons")
-                HBars(result.breakReasons.map { (k, n, ms) -> Triple("${BreakReason.of(k)?.label ?: k} ($n)", ms, BreakColor) }, result.breakMs)
+                HBars(result.breakReasons.map { (k, n, ms) -> Triple("${app.focusproject.data.BreakReasons.label(k) ?: k} ($n)", ms, BreakColor) }, result.breakMs)
             }
 
             if (result.avgFocus != null || deep.tasksCompleted > 0 || deep.cardReviews > 0) {

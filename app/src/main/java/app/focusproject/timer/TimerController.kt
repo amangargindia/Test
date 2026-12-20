@@ -38,7 +38,9 @@ class TimerController(private val app: FocusApp) {
         }
     }
 
-    suspend fun startBreak(reason: BreakReason? = null, auto: Boolean = false, source: String = "user") {
+    suspend fun startBreak(reason: BreakReason?, auto: Boolean = false, source: String = "user") = startBreak(reason?.name, auto, source)
+
+    suspend fun startBreak(reason: String? = null, auto: Boolean = false, source: String = "user") {
         repo.startBreak(reason = reason, source = if (auto) "system" else source)
         TimerService.refresh(app)
         scheduleNextAlarm()
@@ -49,14 +51,19 @@ class TimerController(private val app: FocusApp) {
         }
     }
 
-    suspend fun resume(reason: BreakReason, text: String, source: String = "user") {
+    suspend fun resume(reason: BreakReason, text: String, source: String = "user") = resume(reason.name, text, source)
+
+    /** [reason] is a break reason key (see [app.focusproject.data.BreakReasons]). */
+    suspend fun resume(reason: String, text: String, source: String = "user") {
         repo.resumeFocus(reason, text, source)
         TimerService.refresh(app)
         scheduleNextAlarm()
         if (app.prefs.speakTransitions) app.speaker.say("Back to focus.")
     }
 
-    suspend fun end(breakReason: BreakReason? = null, breakText: String = "", source: String = "user"): app.focusproject.data.Session? {
+    suspend fun end(breakReason: BreakReason?, breakText: String = "", source: String = "user"): app.focusproject.data.Session? = end(breakReason?.name, breakText, source)
+
+    suspend fun end(breakReason: String? = null, breakText: String = "", source: String = "user"): app.focusproject.data.Session? {
         val ended = repo.endSession(breakReason = breakReason, breakText = breakText, source = source)
         cancelAlarm()
         TimerService.stop(app)

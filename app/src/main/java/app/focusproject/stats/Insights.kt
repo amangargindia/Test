@@ -191,7 +191,7 @@ object Insights {
         }
 
         // Break costs.
-        val distracting = r.breakReasons.filter { it.first in listOf(BreakReason.PHONE.name, BreakReason.DISTRACTION.name, BreakReason.INTERRUPTION.name) }
+        val distracting = r.breakReasons.filter { app.focusproject.data.BreakReasons.isDistraction(it.first) }
         val lost = distracting.sumOf { it.third }
         if (lost >= 10 * 60_000L) out += Insight("${dur(lost)} went to the phone, distractions and interruptions",
             "${distracting.sumOf { it.second }} breaks. That is ${(lost * 100 / (r.focusMs + r.breakMs)).toInt()}% of your session time.", Insight.Kind.WATCH)

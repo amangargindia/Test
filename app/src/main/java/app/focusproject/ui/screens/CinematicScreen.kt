@@ -254,7 +254,7 @@ private fun CastCard(f: Film) {
 @Composable
 private fun HighlightsCard(f: Film) {
     val t = f.total
-    val topReason = t.breakReasons.firstOrNull()?.let { BreakReason.of(it.first)?.label }
+    val topReason = t.breakReasons.firstOrNull()?.let { app.focusproject.data.BreakReasons.label(it.first) }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         FadeLine("HIGHLIGHTS", 0, MaterialTheme.typography.labelLarge.copy(letterSpacing = 6.sp), Dim)
         val body = MaterialTheme.typography.titleMedium.copy(fontFamily = serif)

@@ -93,14 +93,18 @@ fun MarkdownView(
     val density = androidx.compose.ui.platform.LocalDensity.current
     val baseStyle = textStyle
 
-    fun AnnotatedString.Builder.spans(spans: List<Markdown.Span>, inline: MutableMap<String, InlineTextContent>, style: TextStyle) {
+    fun AnnotatedString.Builder.spans(spans: List<Markdown.Span>, inline: MutableMap<String, InlineTextContent>, style: TextStyle, maxPx: Int) {
         spans.forEach { s ->
             when (s) {
                 is Markdown.Math -> {
                     val size = (if (style.fontSize.isSpecified) style.fontSize else baseStyle.fontSize.takeIf { it.isSpecified } ?: 16.sp)
                     val sizePx = with(density) { size.toPx() } * (if (s.display) 1.15f else 1.08f)
                     val color = (if (style.color.isSpecified) style.color else scheme.onSurface).toArgb()
-                    val d = MathRender.drawable(context, s.tex, sizePx, color, s.display)
+                    // A formula wider than its line is drawn smaller to fit (down to about half size).
+                    val d = MathRender.drawable(context, s.tex, sizePx, color, s.display)?.let { full ->
+                        if (maxPx <= 0 || full.intrinsicWidth <= maxPx) full
+                        else MathRender.drawable(context, s.tex, sizePx * (maxPx.toFloat() / full.intrinsicWidth).coerceAtLeast(0.55f), color, s.display)
+                    }
                     if (d == null) withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = scheme.error)) { append(s.tex) }
                     else {
                         val id = "math${inline.size}"
@@ -118,7 +122,7 @@ fun MarkdownView(
                         Markdown.Style.STRIKE -> SpanStyle(textDecoration = TextDecoration.LineThrough)
                         Markdown.Style.HIGHLIGHT -> SpanStyle(background = scheme.tertiaryContainer, color = scheme.onTertiaryContainer)
                     }
-                ) { spans(s.children, inline, style) }
+                ) { spans(s.children, inline, style, maxPx) }
                 is Markdown.Link -> withLink(LinkAnnotation.Clickable("url", linkStyles) {
                     if (s.url.startsWith(Attachments.SCHEME)) openAttachment(context, s.url, s.label) else runCatching { uri.openUri(s.url) }
                 }) { append(s.label) }
@@ -129,12 +133,15 @@ fun MarkdownView(
             }
         }
     }
-    fun rich(src: String, style: TextStyle = textStyle): Rich {
+    var widthPx = 0
+    fun rich(src: String, style: TextStyle = textStyle, maxPx: Int = widthPx): Rich {
         val inline = HashMap<String, InlineTextContent>()
-        return Rich(buildAnnotatedString { spans(Markdown.inline(src), inline, style) }, inline)
+        return Rich(buildAnnotatedString { spans(Markdown.inline(src), inline, style, maxPx) }, inline)
     }
 
-    Column(modifier) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+    widthPx = constraints.maxWidth.takeIf { constraints.hasBoundedWidth } ?: 0
+    Column {
         blocks.forEach { b ->
             when (b) {
                 is Markdown.Heading -> {
@@ -174,11 +181,17 @@ fun MarkdownView(
                 is Markdown.Table -> Column(Modifier.padding(vertical = 4.dp).horizontalScroll(rememberScrollState())
                     .border(1.dp, scheme.outlineVariant, RoundedCornerShape(6.dp))) {
                     val cols = maxOf(b.header.size, b.rows.maxOfOrNull { it.size } ?: 0)
+                    // Each column as wide as its longest cell needs (within limits), so formulas are not cut off.
+                    val all = listOf(b.header) + b.rows
+                    val colWidths = fitColumns((0 until cols).map { c -> all.maxOf { cellWidth(it.getOrElse(c) { "" }) } },
+                        (0 until cols).map { c -> all.maxOf { mathWidth(it.getOrElse(c) { "" }) } },
+                        with(density) { widthPx.toDp().value.toInt() } - 2)
                     (listOf(b.header) + b.rows).forEachIndexed { r, row ->
                         Row(if (r == 0) Modifier.background(scheme.surfaceVariant) else Modifier) {
                             (0 until cols).forEach { c ->
                                 val ts = if (r == 0) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium
-                                RichText(rich(row.getOrElse(c) { "" }, ts), ts, Modifier.width(140.dp).padding(8.dp),
+                                val cw = colWidths[c]
+                                RichText(rich(row.getOrElse(c) { "" }, ts, with(density) { (cw - 16).dp.roundToPx() }), ts, Modifier.width(cw.dp).padding(8.dp),
                                     textAlign = when (b.aligns.getOrNull(c)) { "center" -> androidx.compose.ui.text.style.TextAlign.Center
                                         "right" -> androidx.compose.ui.text.style.TextAlign.End; else -> androidx.compose.ui.text.style.TextAlign.Start })
                             }
@@ -196,6 +209,30 @@ fun MarkdownView(
             }
         }
     }
+    }
+}
+
+/** A rough width in dp for a table cell: words by their length, formulas by their LaTeX without commands. */
+internal fun cellWidth(cell: String): Int {
+    val words = Markdown.plainText(cell.replace(Regex("""\$\$?[^$]*\$\$?"""), "")).length
+    return (words * 8 + 24 + mathWidth(cell)).coerceIn(80, 280)
+}
+
+/** The width in dp the formulas of a cell need; formulas do not wrap, so a column never gets narrower. */
+internal fun mathWidth(cell: String): Int = Markdown.inline(cell).filterIsInstance<Markdown.Math>()
+    .sumOf { m -> m.tex.replace(Regex("""\\[a-zA-Z]+"""), "x").replace(Regex("[{}\\s]"), "").length * 10 + 24 }
+
+/**
+ * Column widths that fit [available] dp when they can: wordy columns give up room (they wrap, down to
+ * 90 dp) while columns with formulas keep what their formulas need. When it cannot fit, the table scrolls.
+ */
+internal fun fitColumns(wanted: List<Int>, mathNeed: List<Int>, available: Int): List<Int> {
+    if (available <= 0 || wanted.sum() <= available) return wanted
+    val floor = wanted.indices.map { maxOf(minOf(wanted[it], 90), mathNeed[it] + 16) }
+    val spare = available - floor.sum()
+    if (spare <= 0) return floor
+    val extra = wanted.indices.sumOf { wanted[it] - floor[it] }.coerceAtLeast(1)
+    return wanted.indices.map { floor[it] + (wanted[it] - floor[it]) * spare / extra }
 }
 
 /** Formatted text with its formulas. */

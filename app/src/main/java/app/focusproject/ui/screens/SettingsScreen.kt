@@ -351,6 +351,8 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                     } else Text("Unrestricted battery use is allowed.", style = MaterialTheme.typography.bodySmall)
                 }
             }
+            Gap()
+            BreakReasonsCard(prefs)
 
             SectionTitle("About")
             Text("Focus ${BuildConfig.VERSION_NAME}. All data stays on this device and in your backup folder.",

@@ -97,11 +97,11 @@ class CalendarSync(private val context: Context, private val repo: Repository, p
             val task = dao.task(session.taskId)
             val review = dao.review(session.id)
             val isFocus = seg.type == SegmentType.FOCUS
-            val reason = BreakReason.of(seg.reasonCategory)
+            val reason = app.focusproject.data.BreakReasons.label(seg.reasonCategory)
             val project = dao.project(session.projectId)
             val sub = session.subtaskId?.let { dao.subtask(it)?.title }
             val title = if (isFocus) focusTitle(task?.title, habit?.name, project?.name, sub)
-            else "Break · ${reason?.label ?: "Break"}${if (seg.reasonText.isNotBlank()) " (${seg.reasonText})" else ""}"
+            else "Break · ${reason ?: "Break"}${if (seg.reasonText.isNotBlank()) " (${seg.reasonText})" else ""}"
             val (start, end) = span(seg.startedAt, seg.endedAt ?: seg.startedAt)
             val desc = buildString {
                 appendLine("Goal: ${session.goal}")

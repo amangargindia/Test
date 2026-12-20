@@ -320,7 +320,7 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
 
     if (askReason) BreakReasonDialog(
         title = "Why did you take a break?",
-        initial = BreakReason.of(open?.reasonCategory),
+        initial = open?.reasonCategory,
         confirm = "Resume",
         onDismiss = { askReason = false },
     ) { reason, text ->
@@ -330,7 +330,7 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
     if (confirmEnd) {
         if (onBreak) BreakReasonDialog(
             title = "End session. Why did you take this last break?",
-            initial = BreakReason.of(open?.reasonCategory),
+            initial = open?.reasonCategory,
             confirm = "End session",
             onDismiss = { confirmEnd = false },
         ) { reason, text ->
@@ -357,18 +357,38 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
 }
 
 @Composable
+/**
+ * Asks why a break happened. [initial] and the answer are reason keys: built-in names or the user's own
+ * reasons from Settings. A new reason can be added right here and is kept for next time.
+ */
 fun BreakReasonDialog(
-    title: String, initial: BreakReason?, confirm: String, onDismiss: () -> Unit, onConfirm: (BreakReason, String) -> Unit,
+    title: String, initial: String?, confirm: String, onDismiss: () -> Unit, onConfirm: (String, String) -> Unit,
 ) {
-    var reason by remember { mutableStateOf(initial?.takeIf { it != BreakReason.DEVICE_OFF } ?: initial) }
+    var reason by remember { mutableStateOf(initial) }
     var text by remember { mutableStateOf("") }
+    var adding by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("") }
+    var tick by remember { mutableStateOf(0) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column {
-                val options = (BreakReason.selectable + listOfNotNull(initial?.takeIf { it == BreakReason.DEVICE_OFF })).distinct()
-                FlowChips(options.map { it.label }, options.indexOf(reason)) { reason = options[it] }
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                // The reason the break already has (device off, or one taken off the list) stays offered.
+                val options = remember(tick) {
+                    val list = app.focusproject.data.BreakReasons.selectable()
+                    val extra = initial?.takeIf { k -> list.none { it.key == k } }?.let { k -> app.focusproject.data.BreakReasons.label(k)?.let { app.focusproject.data.BreakReasons.Option(k, it) } }
+                    listOfNotNull(extra) + list
+                }
+                FlowChips(options.map { it.label } + "New reason", options.indexOfFirst { it.key == reason }) { i ->
+                    if (i == options.size) adding = true else reason = options[i].key
+                }
+                if (adding) Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(newName, { newName = it }, label = { Text("New reason") }, singleLine = true, modifier = Modifier.weight(1f))
+                    TextButton(enabled = newName.isNotBlank(), onClick = {
+                        reason = app.focusproject.data.BreakReasons.add(newName); newName = ""; adding = false; tick++
+                    }) { Text("Add") }
+                }
                 Gap(12)
                 OutlinedTextField(text, { text = it }, label = { Text("Details (optional)") }, modifier = Modifier.fillMaxWidth())
             }

@@ -111,6 +111,7 @@ import app.focusproject.notes.dictationBlocker
 import app.focusproject.ui.AppViewModel
 import app.focusproject.ui.ConfirmDelete
 import app.focusproject.ui.HGap
+import app.focusproject.ui.MathBlockView
 import app.focusproject.ui.MarkdownView
 import app.focusproject.ui.Routes
 import app.focusproject.ui.backOrHome
@@ -382,6 +383,14 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                     textStyle = MaterialTheme.typography.bodyLarge, colors = clear, modifier = Modifier.fillMaxWidth().weight(1f),
                     visualTransformation = styler,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+                // The formula under the cursor, drawn, so LaTeX can be checked while it is written.
+                val formula = remember(body.text, body.selection) { if (body.selection.collapsed) Markdown.formulaAt(body.text, body.selection.start) else null }
+                if (formula != null) Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        Text("Formula preview", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        MathBlockView(formula, MaterialTheme.typography.bodyLarge)
+                    }
+                }
                 if (dictation.partial.isNotBlank()) Text(dictation.partial, style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
                 // [[ suggestions: the titles of other notes that match what is typed.

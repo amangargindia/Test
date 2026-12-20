@@ -72,9 +72,18 @@ fun MathBlockView(tex: String, style: TextStyle) {
     val density = LocalDensity.current
     val color = (if (style.color.isSpecified) style.color else MaterialTheme.colorScheme.onSurface).toArgb()
     val sizePx = with(density) { (if (style.fontSize.isSpecified) style.fontSize else 16.sp).toPx() } * 1.15f
-    val d = remember(tex, sizePx, color) { MathRender.drawable(context, tex, sizePx, color, display = true) }
-    Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).horizontalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
-        if (d != null) MathImage(d) else MathError(tex)
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        val maxPx = constraints.maxWidth
+        // Wider than the screen: drawn smaller to fit (down to 60 per cent), then it scrolls sideways.
+        val d = remember(tex, sizePx, color, maxPx) {
+            MathRender.drawable(context, tex, sizePx, color, display = true)?.let { full ->
+                if (full.intrinsicWidth <= maxPx) full
+                else MathRender.drawable(context, tex, sizePx * (maxPx.toFloat() / full.intrinsicWidth).coerceAtLeast(0.6f), color, display = true)
+            }
+        }
+        Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
+            if (d != null) MathImage(d) else MathError(tex)
+        }
     }
 }
 

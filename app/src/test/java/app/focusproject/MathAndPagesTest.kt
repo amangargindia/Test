@@ -28,7 +28,8 @@ class MathAndPagesTest {
     @Test fun inlineMathInDollarsAndParentheses() {
         assertEquals(listOf(Markdown.Math("x^2 + y_1")), maths("so \$x^2 + y_1\$ holds"))
         assertEquals(listOf(Markdown.Math("\\frac{a}{b}")), maths("a fraction \\(\\frac{a}{b}\\) here"))
-        assertEquals(listOf(Markdown.Math("E=mc^2", display = true)), maths("big \$\$E=mc^2\$\$ one"))
+        // Display marks inside a sentence are drawn at text size, as part of it.
+        assertEquals(listOf(Markdown.Math("E=mc^2", display = false)), maths("big \$\$E=mc^2\$\$ one"))
         // Underscores and stars inside maths are not italics.
         val spans = Markdown.inline("\$a_1 * b_2\$")
         assertEquals(1, spans.size); assertTrue(spans[0] is Markdown.Math)

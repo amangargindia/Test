@@ -240,9 +240,9 @@ object Markdown {
             return Math(tex.trim(), display) to end + close.length
         }
         if (text.startsWith("\\(", i)) return closeAt("\\(", "\\)", false)
-        if (text.startsWith("\\[", i)) return closeAt("\\[", "\\]", true)
+        if (text.startsWith("\\[", i)) return closeAt("\\[", "\\]", false)
         if (text[i] != '$' || (i > 0 && text[i - 1] == '\\')) return null
-        if (text.startsWith("$$", i)) return closeAt("$$", "$$", true)
+        if (text.startsWith("$$", i)) return closeAt("$$", "$$", false)
         val first = text.getOrNull(i + 1) ?: return null
         if (first.isWhitespace() || first == '$') return null
         var j = text.indexOf('$', i + 1)
@@ -253,6 +253,60 @@ object Markdown {
             if (before.isWhitespace() || (after != null && after.isDigit())) return null
             return Math(text.substring(i + 1, j), false) to j + 1
         }
+        return null
+    }
+
+    /**
+     * Every formula in a whole note, with where it sits (from the opening mark to the end of the closing
+     * one). Used by the editor to tint formulas, keep its markup hiding out of them, and preview the one
+     * under the cursor. Code blocks and inline code are skipped; a formula never crosses a blank line.
+     */
+    private val blankLine = Regex("\n\\s*\n")
+
+    fun mathRanges(text: String): List<Pair<IntRange, Math>> {
+        val out = ArrayList<Pair<IntRange, Math>>()
+        // Code blocks are left alone.
+        val fenced = ArrayList<IntRange>()
+        var pos = 0
+        var open = -1
+        for (line in text.split('\n')) {
+            if (line.trimStart().startsWith("```")) { if (open < 0) open = pos else { fenced += open..pos + line.length; open = -1 } }
+            pos += line.length + 1
+        }
+        if (open >= 0) fenced += open..text.length
+        var i = 0
+        while (i < text.length) {
+            fenced.firstOrNull { i in it }?.let { i = it.last + 1; continue }
+            val c = text[i]
+            if (c == '`') { val e = text.indexOf('`', i + 1); if (e > i && '\n' !in text.substring(i, e)) { i = e + 1; continue } }
+            if (c == '\\' && i + 1 < text.length && text[i + 1] == '$') { i += 2; continue }
+            val m = mathAt(text, i)
+            if (m != null && !blankLine.containsMatchIn(text.substring(i, m.second))) {
+                out += (i until m.second) to m.first
+                i = m.second; continue
+            }
+            i++
+        }
+        return out
+    }
+
+    /**
+     * The LaTeX of the formula the cursor is in, or of one being typed on the cursor's line whose closing
+     * mark is not there yet; null elsewhere.
+     */
+    fun formulaAt(text: String, cursor: Int): String? {
+        val c = cursor.coerceIn(0, text.length)
+        mathRanges(text).firstOrNull { (r, _) -> c in r.first..r.last + 1 }?.let { return it.second.tex }
+        val lineStart = text.lastIndexOf('\n', c - 1) + 1
+        val before = text.substring(lineStart, c)
+        // An unclosed opening mark on this line: count the unescaped dollars before the cursor.
+        val dollars = Regex("""(?<!\\)\$""").findAll(before).map { it.range.first }.toList()
+        // A lone dollar only counts once what follows looks like maths, so "costs $5 each" shows nothing.
+        if (dollars.size % 2 == 1) return before.substring(dollars.last() + 1).trim().takeIf { t -> t.isNotBlank() && t.any { it in "\\^_{}=+-*/<>" } }
+        // Inside a display block that spans lines and is still open.
+        val para = text.substring(0, c).substringAfterLast("\n\n")
+        val opens = Regex("""(?<!\\)\$\$""").findAll(para).count()
+        if (opens % 2 == 1) return para.substringAfterLast("$$").trim().ifBlank { null }
         return null
     }
 

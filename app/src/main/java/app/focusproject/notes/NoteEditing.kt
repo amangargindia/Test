@@ -96,9 +96,11 @@ class MarkdownStyle(
             }
             lineStart = end + 1
         }
+        // Nothing inside a formula is hidden: `*` and `_` there are maths, not emphasis.
+        val maths = Markdown.mathRanges(s).map { it.first }
         // Sort and merge, so overlapping marks (a link inside bold) never count twice.
         val merged = mutableListOf<IntRange>()
-        for (r in out.filter { !it.isEmpty() }.sortedBy { it.first }) {
+        for (r in out.filter { r -> !r.isEmpty() && maths.none { m -> r.first <= m.last && m.first <= r.last } }.sortedBy { it.first }) {
             val last = merged.lastOrNull()
             if (last != null && r.first <= last.last + 1) merged[merged.size - 1] = last.first..maxOf(last.last, r.last) else merged += r
         }
@@ -130,6 +132,10 @@ class MarkdownStyle(
                 }
             }
             lineStart = end + 1
+        }
+        // Formulas are tinted so they stand out from the words; the preview under the editor draws them.
+        Markdown.mathRanges(s).forEach { (r, _) ->
+            span(SpanStyle(color = tertiary, background = codeBackground, fontStyle = FontStyle.Normal, fontWeight = FontWeight.Normal), r.first, r.last + 1)
         }
         if (find.isNotBlank()) {
             var i = s.indexOf(find, ignoreCase = true)

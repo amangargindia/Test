@@ -673,25 +673,30 @@ class Repository(private val db: AppDatabase) {
         }
 
     /** Close the open focus segment and open a break. The reason is asked when focus resumes. */
-    suspend fun startBreak(at: Long = now(), reason: BreakReason? = null, source: String = SRC_USER) =
-        command("startBreak", source, mapOf("at" to at, "reason" to reason?.name)) {
+    suspend fun startBreak(at: Long = now(), reason: BreakReason?, source: String = SRC_USER) = startBreak(at, reason?.name, source)
+
+    suspend fun startBreak(at: Long = now(), reason: String? = null, source: String = SRC_USER) =
+        command("startBreak", source, mapOf("at" to at, "reason" to reason)) {
             val s = dao.runningSession() ?: error("No running session")
             if (s.state != SessionState.FOCUS) return@command
             // A break can never begin before the focus segment it interrupts.
             val start = maxOf(at, dao.openSegment(s.id)?.startedAt ?: at)
             closeOpenSegment(s.id, start)
-            dao.upsertSegment(Segment(sessionId = s.id, type = SegmentType.BREAK, startedAt = start, reasonCategory = reason?.name))
+            dao.upsertSegment(Segment(sessionId = s.id, type = SegmentType.BREAK, startedAt = start, reasonCategory = reason))
             dao.upsertSession(recomputed(s).copy(state = SessionState.BREAK, lastHeartbeat = start, updatedAt = now()))
             onSegmentsChanged?.invoke()
         }
 
-    suspend fun resumeFocus(reason: BreakReason, reasonText: String, source: String = SRC_USER) =
-        command("resumeFocus", source, mapOf("reason" to reason.name, "text" to reasonText)) {
+    suspend fun resumeFocus(reason: BreakReason, reasonText: String, source: String = SRC_USER) = resumeFocus(reason.name, reasonText, source)
+
+    /** [reason] is a break reason key: a built-in name or a custom reason's key (see [BreakReasons]). */
+    suspend fun resumeFocus(reason: String, reasonText: String, source: String = SRC_USER) =
+        command("resumeFocus", source, mapOf("reason" to reason, "text" to reasonText)) {
             val s = dao.runningSession() ?: error("No running session")
             if (s.state != SessionState.BREAK) return@command
             val t = now()
             dao.openSegment(s.id)?.let {
-                dao.upsertSegment(it.copy(endedAt = t, reasonCategory = reason.name, reasonText = reasonText.trim(), syncState = SyncState.PENDING, updatedAt = t))
+                dao.upsertSegment(it.copy(endedAt = t, reasonCategory = reason, reasonText = reasonText.trim(), syncState = SyncState.PENDING, updatedAt = t))
             }
             dao.upsertSegment(Segment(sessionId = s.id, type = SegmentType.FOCUS, startedAt = t))
             dao.upsertSession(recomputed(s).copy(state = SessionState.FOCUS, lastHeartbeat = t, updatedAt = t))
@@ -699,12 +704,15 @@ class Repository(private val db: AppDatabase) {
         }
 
     /** Ends the session. A break still open is closed and keeps the reason given here (if any). */
-    suspend fun endSession(at: Long = now(), breakReason: BreakReason? = null, breakText: String = "", source: String = SRC_USER): Session? =
+    suspend fun endSession(at: Long = now(), breakReason: BreakReason?, breakText: String = "", source: String = SRC_USER): Session? =
+        endSession(at, breakReason?.name, breakText, source)
+
+    suspend fun endSession(at: Long = now(), breakReason: String? = null, breakText: String = "", source: String = SRC_USER): Session? =
         command("endSession", source, mapOf("at" to at)) {
             val s = dao.runningSession() ?: return@command null
             val open = dao.openSegment(s.id)
             if (open != null) {
-                val reason = if (open.type == SegmentType.BREAK) (breakReason?.name ?: open.reasonCategory ?: BreakReason.OTHER.name) else null
+                val reason = if (open.type == SegmentType.BREAK) (breakReason ?: open.reasonCategory ?: BreakReason.OTHER.name) else null
                 dao.upsertSegment(open.copy(endedAt = maxOf(at, open.startedAt), reasonCategory = reason ?: open.reasonCategory,
                     reasonText = if (open.type == SegmentType.BREAK && breakText.isNotBlank()) breakText.trim() else open.reasonText,
                     syncState = SyncState.PENDING, updatedAt = now()))
@@ -743,10 +751,12 @@ class Repository(private val db: AppDatabase) {
             dao.upsertSession(s.copy(goal = goal.trim(), updatedAt = now()))
         }
 
-    suspend fun setBreakReason(segmentId: String, reason: BreakReason, text: String, source: String = SRC_USER) =
-        command("setBreakReason", source, mapOf("segmentId" to segmentId, "reason" to reason.name)) {
+    suspend fun setBreakReason(segmentId: String, reason: BreakReason, text: String, source: String = SRC_USER) = setBreakReason(segmentId, reason.name, text, source)
+
+    suspend fun setBreakReason(segmentId: String, reason: String, text: String, source: String = SRC_USER) =
+        command("setBreakReason", source, mapOf("segmentId" to segmentId, "reason" to reason)) {
             val seg = dao.segment(segmentId) ?: error("Segment not found")
-            dao.upsertSegment(seg.copy(reasonCategory = reason.name, reasonText = text.trim(),
+            dao.upsertSegment(seg.copy(reasonCategory = reason, reasonText = text.trim(),
                 syncState = if (seg.endedAt != null) SyncState.PENDING else seg.syncState, updatedAt = now()))
             onSegmentsChanged?.invoke()
         }
