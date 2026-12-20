@@ -82,10 +82,25 @@
                 <data android:scheme="content" />
                 <data android:mimeType="text/html" />
             </intent-filter>
+        </activity>
+
+        <!-- "Add to Focus" in the share menu: anything becomes a note, goes into a note, or becomes a source. -->
+        <activity
+            android:name=".share.ShareActivity"
+            android:exported="true"
+            android:label="Add to Focus"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Focus.Invisible">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/html" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
 

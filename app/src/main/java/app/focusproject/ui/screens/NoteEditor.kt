@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.outlined.Functions
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -238,11 +239,11 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
         reading = false
         body = body.copy(selection = TextRange(matches[findAt], matches[findAt] + find.length))
     }
-    val htmlPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            runCatching { Attachments.importPage(context, uri) }
-                .onSuccess { (src, name) -> reading = false; insertAtCursor("\n[$name]($src)\n") }
-                .onFailure { vm.toast(it.message ?: "The page could not be added") }
+    // Any files: pictures go in as pictures, HTML pages run in the app, other files open in an app that can show them.
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) scope.launch {
+            val lines = uris.mapNotNull { u -> runCatching { Attachments.markdown(Attachments.importAny(context, u)) }.onFailure { vm.toast(it.message ?: "A file could not be added") }.getOrNull() }
+            if (lines.isNotEmpty()) { reading = false; insertAtCursor("\n" + lines.joinToString("\n\n") + "\n") }
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -290,8 +291,8 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                         menu = false
                         if (body.text.isBlank()) vm.toast("Write the note first") else { saveNow(); aiCards = true }
                     })
-                    DropdownMenuItem(text = { Text("Attach an HTML page") }, leadingIcon = { Icon(Icons.Outlined.Code, null) }, onClick = {
-                        menu = false; htmlPicker.launch(arrayOf("text/html", "application/xhtml+xml", "application/octet-stream", "text/plain"))
+                    DropdownMenuItem(text = { Text("Attach files") }, leadingIcon = { Icon(Icons.Outlined.AttachFile, null) }, onClick = {
+                        menu = false; filePicker.launch(arrayOf("*/*"))
                     })
                     DropdownMenuItem(text = { Text("Add a picture") }, leadingIcon = { Icon(Icons.Outlined.Image, null) }, onClick = {
                         menu = false; picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -409,7 +410,8 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                     onError = { vm.toast(it) }, onDictated = { phrase ->
                         val (t, c) = insertPhrase(body.text, body.selection.end, phrase)
                         body = TextFieldValue(t, TextRange(c))
-                    }, onImage = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { edit -> body = edit(body) }
+                    }, onImage = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    onFile = { filePicker.launch(arrayOf("*/*")) }) { edit -> body = edit(body) }
             }
             RecordingsPanel(vm, id, recordingsTick + (if (dictation.listening) 1 else 0)) { text -> reading = false; val (t, c) = insertPhrase(body.text, body.text.length, text); body = TextFieldValue(t, TextRange(c)) }
             HorizontalDivider()
@@ -465,11 +467,12 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
 /** Formatting buttons that wrap the selection or start a line, plus dictation and pictures. */
 @Composable
 private fun FormatBar(dictation: DictationState, startVoice: Boolean, recordTo: () -> File?, onError: (String) -> Unit, onDictated: (String) -> Unit,
-                      onImage: () -> Unit, apply: ((TextFieldValue) -> TextFieldValue) -> Unit) {
+                      onImage: () -> Unit, onFile: () -> Unit, apply: ((TextFieldValue) -> TextFieldValue) -> Unit) {
     Surface(tonalElevation = 2.dp) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             MicButton(dictation, onError, startVoice, recordTo, onDictated)
             IconButton(onClick = onImage) { Icon(Icons.Outlined.Image, "Add a picture") }
+            IconButton(onClick = onFile) { Icon(Icons.Outlined.AttachFile, "Attach files") }
             IconButton(onClick = { apply { wrap(it, "**") } }) { Icon(Icons.Outlined.FormatBold, "Bold") }
             IconButton(onClick = { apply { wrap(it, "*") } }) { Icon(Icons.Outlined.FormatItalic, "Italic") }
             IconButton(onClick = { apply { linePrefix(it, "## ") } }) { Icon(Icons.Outlined.Title, "Heading") }

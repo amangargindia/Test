@@ -59,6 +59,33 @@ object Attachments {
         SCHEME + name to display.substringBeforeLast('.').replace("[", "(").replace("]", ")").ifBlank { "Page" }
     }
 
+    /** A file added to a note: its `att:` address, a name to show, and whether it is a picture. */
+    data class Imported(val src: String, val name: String, val image: Boolean)
+
+    /** Copies any shared or picked file in: pictures are shrunk, HTML pages and other files kept as they are. */
+    suspend fun importAny(context: Context, uri: Uri): Imported = withContext(Dispatchers.IO) {
+        val cr = context.contentResolver
+        val display = runCatching {
+            cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+        val mime = cr.getType(uri).orEmpty()
+        val shown = display.substringBeforeLast('.').replace("[", "(").replace("]", ")").ifBlank { "File" }
+        when {
+            mime.startsWith("image/") && !mime.contains("svg") -> Imported(importImage(context, uri), shown, true)
+            app.focusproject.ui.HtmlViewerActivity.isHtml(display, mime) -> importPage(context, uri).let { Imported(it.first, it.second, false) }
+            else -> {
+                val ext = display.substringAfterLast('.', "").take(8).filter { it.isLetterOrDigit() }.lowercase()
+                    .ifBlank { android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin" }
+                val name = UUID.randomUUID().toString() + "." + ext
+                cr.openInputStream(uri)!!.use { input -> File(dir(context), name).outputStream().use { input.copyTo(it) } }
+                Imported(SCHEME + name, shown, false)
+            }
+        }
+    }
+
+    /** The Markdown line a note uses for an attached file. */
+    fun markdown(i: Imported) = if (i.image) "![${i.name}](${i.src})" else "[${i.name}](${i.src})"
+
     private fun decode(context: Context, uri: Uri): Bitmap? = if (Build.VERSION.SDK_INT >= 28) {
         // ImageDecoder turns the picture the right way up from its camera data, and can shrink while decoding.
         runCatching {

@@ -66,6 +66,8 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Fullscreen
 
 /**
@@ -204,30 +206,49 @@ private fun RichText(r: Rich, style: TextStyle, modifier: Modifier = Modifier, t
     Text(r.text, modifier, style = style, inlineContent = r.inline, textAlign = textAlign)
 }
 
-/** A paragraph that is only a link to an HTML page attached to the note. */
-private val htmlLink = Regex("""\[([^\]]*)]\((att:[^)\s]+\.(?:html?|xhtml))\)""", RegexOption.IGNORE_CASE)
+/** A paragraph that is only a link to a file attached to the note. */
+private val htmlLink = Regex("""\[([^\]]*)]\((att:[^)\s]+\.[A-Za-z0-9]+)\)""")
 
-/** Opens a file attached to a note: HTML pages run in the app's viewer. */
+/** Opens a file attached to a note: HTML pages run in the app's viewer, other files in an app that can open them. */
 fun openAttachment(context: android.content.Context, src: String, title: String?, fullscreen: Boolean = false): Boolean {
     val name = src.removePrefix(Attachments.SCHEME).substringAfterLast('/')
-    return HtmlViewerActivity.isHtml(name) && HtmlViewerActivity.open(context, "attachments/$name", title, fullscreen)
+    if (HtmlViewerActivity.isHtml(name)) return HtmlViewerActivity.open(context, "attachments/$name", title, fullscreen)
+    return runCatching {
+        val f = Attachments.file(context, src) ?: return false
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".exports", f)
+        val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
+        val view = android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(android.content.Intent.createChooser(view, title).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    }.getOrDefault(false)
 }
 
-/** A card for an HTML page in a note: tap to run it in the app, or go straight to full screen. */
+/**
+ * A card for a file attached to a note. An HTML page runs in the app (tap, or the full-screen button);
+ * other files open in an app that can show them.
+ */
 @Composable
 fun HtmlPageCard(label: String, src: String) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    OutlinedCard(Modifier.fillMaxWidth().padding(vertical = 6.dp).clickable { openAttachment(context, src, label) }) {
+    val page = HtmlViewerActivity.isHtml(src)
+    val ext = src.substringAfterLast('.', "").uppercase()
+    OutlinedCard(Modifier.fillMaxWidth().padding(vertical = 6.dp).clickable {
+        if (!openAttachment(context, src, label)) android.widget.Toast.makeText(context, "No app here can open it", android.widget.Toast.LENGTH_SHORT).show()
+    }) {
         Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(androidx.compose.material.icons.Icons.Outlined.Code, null, tint = MaterialTheme.colorScheme.primary)
+            Icon(when {
+                page -> androidx.compose.material.icons.Icons.Outlined.Code
+                ext == "PDF" -> androidx.compose.material.icons.Icons.Outlined.PictureAsPdf
+                else -> androidx.compose.material.icons.Icons.AutoMirrored.Outlined.InsertDriveFile
+            }, null, tint = MaterialTheme.colorScheme.primary)
             HGap(12)
             Column(Modifier.weight(1f)) {
-                Text(label.ifBlank { "HTML page" }, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("HTML page, runs in the app", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(label.ifBlank { if (page) "HTML page" else "File" }, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(if (page) "HTML page, runs in the app" else "$ext file", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            androidx.compose.material3.IconButton(onClick = { openAttachment(context, src, label, fullscreen = true) }) {
+            if (page) androidx.compose.material3.IconButton(onClick = { openAttachment(context, src, label, fullscreen = true) }) {
                 Icon(androidx.compose.material.icons.Icons.Outlined.Fullscreen, "Open full screen")
-            }
+            } else HGap(12)
         }
     }
 }
