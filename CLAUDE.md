@@ -2,6 +2,10 @@
 
 The Android app is in `app/` (package `app.focusproject`). Hierarchy: Project > Phase > Habit > Task.
 
+**New session? Read `docs/HANDOFF.md` first.** It covers the Android SDK setup (new containers don't have it),
+the branch (`claude/vibrant-newton-eni1lp`, because `main` is empty), the build, test and release flow, the
+user's standing rules, and where things stand.
+
 ## Standing rules
 - Never use emoji in the app or docs; use SVG / Material vector icons.
 - Never put keys, PINs, app passwords or personal details in this repo, or in requests to outside services.

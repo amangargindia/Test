@@ -122,7 +122,7 @@ The app should back up everything, to more than one place.
 - Life could sit behind its own PIN or fingerprint, separate from the rest of Focus.
 - The app's signing key is currently public in the repository. That matters more once the app holds money and a
   journal: decide whether to make the repository private and move to a new key.
-- Daksh uses the same APK. Life starts empty for everyone, and nothing personal ships with the app.
+- A friend uses the same APK. Life starts empty for everyone, and nothing personal ships with the app.
 
 ## Suggested order
 
