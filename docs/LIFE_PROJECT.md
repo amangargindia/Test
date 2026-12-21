@@ -197,8 +197,27 @@ The app should back up everything, to more than one place.
   journal: decide whether to make the repository private and move to a new key.
 - A friend uses the same APK. Life starts empty for everyone, and nothing personal ships with the app.
 
+## Decisions of 21 Dec 2026 (second part of the call)
+
+- **Architecture settled:** one app with internal modules, not add-ons. The deciding reason is the data: one shared
+  database with a versioned schema, one backup, one set of links. Keep an export format (Sheets, plain files) so the
+  data outlives any code. This is a long-term app, to be used for years, so the structure has to be robust.
+- **Build order changed: Life first, Russian after.** Life is useful the moment it exists: start writing the
+  journal, tracking money, importing birthdays straight away. Russian (see `RUSSIAN_PROJECT.md`) follows as a
+  contained second project.
+- **One native calendar module.** The owner likes Google Calendar's look, but Google Calendar draws short tasks
+  badly: a short focus or break block gets a minimum height and many of them sit side by side (seen in 1.27.0). So
+  the app gets its own Google-Calendar-style day, week and month view, with proper time blocks sized to their real
+  length, one below the other, breaks in their own colour and every task in its own stable colour.
+  - It is **one calendar module used everywhere**, not a copy per screen. Life tasks and days, the timer's sessions,
+    the timeline, dates and streaks, birthdays, bills and due dates all draw on it.
+  - The existing Timeline screen and the Google Calendar sync (`CalendarSync.kt`) stay as they are; the native view
+    reads the same data (segments, tasks, Life events) and is the view that shows short blocks well.
+  - The Google Calendar mirror can stay as an optional copy.
+
 ## Suggested order
 
+0. The native calendar module (see Decisions), because Life's tasks, days, bills and birthdays all use it
 1. Life shell (permanent, own layout), custom trackers, AI logging, check-ins
 2. Journal and memories
 3. Money: wallets, transactions and categories first; then budgets, recurring and bills; then debts, events,
@@ -210,6 +229,9 @@ The app should back up everything, to more than one place.
 Encryption should land before money and the journal get real use.
 
 ## Open questions
+- Calendar: which views first (day and week, then month), and whether the Google Calendar mirror stays.
+- First thing to use on day one: journal, money and birthdays import are the owner's first uses, so the order inside
+  stage 1 and 2 may move them earlier.
 - Where the habit tracker sits: its own tab or inside the journal.
 - Whether journal, documents and passwords are one tab or three.
 - Confirm the architecture decision above (internal modules in one app).

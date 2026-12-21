@@ -25,11 +25,29 @@ one `stack` document through the `leximeter-sync` edge function (see `SYNC.md` a
   Kindle, the website and the app agree.
 - It follows the same rules: the reader side never calls an AI API itself; stories are made ahead by the story job.
 
+## What the owner said on 21 Dec 2026
+
+- The way Rus Reader works on the Kindle is liked and is how it should work on the phone. Keep it as it is now:
+  ten learning words, refreshed as they are learned, with the full lists of known and unknown words. No change to
+  the reviewing is wanted for now.
+- The Kindle and the phone must stay in sync: **sync the stories and the words as they are today.** Nothing more is
+  asked of sync yet.
+- **Grammar section (new idea).** A place to add the grammar topics being studied now, which remembers the topics
+  already completed. Grammar circles and lessons fit here. The aim of the whole project: finish vocabulary
+  acquisition and reach natural understanding of Russian text.
+- The words section could get more integration on the phone than on the Kindle.
+- Rough assessment given on the call (not from reading the code): medium difficulty. The reader logic, word lists,
+  story format and the sync document exist already, but the plugin is Lua for KOReader, so the phone needs the
+  reading screen, word lookup and the learning-words flow built natively. Keeping both sides in one format is the
+  hard part. Life comes first (see `LIFE_PROJECT.md`); Russian follows.
+
 ## To decide before building
 
 - Does the app call the same edge function endpoints as the website, or reuse the sync document only?
 - Should Russian be permanent like Life, or removable?
 - How the word statuses and the app's own flashcards (FSRS) relate: one scheduler or two.
+- Grammar section: topics added by hand, or suggested from the texts read; how "completed" is recorded; whether it
+  syncs to the Kindle.
 - Which parts first: reading stories, then flashcards, then the word list and settings.
 - Any change to the sync format must be made in both repositories together (see `CLAUDE.md`).
 
