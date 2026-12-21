@@ -69,6 +69,19 @@ class Prefs(context: Context) {
         get() = sp.getString("offDays", "") ?: ""
         set(v) { sp.edit { putString("offDays", v) }; bump() }
 
+    /** The Life vault (passwords and documents): salt and an encrypted check word. Not secret; the passphrase itself is never stored. */
+    var lifeVaultSalt: String
+        get() = sp.getString("lifeVaultSalt", "") ?: ""
+        set(v) { sp.edit { putString("lifeVaultSalt", v) } }
+    var lifeVaultCheck: String
+        get() = sp.getString("lifeVaultCheck", "") ?: ""
+        set(v) { sp.edit { putString("lifeVaultCheck", v) } }
+
+    /** Life reminders: birthdays and bills at this hour (0-23), or -1 for none. */
+    var lifeReminderHour: Int
+        get() = sp.getInt("lifeReminderHour", 8)
+        set(v) { sp.edit { putInt("lifeReminderHour", v) }; bump() }
+
     var customBreakReasons: String
         get() = sp.getString("customBreakReasons", "") ?: ""
         set(v) { sp.edit { putString("customBreakReasons", v) }; bump() }

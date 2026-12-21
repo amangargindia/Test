@@ -29,6 +29,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
     lateinit var speaker: Speaker; private set
     lateinit var timer: TimerController; private set
     lateinit var links: app.focusproject.notes.LinkPreviews; private set
+    val life by lazy { app.focusproject.life.LifeStore(this) }
     val api by lazy { app.focusproject.api.ApiServer(this) }
     /** The one assistant conversation, shared by the app's pop-up and the floating bubble. */
     val assistantSession by lazy { app.focusproject.ai.AssistantSession(this, appScope) }

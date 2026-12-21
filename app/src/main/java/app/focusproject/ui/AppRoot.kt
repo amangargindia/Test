@@ -1,6 +1,12 @@
 package app.focusproject.ui
 
 import app.focusproject.data.Repository.EarnedReward
+import app.focusproject.ui.life.LifeHomeScreen
+import app.focusproject.ui.life.JournalScreen
+import app.focusproject.ui.life.MoneyScreen
+import app.focusproject.ui.life.HabitsScreen
+import app.focusproject.ui.life.LifeCalendarScreen
+import app.focusproject.ui.life.VaultScreen
 import app.focusproject.ui.screens.StrictSetupScreen
 import app.focusproject.ui.screens.TrashScreen
 import app.focusproject.ui.screens.KpisScreen
@@ -37,6 +43,7 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Coffee
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.Timer
@@ -130,6 +137,7 @@ private val tabs = listOf(
     Tab(Routes.STATS, "Stats", Icons.Outlined.BarChart),
     Tab(Routes.NOTES, "Notes", Icons.Outlined.StickyNote2),
     Tab(Routes.CARDS, "Cards", Icons.Outlined.Layers),
+    Tab("life", "Life", Icons.Outlined.Favorite),
 )
 
 /** Current time, ticking once a second while on screen. */
@@ -276,6 +284,12 @@ fun AppRoot(activity: MainActivity) {
                     newHabitId = e.arguments?.getString("habitId")?.ifBlank { null }, newMistakeId = e.arguments?.getString("mistakeId")?.ifBlank { null })
             }
             composable(Routes.CARDS) { CardsScreen(vm, nav) }
+            composable("life") { LifeHomeScreen(vm, nav) }
+            composable("life/journal") { JournalScreen(vm, nav) }
+            composable("life/money") { MoneyScreen(vm, nav) }
+            composable("life/habits") { HabitsScreen(vm, nav) }
+            composable("life/calendar") { LifeCalendarScreen(vm, nav) }
+            composable("life/vault") { VaultScreen(vm, nav) }
             composable("deck/{deckId}") { e -> DeckScreen(vm, nav, e.arguments?.getString("deckId")!!) }
             composable("card/{deckId}/{cardId}?taskId={taskId}&noteId={noteId}&front={front}&habitId={habitId}&ai={ai}",
                 arguments = listOf(navArgument("taskId") { defaultValue = "" }, navArgument("noteId") { defaultValue = "" }, navArgument("front") { defaultValue = "" },

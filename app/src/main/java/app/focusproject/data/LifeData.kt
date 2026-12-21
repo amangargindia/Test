@@ -1,0 +1,128 @@
+package app.focusproject.data
+
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.Serializable
+
+/*
+ * The Life project. It is not a Project/Phase/Habit/Task: it is a set of modules that share two tables.
+ *
+ *  - life_items: one row per thing, told apart by `kind` (see LifeKind). Generic columns keep one DAO, one backup
+ *    path and one search for every module. What each column means for each kind is in docs/LIFE_PROJECT.md.
+ *  - money_tx: money transactions, apart because they are summed and filtered all the time.
+ *
+ * Rows are soft-deleted (deletedAt), like everything else in the app.
+ */
+@Serializable
+@Entity(tableName = "life_items", indices = [Index("kind"), Index("day"), Index("ref")])
+data class LifeItem(
+    @PrimaryKey val id: String = newId(),
+    val kind: String,
+    val title: String = "",
+    val body: String = "",
+    val url: String = "",
+    val tag: String = "",
+    val amount: Double = 0.0,
+    val amount2: Double = 0.0,
+    /** A calendar day, as epoch day. */
+    val day: Long? = null,
+    /** A point in time, epoch ms. */
+    val at: Long? = null,
+    val flag: Boolean = false,
+    /** Another item's id (a category's parent, a tracker for its entries, a book for its quotes). */
+    val ref: String? = null,
+    val extra: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null,
+)
+
+@Serializable
+@Entity(tableName = "money_tx", indices = [Index("day"), Index("walletId"), Index("categoryId")])
+data class MoneyTx(
+    @PrimaryKey val id: String = newId(),
+    /** EXPENSE, INCOME or TRANSFER. A repayment of a debt is an EXPENSE or INCOME with debtId set. */
+    val kind: String,
+    val walletId: String,
+    val toWalletId: String? = null,
+    val categoryId: String? = null,
+    val amount: Double,
+    val day: Long,
+    val note: String = "",
+    val person: String = "",
+    val eventTag: String = "",
+    val billId: String? = null,
+    val debtId: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null,
+)
+
+object LifeKind {
+    const val JOURNAL = "journal"        // day, title, body, amount = mood 1-5 (0 = none)
+    const val PERSON = "person"          // title = name, body = notes, extra = birthday "yyyy-MM-dd" or "--MM-dd"
+    const val BOOK = "book"              // title, extra = author, tag = TO_READ | READING | DONE
+    const val QUOTE = "quote"            // body = quote, title = who/where, ref = book id
+    const val FIND = "find"              // title, url, body = summary, tag = category
+    const val LISTITEM = "listitem"      // tag = list name, title, flag = done
+    const val LISTNAME = "listname"      // title = list name
+    const val TASK = "task"              // title, day, at = start, amount = minutes, flag = done, tag = repeat NONE|DAILY|WEEKLY|MONTHLY
+    const val EVENT = "event"            // title, day, at = start, amount = minutes, tag = colour index
+    const val TRACKER = "tracker"        // title, tag = COUNT|AMOUNT|YESNO|SCALE|DURATION, extra = unit
+    const val TRACK = "track"            // ref = tracker, day, amount = value, body = note
+    const val BADHABIT = "badhabit"      // title, day = start of the current run, tag = ACTIVE|WON, amount = best run (days), body = why
+    const val SLIP = "slip"              // ref = bad habit, at, body = trigger
+    const val GOAL = "goal"              // title, amount = target, amount2 = progress, day = due, flag = done, extra = unit
+    const val WALLET = "wallet"          // title, amount = opening balance, extra = currency, flag = counts in the total (stored inverted: flag = hidden)
+    const val CATEGORY = "category"      // title, tag = EXPENSE|INCOME, ref = parent id, extra = icon name
+    const val BUDGET = "budget"          // ref = category (null = overall), amount = limit, tag = WEEK|MONTH
+    const val BILL = "bill"              // title, amount, day = next due, tag = NONE|WEEKLY|MONTHLY|YEARLY, flag = income, ref = wallet, extra = category id
+    const val DEBT = "debt"              // title = person, amount = total, tag = OWE|OWED, flag = closed, body = note
+    const val DOC = "doc"                // title, extra = stored file name, tag = mime
+    const val PASSWORD = "password"      // title, url, extra = encrypted {user, password, note}
+
+    val searchable = listOf(JOURNAL, PERSON, BOOK, QUOTE, FIND, LISTITEM, TASK, EVENT, TRACKER, BADHABIT, GOAL, DOC, PASSWORD, BILL, DEBT)
+}
+
+object Tx {
+    const val EXPENSE = "EXPENSE"
+    const val INCOME = "INCOME"
+    const val TRANSFER = "TRANSFER"
+}
+
+@Dao
+interface LifeDao {
+    @Query("SELECT * FROM life_items WHERE deletedAt IS NULL ORDER BY COALESCE(day, 0) DESC, createdAt DESC")
+    fun observeItems(): Flow<List<LifeItem>>
+
+    @Query("SELECT * FROM money_tx WHERE deletedAt IS NULL ORDER BY day DESC, createdAt DESC")
+    fun observeTx(): Flow<List<MoneyTx>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(i: LifeItem)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putTx(t: MoneyTx)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertItems(x: List<LifeItem>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTxs(x: List<MoneyTx>)
+
+    @Query("SELECT * FROM life_items WHERE id = :id") suspend fun item(id: String): LifeItem?
+    @Query("SELECT * FROM money_tx WHERE id = :id") suspend fun tx(id: String): MoneyTx?
+    @Query("SELECT * FROM life_items WHERE kind = :kind AND deletedAt IS NULL ORDER BY COALESCE(day, 0) DESC, createdAt DESC") suspend fun ofKind(kind: String): List<LifeItem>
+    @Query("SELECT * FROM life_items WHERE deletedAt IS NULL") suspend fun liveItems(): List<LifeItem>
+    @Query("SELECT * FROM money_tx WHERE deletedAt IS NULL ORDER BY day DESC, createdAt DESC") suspend fun liveTx(): List<MoneyTx>
+    @Query("SELECT * FROM life_items") suspend fun allItems(): List<LifeItem>
+    @Query("SELECT * FROM money_tx") suspend fun allTx(): List<MoneyTx>
+    @Query("DELETE FROM life_items") suspend fun clearItems()
+    @Query("DELETE FROM money_tx") suspend fun clearTx()
+
+    @Query("""SELECT * FROM life_items WHERE deletedAt IS NULL AND kind != 'password'
+        AND (title LIKE :q OR body LIKE :q OR tag LIKE :q OR url LIKE :q) ORDER BY updatedAt DESC LIMIT 120""")
+    suspend fun search(q: String): List<LifeItem>
+
+    @Query("SELECT * FROM money_tx WHERE deletedAt IS NULL AND (note LIKE :q OR person LIKE :q OR eventTag LIKE :q) ORDER BY day DESC LIMIT 60")
+    suspend fun searchTx(q: String): List<MoneyTx>
+}

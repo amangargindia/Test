@@ -173,6 +173,10 @@ class DriveSync(private val app: FocusApp) {
                 z.putNextEntry(ZipEntry("recordings/" + f.relativeTo(File(app.filesDir, "recordings")).path.replace(File.separatorChar, '/')))
                 f.inputStream().use { it.copyTo(z) }; z.closeEntry()
             }
+            // Life documents: already encrypted with the vault passphrase.
+            File(app.filesDir, "life-docs").listFiles().orEmpty().filter { it.isFile }.forEach { f ->
+                z.putNextEntry(ZipEntry("life-docs/${f.name}")); f.inputStream().use { it.copyTo(z) }; z.closeEntry()
+            }
             add("README.txt", ("Focus backup made ${Date()} by app version ${BuildConfig.VERSION_NAME}.\n" +
                 "data.json holds all study data; settings.json holds the settings.\n" +
                 "Restore it in Focus: Settings, Google Drive, Restore.\n").toByteArray())
@@ -209,6 +213,9 @@ class DriveSync(private val app: FocusApp) {
                         if (f.name.isNotBlank()) f.writeBytes(z.readBytes())
                     } else if (e.name.startsWith("recordings/") && !e.name.contains("..")) {
                         val f = File(File(app.filesDir, "recordings"), e.name.substringAfter('/'))
+                        if (f.name.isNotBlank()) { f.parentFile?.mkdirs(); f.outputStream().use { z.copyTo(it) } }
+                    } else if (e.name.startsWith("life-docs/") && !e.name.contains("..")) {
+                        val f = File(File(app.filesDir, "life-docs"), e.name.substringAfter('/'))
                         if (f.name.isNotBlank()) { f.parentFile?.mkdirs(); f.outputStream().use { z.copyTo(it) } }
                     } else if (e.name.startsWith("sources/") && !e.name.contains("..")) {
                         val f = File(SourceFiles.dir(app), e.name.substringAfter('/'))

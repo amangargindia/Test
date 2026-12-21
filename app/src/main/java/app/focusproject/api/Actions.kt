@@ -1,5 +1,6 @@
 package app.focusproject.api
 
+import app.focusproject.life.LifeActions
 import android.database.sqlite.SQLiteDatabase
 import app.focusproject.BuildConfig
 import app.focusproject.FocusApp
@@ -629,7 +630,7 @@ class Actions(private val app: FocusApp) {
             val err = app.backup.backup(BackupManager.KIND_MANUAL)
             buildJsonObject { put("ok", err == null || err.startsWith("No backup folder")); err?.let { put("message", it) } }
         },
-    )
+    ) + LifeActions.build(app)
 
     private val byName = all.associateBy { it.name }
 

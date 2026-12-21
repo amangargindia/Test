@@ -247,3 +247,12 @@ Encryption should land before money and the journal get real use.
   - "lock students": probably "log streaks"?
   - "how much m a": money? water?
   - "sleeve tracker" was taken as sleep tracker, and "markups" as backups.
+
+
+## Status: built in 1.28.0
+
+Journal, Money, Habits, Calendar and Vault are in the app (see `docs/RELEASE_1_28.md`). Not built yet: reminders and notifications, encryption of journal and money rows, meaning-based search, Kindle highlight sync.
+
+### Column meanings per kind (`life_items`)
+
+The meanings are written next to each constant in `data/LifeData.kt` (`LifeKind`). In short: journal = day, title, body, amount = mood 0 to 5; person = title, extra = birthday, body = notes; book = title, extra = author, tag = TO_READ|READING|DONE, amount = rating; quote = body, title = source, ref = book; find = title, url, tag, body; list = LISTNAME rows and LISTITEM rows (tag = list name, flag = ticked); task/event = day, at, amount = minutes, tag = repeat; tracker/track; badhabit/slip; goal; wallet/category/budget/bill/debt; doc (file `life-docs/<id>.enc`); password (extra = encrypted JSON).

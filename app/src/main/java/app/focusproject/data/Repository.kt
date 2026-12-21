@@ -1226,6 +1226,8 @@ class Repository(private val db: AppDatabase) {
             dao.insertKpis(snapshot.kpis); dao.insertKpiEntries(snapshot.kpiEntries)
             dao.insertMistakes(snapshot.mistakes); dao.insertMistakeNotes(snapshot.mistakeNotes)
             dao.insertSources(snapshot.sources); dao.insertSourceLinks(snapshot.sourceLinks); dao.insertAiSchedules(snapshot.aiSchedules)
+            // Backups from before Life have no Life rows: keep what is on the phone rather than wipe it.
+            if (snapshot.schemaVersion >= 9) { db.life().clearItems(); db.life().clearTx(); db.life().insertItems(snapshot.lifeItems); db.life().insertTxs(snapshot.moneyTx) }
             dao.log(EventLog(source = SRC_SYSTEM, command = "restore", payload = "{\"exportedAt\":\"${snapshot.exportedAt}\"}"))
         }
         onDataChanged?.invoke()
@@ -1242,6 +1244,7 @@ class Repository(private val db: AppDatabase) {
             kpis = dao.allKpis(), kpiEntries = dao.allKpiEntries(),
             mistakes = dao.allMistakes(), mistakeNotes = dao.allMistakeNotes(),
             sources = dao.allSources(), sourceLinks = dao.allSourceLinks(), aiSchedules = dao.aiSchedules(),
+            lifeItems = db.life().allItems(), moneyTx = db.life().allTx(),
         )
     }
 
@@ -1293,8 +1296,11 @@ data class Snapshot(
     // Version 8 (database 12).
     val mistakes: List<Mistake> = emptyList(),
     val mistakeNotes: List<MistakeNote> = emptyList(),
+    // Version 9 (database 15): the Life project.
+    val lifeItems: List<LifeItem> = emptyList(),
+    val moneyTx: List<MoneyTx> = emptyList(),
 ) {
-    companion object { const val SCHEMA_VERSION = 8 }
+    companion object { const val SCHEMA_VERSION = 9 }
 }
 
 /** Changes exchanged with another device, such as the Kindle companion. See docs/SYNC.md. */

@@ -98,6 +98,7 @@ class BackupManager(
         "attachments" to File(context.filesDir, "attachments"),
         "sources" to File(context.filesDir, "sources"),
         "recordings" to File(context.filesDir, "recordings"),
+        "life-docs" to File(context.filesDir, "life-docs"),
     )
 
     private fun subdir(parent: DocumentFile, name: String): DocumentFile? = parent.findFile(name)?.takeIf { it.isDirectory } ?: parent.createDirectory(name)

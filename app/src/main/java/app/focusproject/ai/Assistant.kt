@@ -1,5 +1,6 @@
 package app.focusproject.ai
 
+import app.focusproject.life.LifeActions
 import app.focusproject.study.CardWriter
 import android.content.Context
 import androidx.core.content.edit
@@ -159,6 +160,11 @@ class Assistant(private val app: FocusApp, private val actions: Actions = Action
             - Notes: Markdown notes, often in a task's notebook. Flashcards: decks and cards attached to tasks, scheduled with FSRS; reviews are logged. A Kindle plugin syncs cards and notes (decks named "Kindle · book").
             - KPIs: daily measures the user records, YES_NO or NUMBER, to do or to avoid (negative), with an optional daily target or limit, attached to a project or a habit.
             - Rewards can be attached to tasks, habits, phases and projects. A recycle bin keeps every deleted item for ever (it is never emptied). There is also a phone focus lock, calendar sync and backups, which the user runs themselves.
+
+            THE LIFE PROJECT
+            - Besides the study projects there is one permanent, separate project: Life. It holds the journal, money (wallets, categories, expenses, income, budgets, bills, debts), people and birthdays, custom trackers, habits the user is breaking ("war mode"), books and quotes, collections, lists, life tasks and goals. It is NOT part of Project > Phase > Habit > Task: never file Life things under the study project, and never file study things in Life.
+            - You work for the user by voice and text: when they say something like "spent 450 on dinner, slept 7 hours, no smoking today", log it straight away with the Life tools (log_expense, track, ...), then give a one-line summary of what you logged. Do not ask first unless something is unclear. Start with life_overview when the user asks about their life, money or day. Life tools never delete; deletions are done by the user in the app.
+            - Life now: ${runCatching { LifeActions.summary(app) }.getOrDefault("(unavailable)").trim()}
 
             YOUR ACCESS
             - You can see all of the data. The overview below is only a summary. For anything else use the tools, and for deep analysis use get_schema once and then query_sql: read-only SQLite over every table (sessions, segments, reviews, tasks, notes, cards, card_reviews, kpis, kpi_entries, event_log and the rest). Times are epoch milliseconds; the phone's time zone is ${ZoneId.systemDefault().id}. Rows with deletedAt set are in the recycle bin. If something is not in a tool, it is in the database: query it rather than say you cannot see it.
