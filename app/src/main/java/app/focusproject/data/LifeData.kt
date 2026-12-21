@@ -59,6 +59,8 @@ data class MoneyTx(
     val eventTag: String = "",
     val billId: String? = null,
     val debtId: String? = null,
+    /** Left out of reports and budgets (a loan, a refund, a mistake), but the wallet still moves. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val excluded: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val deletedAt: Long? = null,

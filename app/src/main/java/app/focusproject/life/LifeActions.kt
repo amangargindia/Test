@@ -77,6 +77,17 @@ object LifeActions {
             Action("life_overview", "Start here for anything about the user's Life project (money, journal, birthdays, bills, trackers, habits to break). Life is separate from the study projects.", emptyList(), false) {
                 buildJsonObject { put("summary", summary(app)) }
             },
+            Action("day_summary", "Everything in Life for one day: journal, money, tasks, trackers, slips, bills, birthdays. Defaults to today.", listOf(s("date", "yyyy-MM-dd, default today", false)), false) { a ->
+                val d = day(a)
+                val sm = LifeDay.build(life.items.value, life.tx.value, d)
+                buildJsonObject {
+                    put("date", LocalDate.ofEpochDay(d).toString())
+                    put("journal", sm.journal?.body ?: ""); put("spent", sm.spent); put("earned", sm.earned)
+                    put("transactions", sm.tx.size); put("tasks", sm.tasks.joinToString("; ") { (if (it.flag) "[done] " else "") + it.title })
+                    put("tracked", sm.tracks.joinToString("; ") { it.title + " " + LifeLogic.money(it.amount) }); put("slips", sm.slips.size)
+                    put("facts", LifeDay.line(sm))
+                }
+            },
             Action("life_search", "Search everything in Life (journal, people, quotes, finds, lists, tasks, bills, transactions). Passwords are never searched.", listOf(s("query", "Words to look for", true)), false) { a ->
                 val (items, tx) = life.search(a.str("query"))
                 buildJsonObject {

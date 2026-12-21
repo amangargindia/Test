@@ -70,6 +70,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         drive.schedule()
         cloud.schedule()
         app.focusproject.reminders.DueReminders.schedule(this)
+        app.focusproject.life.LifeReminderService.schedule(this)
         appScope.launch { runCatching { app.focusproject.ai.AiScheduler.ensureAdvice(this@FocusApp); app.focusproject.ai.AiScheduler.sync(this@FocusApp) } }
 
         appScope.launch {

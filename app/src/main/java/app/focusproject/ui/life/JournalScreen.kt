@@ -3,6 +3,14 @@ package app.focusproject.ui.life
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.Alignment
+import app.focusproject.life.LifeDay
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -67,7 +75,7 @@ fun JournalScreen(vm: AppViewModel, nav: NavHostController, startTab: Int = 0) {
         Column(Modifier.padding(pad)) {
             ScrollableTabRow(tab, edgePadding = 8.dp) { tabs.forEachIndexed { i, n -> Tab(tab == i, { tab = i }, text = { Text(n) }) } }
             when (tab) {
-                0 -> EntriesTab(items) { editing = it }
+                0 -> EntriesTab(items, { editing = it }, { nav.navigate("life/day/$it") })
                 1 -> PeopleTab(items) { editing = it }
                 2 -> BooksTab(items) { editing = it }
                 3 -> QuotesTab(items) { editing = it }
@@ -86,15 +94,43 @@ fun JournalScreen(vm: AppViewModel, nav: NavHostController, startTab: Int = 0) {
 }
 
 @Composable
-private fun EntriesTab(items: List<LifeItem>, onEdit: (LifeItem) -> Unit) {
+private fun EntriesTab(items: List<LifeItem>, onEdit: (LifeItem) -> Unit, onDay: (Long) -> Unit) {
     var q by remember { mutableStateOf("") }
-    val entries = items.filter { it.kind == LifeKind.JOURNAL && (q.isBlank() || it.body.contains(q, true) || it.title.contains(q, true)) }.sortedByDescending { it.day }
+    var tag by remember { mutableStateOf("") }
+    var onlyStars by remember { mutableStateOf(false) }
+    val all = items.filter { it.kind == LifeKind.JOURNAL }
+    val tags = all.flatMap { LifeDay.tags(it.body) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(12).map { it.key }
+    val people = items.filter { it.kind == LifeKind.PERSON }
+    val entries = all.filter { (q.isBlank() || it.body.contains(q, true) || it.title.contains(q, true)) && (tag.isBlank() || tag in LifeDay.tags(it.body)) && (!onlyStars || it.flag) }
+        .sortedWith(compareByDescending<LifeItem> { it.day })
+    val today = LifeLogic.today()
+    val last30 = (29 downTo 0).map { d -> all.firstOrNull { it.day == today - d }?.amount ?: 0.0 }
+    val memories = all.filter { e -> e.day != null && e.day!! < today && LifeLogic.date(e.day!!).let { d -> LifeLogic.date(today).let { t -> d.monthValue == t.monthValue && d.dayOfMonth == t.dayOfMonth } } }
     LazyColumn {
-        item { OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(16.dp, 8.dp), singleLine = true, label = { Text("Search entries") }) }
-        if (entries.isEmpty()) item { Hint("No entries. Tap + and speak: today's entry opens, and everything you say goes in. Write @Name to link a person.") }
+        item {
+            OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(16.dp, 8.dp), singleLine = true, label = { Text("Search entries") })
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("${LifeDay.writingStreak(items)} day streak", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text("${all.size} entries  ·  ${all.sumOf { LifeDay.words(it.body) }} words", style = MaterialTheme.typography.bodySmall)
+            }
+            if (last30.any { it > 0 }) {
+                Text("Mood, last 30 days", Modifier.padding(16.dp, 8.dp, 16.dp, 2.dp), style = MaterialTheme.typography.labelSmall)
+                Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.Bottom) {
+                    last30.forEach { m -> Box(Modifier.weight(1f).padding(horizontal = 0.5.dp).fillMaxHeight((m / 5.0).toFloat().coerceIn(0.05f, 1f)).background(if (m <= 0) MaterialTheme.colorScheme.surfaceVariant else if (m >= 4) MaterialTheme.colorScheme.primary else if (m <= 2) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary)) }
+                }
+                val rated = last30.filter { it > 0 }
+                Text("Average ${"%.1f".format(rated.average())} of 5 over ${rated.size} rated days", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+            }
+            if (memories.isNotEmpty()) Text("On this day: " + memories.take(3).joinToString("  ·  ") { "${LifeLogic.date(it.day!!).year}: ${it.body.take(60)}" }, Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.padding(horizontal = 12.dp)) {
+                androidx.compose.material3.FilterChip(onlyStars, { onlyStars = !onlyStars }, label = { Text("Favourites") })
+            }
+            if (tags.isNotEmpty()) Row(Modifier.padding(horizontal = 12.dp).horizontalScroll(rememberScrollState())) { Chips(listOf("" to "All tags") + tags.map { it to "#$it" }, tag) { tag = it } }
+        }
+        if (entries.isEmpty()) item { Hint("No entries. Tap + and speak: today's entry opens, and everything you say goes in. Write @Name to link a person and #tag to group entries.") }
         items(entries, key = { it.id }) { e ->
-            LifeRow(LifeLogic.dayLabel(e.day) + (e.title.takeIf { it.isNotBlank() }?.let { "  ·  $it" } ?: ""), subtitle = e.body.take(160),
-                trailing = LifeLogic.moodWords.getOrNull(e.amount.toInt()).orEmpty(), onClick = { onEdit(e) })
+            LifeRow((if (e.flag) "* " else "") + LifeLogic.dayLabel(e.day) + (e.title.takeIf { it.isNotBlank() }?.let { "  ·  $it" } ?: ""), subtitle = e.body.take(160),
+                trailing = LifeLogic.moodWords.getOrNull(e.amount.toInt()).orEmpty(), onClick = { onEdit(e) }, onLongClick = { e.day?.let(onDay) })
         }
     }
 }
@@ -147,7 +183,7 @@ private fun ListsTab(vm: AppViewModel, items: List<LifeItem>, current: String?, 
     var add by remember { mutableStateOf("") }
     Column {
         if (names.isEmpty()) Hint("No lists. Tap + to make one, such as Groceries, then add items by voice. \"Add milk and eggs to groceries\" works in the assistant.")
-        ScrollableTabRow(names.indexOf(sel).coerceAtLeast(0), edgePadding = 8.dp) { names.forEach { n -> Tab(n == sel, { onPick(n) }, text = { Text(n) }) } }
+        if (names.isNotEmpty()) ScrollableTabRow(names.indexOf(sel).coerceAtLeast(0), edgePadding = 8.dp) { names.forEach { n -> Tab(n == sel, { onPick(n) }, text = { Text(n) }) } }
         if (sel != null) {
             Row(Modifier.padding(16.dp, 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 OutlinedTextField(add, { add = it }, Modifier.weight(1f), singleLine = true, label = { Text("Add to $sel") })
@@ -190,7 +226,7 @@ private fun FindsTab(items: List<LifeItem>, onOpen: (String) -> Unit, onEdit: (L
 // ---------------------------------------------------------------------------------------------------------------- editor
 
 @Composable
-private fun JournalDialog(vm: AppViewModel, item: LifeItem, all: List<LifeItem>, onDone: () -> Unit) {
+internal fun JournalDialog(vm: AppViewModel, item: LifeItem, all: List<LifeItem>, onDone: () -> Unit) {
     val life = vm.app.life
     var title by remember { mutableStateOf(item.title) }
     var body by remember { mutableStateOf(item.body) }
@@ -200,6 +236,7 @@ private fun JournalDialog(vm: AppViewModel, item: LifeItem, all: List<LifeItem>,
     var mood by remember { mutableStateOf(item.amount.toInt()) }
     var day by remember { mutableStateOf(item.day ?: LifeLogic.today()) }
     var ref by remember { mutableStateOf(item.ref) }
+    var fav by remember { mutableStateOf(item.flag) }
     val exists = all.any { it.id == item.id }
     val kind = item.kind
     val label = when (kind) { LifeKind.JOURNAL -> "journal entry"; LifeKind.PERSON -> "person"; LifeKind.BOOK -> "book"; LifeKind.QUOTE -> "quote"; else -> "find" }
@@ -207,13 +244,20 @@ private fun JournalDialog(vm: AppViewModel, item: LifeItem, all: List<LifeItem>,
     val canSave = when (kind) { LifeKind.JOURNAL, LifeKind.QUOTE -> body.isNotBlank(); else -> title.isNotBlank() }
     FormDialog((if (exists) "Edit " else "New ") + label, canSave = canSave, onDismiss = onDone,
         extra = { if (exists) TextButton(onClick = { vm.run { life.delete(item.id) }; onDone() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-        onSave = { vm.run { life.put(item.copy(title = title.trim(), body = body.trim(), extra = extra.trim(), tag = tag.trim(), url = url.trim(), amount = if (kind == LifeKind.JOURNAL || kind == LifeKind.BOOK) mood.toDouble() else item.amount, day = if (kind == LifeKind.JOURNAL) day else item.day, ref = ref)) }; onDone() }) {
+        onSave = { vm.run { life.put(item.copy(title = title.trim(), body = body.trim(), extra = extra.trim(), tag = tag.trim(), url = url.trim(), amount = if (kind == LifeKind.JOURNAL || kind == LifeKind.BOOK) mood.toDouble() else item.amount, day = if (kind == LifeKind.JOURNAL) day else item.day, ref = ref, flag = if (kind == LifeKind.JOURNAL) fav else item.flag)) }; onDone() }) {
         when (kind) {
             LifeKind.JOURNAL -> {
                 DayButton(day, { day = it })
                 Chips(LifeLogic.moodWords.mapIndexed { i, w -> i.toString() to w.ifBlank { "No mood" } }, mood.toString()) { mood = it.toInt() }
                 Field(title, { title = it }, "Title (optional)")
-                Field(body, { body = it }, "What happened. Use @Name to mention a person", singleLine = false, minLines = 6)
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    listOf("Gratitude" to "\n\nGrateful for:\n- ", "Highlights" to "\n\nHighlights:\n- ", "Lesson" to "\n\nWhat I learned: ", "Tomorrow" to "\n\nTomorrow I will: ", "Daily review" to "\n\nWent well: \nWent badly: \nChange: ").forEach { (n, t) ->
+                        androidx.compose.material3.AssistChip(onClick = { body = (body + t).trimStart() }, label = { Text(n) }, modifier = Modifier.padding(end = 6.dp))
+                    }
+                }
+                Field(body, { body = it }, "What happened. Use @Name for people and #tag for topics", singleLine = false, minLines = 6)
+                Text("${LifeDay.words(body)} words" + LifeDay.tags(body).takeIf { it.isNotEmpty() }?.let { "  ·  " + it.joinToString(" ") { t -> "#$t" } }.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                Chips(listOf("n" to "Normal", "y" to "Favourite"), if (fav) "y" else "n") { fav = it == "y" }
                 val m = Regex("@(\\p{L}[\\p{L}\\p{N}]*)$").find(body)?.groupValues?.get(1)
                 if (m != null) people.filter { it.title.startsWith(m, true) && !it.title.equals(m, true) }.take(4).forEach { p -> TextButton(onClick = { body = body.removeSuffix(m) + p.title }) { Text("@${p.title}") } }
             }

@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -98,7 +100,7 @@ fun MoneyScreen(vm: AppViewModel, nav: NavHostController) {
             }
             ScrollableTabRow(tab, edgePadding = 8.dp) { tabNames.forEachIndexed { i, n -> Tab(tab == i, { tab = i }, text = { Text(n) }) } }
             when (tab) {
-                0 -> TransactionsTab(items, tx, wallets, cats, onEdit = { addTx = it })
+                0 -> TransactionsTab(items, tx, wallets, cats, onEdit = { addTx = it }, onDay = { nav.navigate("life/day/$it") })
                 1 -> WalletsTab(wallets, tx, onEdit = { addItem = it })
                 2 -> BudgetsTab(items, tx, onEdit = { addItem = it })
                 3 -> BillsTab(vm, items, onEdit = { addItem = it })
@@ -116,7 +118,7 @@ fun MoneyScreen(vm: AppViewModel, nav: NavHostController) {
 // ---------------------------------------------------------------------------------------------------------------- transactions
 
 @Composable
-private fun TransactionsTab(items: List<LifeItem>, tx: List<MoneyTx>, wallets: List<LifeItem>, cats: List<LifeItem>, onEdit: (MoneyTx) -> Unit) {
+private fun TransactionsTab(items: List<LifeItem>, tx: List<MoneyTx>, wallets: List<LifeItem>, cats: List<LifeItem>, onEdit: (MoneyTx) -> Unit, onDay: (Long) -> Unit) {
     var anchor by remember { mutableStateOf(LocalDate.now().withDayOfMonth(1)) }
     var query by remember { mutableStateOf("") }
     var walletFilter by remember { mutableStateOf<String?>(null) }
@@ -137,9 +139,9 @@ private fun TransactionsTab(items: List<LifeItem>, tx: List<MoneyTx>, wallets: L
                 IconButton(onClick = { anchor = anchor.plusMonths(1) }) { Icon(Icons.Outlined.ChevronRight, "Next month") }
             }
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column { Text("Income", style = MaterialTheme.typography.labelSmall); Text(LifeLogic.money(shown.filter { it.kind == Tx.INCOME }.sumOf { it.amount }), color = MaterialTheme.colorScheme.primary) }
-                Column { Text("Expense", style = MaterialTheme.typography.labelSmall); Text(LifeLogic.money(shown.filter { it.kind == Tx.EXPENSE }.sumOf { it.amount }), color = MaterialTheme.colorScheme.error) }
-                Column { Text("Net", style = MaterialTheme.typography.labelSmall); Text(LifeLogic.money(shown.filter { it.kind == Tx.INCOME }.sumOf { it.amount } - shown.filter { it.kind == Tx.EXPENSE }.sumOf { it.amount })) }
+                Column { Text("Income", style = MaterialTheme.typography.labelSmall); Text(LifeLogic.money(shown.filter { it.kind == Tx.INCOME && !it.excluded }.sumOf { it.amount }), color = MaterialTheme.colorScheme.primary) }
+                Column { Text("Expense", style = MaterialTheme.typography.labelSmall); Text(LifeLogic.money(shown.filter { it.kind == Tx.EXPENSE && !it.excluded }.sumOf { it.amount }), color = MaterialTheme.colorScheme.error) }
+                Column { Text("Net", style = MaterialTheme.typography.labelSmall); Text(LifeLogic.money(shown.filter { it.kind == Tx.INCOME && !it.excluded }.sumOf { it.amount } - shown.filter { it.kind == Tx.EXPENSE && !it.excluded }.sumOf { it.amount })) }
             }
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), singleLine = true, label = { Text("Search note, person, category, event") })
             Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -151,11 +153,11 @@ private fun TransactionsTab(items: List<LifeItem>, tx: List<MoneyTx>, wallets: L
         val byDay = shown.groupBy { it.day }.toSortedMap(compareByDescending { it })
         byDay.forEach { (day, list) ->
             item(key = "d$day") { Text(LifeLogic.dayLabel(day) + "   " + LifeLogic.money(list.sumOf { if (it.kind == Tx.INCOME) it.amount else if (it.kind == Tx.EXPENSE) -it.amount else 0.0 }),
-                Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
+                Modifier.clickable { onDay(day) }.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
             items(list, key = { it.id }) { t ->
                 val sub = listOfNotNull(walletMap[t.walletId]?.title?.let { w -> if (t.kind == Tx.TRANSFER) "$w to ${walletMap[t.toWalletId]?.title ?: "?"}" else w },
                     t.note.takeIf { it.isNotBlank() }, t.person.takeIf { it.isNotBlank() }, t.eventTag.takeIf { it.isNotBlank() }?.let { "#$it" }).joinToString("  ·  ")
-                LifeRow(title = if (t.kind == Tx.TRANSFER) "Transfer" else LifeLogic.categoryPath(catMap, t.categoryId).ifBlank { "Uncategorised" }, subtitle = sub,
+                LifeRow(title = if (t.kind == Tx.TRANSFER) "Transfer" else LifeLogic.categoryPath(catMap, t.categoryId).ifBlank { "Uncategorised" }, subtitle = sub + if (t.excluded) "  ·  not in reports" else "",
                     trailing = (if (t.kind == Tx.EXPENSE) "-" else if (t.kind == Tx.INCOME) "+" else "") + LifeLogic.money(t.amount), onClick = { onEdit(t) })
             }
         }
@@ -164,14 +166,15 @@ private fun TransactionsTab(items: List<LifeItem>, tx: List<MoneyTx>, wallets: L
 }
 
 @Composable
-private fun TxDialog(vm: AppViewModel, existing: MoneyTx?, wallets: List<LifeItem>, cats: List<LifeItem>, onDone: () -> Unit) {
+internal fun TxDialog(vm: AppViewModel, existing: MoneyTx?, wallets: List<LifeItem>, cats: List<LifeItem>, defaultDay: Long? = null, onDone: () -> Unit) {
     val life = vm.app.life
     var kind by remember { mutableStateOf(existing?.kind ?: Tx.EXPENSE) }
     var amount by remember { mutableStateOf(existing?.amount?.let { LifeLogic.money(it).replace(",", "") } ?: "") }
     var wallet by remember { mutableStateOf(existing?.walletId ?: wallets.firstOrNull()?.id) }
     var toWallet by remember { mutableStateOf(existing?.toWalletId) }
     var cat by remember { mutableStateOf(existing?.categoryId) }
-    var day by remember { mutableStateOf(existing?.day ?: LifeLogic.today()) }
+    var day by remember { mutableStateOf(existing?.day ?: defaultDay ?: LifeLogic.today()) }
+    var excluded by remember { mutableStateOf(existing?.excluded ?: false) }
     var note by remember { mutableStateOf(existing?.note ?: "") }
     var person by remember { mutableStateOf(existing?.person ?: "") }
     var event by remember { mutableStateOf(existing?.eventTag ?: "") }
@@ -183,10 +186,17 @@ private fun TxDialog(vm: AppViewModel, existing: MoneyTx?, wallets: List<LifeIte
         extra = { if (existing != null) TextButton(onClick = { vm.run { life.deleteTx(existing.id) }; onDone() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
         onSave = {
             vm.run { life.putTx((existing ?: MoneyTx(kind = kind, walletId = wallet!!, amount = amt!!, day = day)).copy(kind = kind, walletId = wallet!!, toWalletId = if (kind == Tx.TRANSFER) toWallet else null,
-                categoryId = if (kind == Tx.TRANSFER) null else cat, amount = amt!!, day = day, note = note.trim(), person = person.trim(), eventTag = event.trim().removePrefix("#"))) }
+                categoryId = if (kind == Tx.TRANSFER) null else cat, amount = amt!!, day = day, note = note.trim(), person = person.trim(), eventTag = event.trim().removePrefix("#"), excluded = excluded)) }
             onDone()
         }) {
         Chips(listOf(Tx.EXPENSE to "Expense", Tx.INCOME to "Income", Tx.TRANSFER to "Transfer"), kind) { kind = it; cat = null }
+        if (existing == null && kind != Tx.TRANSFER) {
+            // Quick fill from what you entered most before.
+            val recent = remember(kind) { life.tx.value.filter { it.kind == kind && it.note.isNotBlank() }.groupBy { it.note.trim().lowercase() }.entries.sortedByDescending { it.value.size }.take(6).map { it.value.first() } }
+            if (recent.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                recent.forEach { r -> androidx.compose.material3.AssistChip(onClick = { note = r.note; cat = r.categoryId; wallet = r.walletId; amount = LifeLogic.money(r.amount).replace(",", ""); person = r.person }, label = { Text(r.note.take(18)) }) }
+            }
+        }
         AmountField(amount, { amount = it })
         PickItem(if (kind == Tx.TRANSFER) "From wallet" else "Wallet", wallets, wallet, { wallet = it })
         if (kind == Tx.TRANSFER) PickItem("To wallet", wallets.filter { it.id != wallet }, toWallet, { toWallet = it })
@@ -195,6 +205,8 @@ private fun TxDialog(vm: AppViewModel, existing: MoneyTx?, wallets: List<LifeIte
         Field(note, { note = it }, "Note", singleLine = false)
         Field(person, { person = it }, "Person involved")
         Field(event, { event = it }, "Event or trip (to see what it cost in total)")
+        Chips(listOf("in" to "Counts in reports", "out" to "Leave out of reports"), if (excluded) "out" else "in") { excluded = it == "out" }
+        if (existing != null) TextButton(onClick = { vm.run { life.putTx(existing.copy(id = app.focusproject.data.newId(), day = LifeLogic.today(), createdAt = System.currentTimeMillis())) }; onDone() }) { Text("Duplicate to today") }
     }
 }
 
@@ -332,7 +344,7 @@ private fun ReportsTab(items: List<LifeItem>, tx: List<MoneyTx>) {
     val catMap = remember(cats) { cats.associateBy { it.id } }
     val (from, to) = LifeLogic.period(kind, anchor)
     val inRange = tx.filter { it.day in from..to }
-    val spent = inRange.filter { it.kind == Tx.EXPENSE }
+    val spent = inRange.filter { it.kind == Tx.EXPENSE && !it.excluded }
     val income = LifeLogic.income(tx, from, to)
     val total = spent.sumOf { it.amount }
     val shift = { n: Long -> anchor = when (kind) { "WEEK" -> anchor.plusWeeks(n); "YEAR" -> anchor.plusYears(n); else -> anchor.plusMonths(n) } }
@@ -361,7 +373,17 @@ private fun ReportsTab(items: List<LifeItem>, tx: List<MoneyTx>) {
                 Bar(if (total > 0) (v / total).toFloat() else 0f, MaterialTheme.colorScheme.primary)
             }
         }
-        if (groups.isEmpty()) Hint("Nothing spent in this period.")
+        if (groups.isEmpty()) Hint("Nothing spent in this period.") else Pie(groups.map { (catMap[it.key]?.title ?: "Uncategorised") to it.value.sumOf { t -> t.amount } }.sortedByDescending { it.second })
+        if (kind != "YEAR") {
+            Gap(8); SectionTitle("Spending per day")
+            val perDay = (from..to).associateWith { d -> spent.filter { it.day == d }.sumOf { it.amount } }
+            val peak = perDay.values.maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
+            Row(Modifier.fillMaxWidth().height(80.dp), verticalAlignment = Alignment.Bottom) {
+                perDay.forEach { (_, v) -> Box(Modifier.weight(1f).padding(horizontal = 0.5.dp).fillMaxHeight((v / peak).toFloat().coerceIn(0.02f, 1f)).background(if (v > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.surfaceVariant)) }
+            }
+            val days = perDay.values.count { it > 0 }
+            Text("Average per day ${LifeLogic.money(total / perDay.size.coerceAtLeast(1))}  ·  busiest day ${LifeLogic.money(perDay.values.maxOrNull() ?: 0.0)}  ·  $days spending days", style = MaterialTheme.typography.bodySmall)
+        }
         Gap(12)
         SectionTitle("Last 6 months")
         val months = (5 downTo 0).map { LocalDate.now().withDayOfMonth(1).minusMonths(it.toLong()) }
@@ -444,6 +466,32 @@ private fun MoneyItemDialog(vm: AppViewModel, item: LifeItem, wallets: List<Life
                 Field(title, { title = it }, if (item.ref != null) "Subcategory name" else "Category name")
                 if (item.ref == null && !exists) Chips(listOf(Tx.EXPENSE to "Expense", Tx.INCOME to "Income"), tag) { tag = it }
             }
+        }
+    }
+}
+
+
+private val pieColors = listOf(0xFF039BE5, 0xFFE67C73, 0xFF33B679, 0xFFF6BF26, 0xFF8E24AA, 0xFF3F51B5, 0xFFF4511E, 0xFF0B8043, 0xFF7986CB, 0xFF616161).map { Color(it) }
+
+/** A donut of the biggest parts; the rest are grouped as Other. */
+@Composable
+fun Pie(parts: List<Pair<String, Double>>) {
+    val total = parts.sumOf { it.second }.takeIf { it > 0 } ?: return
+    val shown = parts.take(7) + (parts.drop(7).sumOf { it.second }.takeIf { it > 0 }?.let { listOf("Other" to it) } ?: emptyList())
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.foundation.Canvas(Modifier.height(120.dp).width(120.dp)) {
+            var start = -90f
+            shown.forEachIndexed { i, (_, v) ->
+                val sweep = (v / total * 360).toFloat()
+                drawArc(pieColors[i % pieColors.size], start, sweep, false, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 28.dp.toPx()))
+                start += sweep
+            }
+        }
+        Column(Modifier.padding(start = 12.dp)) {
+            shown.forEachIndexed { i, (n, v) -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(10.dp).height(10.dp).background(pieColors[i % pieColors.size]))
+                Text("  $n  ${(v / total * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+            } }
         }
     }
 }

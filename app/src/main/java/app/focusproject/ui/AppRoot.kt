@@ -1,6 +1,7 @@
 package app.focusproject.ui
 
 import app.focusproject.data.Repository.EarnedReward
+import app.focusproject.ui.life.LifeDayScreen
 import app.focusproject.ui.life.LifeHomeScreen
 import app.focusproject.ui.life.JournalScreen
 import app.focusproject.ui.life.MoneyScreen
@@ -285,6 +286,7 @@ fun AppRoot(activity: MainActivity) {
             }
             composable(Routes.CARDS) { CardsScreen(vm, nav) }
             composable("life") { LifeHomeScreen(vm, nav) }
+            composable("life/day/{day}") { e -> LifeDayScreen(vm, nav, e.arguments?.getString("day")?.toLongOrNull() ?: java.time.LocalDate.now().toEpochDay()) }
             composable("life/journal") { JournalScreen(vm, nav) }
             composable("life/money") { MoneyScreen(vm, nav) }
             composable("life/habits") { HabitsScreen(vm, nav) }

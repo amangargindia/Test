@@ -82,6 +82,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("lifeReminderHour", 8)
         set(v) { sp.edit { putInt("lifeReminderHour", v) }; bump() }
 
+    /** The evening check-in (journal and trackers not yet done), 0-23, or -1 for none. */
+    var lifeEveningHour: Int
+        get() = sp.getInt("lifeEveningHour", 21)
+        set(v) { sp.edit { putInt("lifeEveningHour", v) }; bump() }
+
     var customBreakReasons: String
         get() = sp.getString("customBreakReasons", "") ?: ""
         set(v) { sp.edit { putString("customBreakReasons", v) }; bump() }

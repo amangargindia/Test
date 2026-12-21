@@ -1,5 +1,11 @@
 package app.focusproject.ui.life
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,6 +46,7 @@ private val tabs = listOf("Trackers", "War mode", "Goals")
 fun HabitsScreen(vm: AppViewModel, nav: NavHostController) {
     val life = vm.app.life
     val items by life.items.collectAsState()
+    val tx by life.tx.collectAsState()
     var tab by remember { mutableStateOf(0) }
     var editing by remember { mutableStateOf<LifeItem?>(null) }
     var logging by remember { mutableStateOf<LifeItem?>(null) }
@@ -62,6 +69,11 @@ fun HabitsScreen(vm: AppViewModel, nav: NavHostController) {
                             val sum = todayLogs.sumOf { it.amount }
                             val streak = generateSequence(today) { it - 1 }.takeWhile { d -> logs.any { it.day == d } || (d == today) }.count { d -> logs.any { it.day == d } }
                             val last7 = (0..6).count { d -> logs.any { it.day == today - d } }
+                            val week = (6 downTo 0).map { d -> logs.filter { it.day == today - d }.sumOf { it.amount } }
+                            val peak = week.maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
+                            Row(Modifier.padding(start = 16.dp, top = 4.dp).height(22.dp), verticalAlignment = Alignment.Bottom) {
+                                week.forEach { v -> Box(Modifier.width(10.dp).padding(end = 2.dp).fillMaxHeight((v / peak).toFloat().coerceIn(0.08f, 1f)).background(if (v > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)) }
+                            }
                             LifeRow(t.title, subtitle = (if (todayLogs.isEmpty()) "Not logged today" else "Today: " + LifeLogic.trackerValue(t, if (t.tag == "SCALE" || t.tag == "YESNO") todayLogs.last().amount else sum)) + "  ·  $last7 of the last 7 days",
                                 trailing = if (streak > 1) "$streak day streak" else "", onClick = { logging = t }, onLongClick = { editing = t })
                         }
@@ -95,14 +107,18 @@ fun HabitsScreen(vm: AppViewModel, nav: NavHostController) {
                         val goals = items.filter { it.kind == LifeKind.GOAL }.sortedBy { it.flag }
                         if (goals.isEmpty()) item { Hint("Goals with a target and a date: save 50,000, read 20 books, run 100 km. Log progress as you go.") }
                         items(goals, key = { it.id }) { g ->
-                            val frac = if (g.amount > 0) (g.amount2 / g.amount).toFloat().coerceIn(0f, 1f) else if (g.flag) 1f else 0f
+                            val wallet = g.ref?.let { r -> items.firstOrNull { it.id == r && it.kind == LifeKind.WALLET } }
+                            val have = if (wallet != null) LifeLogic.balance(wallet, tx) else g.amount2
+                            val frac = if (g.amount > 0) (have / g.amount).toFloat().coerceIn(0f, 1f) else if (g.flag) 1f else 0f
                             Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                                 Column(Modifier.padding(16.dp)) {
                                     Row { Text(g.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium); Text(if (g.flag) "Done" else g.day?.let { "by ${LifeLogic.dayLabel(it)}" } ?: "") }
                                     Gap(6); Bar(frac, MaterialTheme.colorScheme.primary); Gap(4)
-                                    if (g.amount > 0) Text("${LifeLogic.money(g.amount2)} of ${LifeLogic.money(g.amount)} ${g.extra}")
+                                    if (g.amount > 0) Text("${LifeLogic.money(have)} of ${LifeLogic.money(g.amount)} ${g.extra}" + if (wallet != null) "  ·  saving in ${wallet.title}" else "")
+                                    val left = g.day?.let { it - today }
+                                    if (g.amount > 0 && !g.flag && left != null && left > 0 && have < g.amount) Text("Needs ${LifeLogic.money((g.amount - have) / (left.coerceAtLeast(1) / 30.0).coerceAtLeast(1.0))} a month to finish on time", style = MaterialTheme.typography.bodySmall)
                                     Row {
-                                        if (!g.flag && g.amount > 0) TextButton(onClick = { progress = g }) { Text("Add progress") }
+                                        if (!g.flag && g.amount > 0 && wallet == null) TextButton(onClick = { progress = g }) { Text("Add progress") }
                                         if (!g.flag) TextButton(onClick = { vm.run { life.put(g.copy(flag = true)) } }) { Text("Mark done") }
                                         TextButton(onClick = { editing = g }) { Text("Edit") }
                                     }
@@ -159,12 +175,13 @@ private fun HabitDialog(vm: AppViewModel, item: LifeItem, all: List<LifeItem>, o
     var target by remember { mutableStateOf(if (item.amount > 0) LifeLogic.money(item.amount).replace(",", "") else "") }
     var day by remember { mutableStateOf(item.day ?: LifeLogic.today()) }
     var due by remember { mutableStateOf(item.day != null) }
+    var ref by remember { mutableStateOf(item.ref) }
     val exists = all.any { it.id == item.id }
     FormDialog((if (exists) "Edit " else "New ") + when (item.kind) { LifeKind.TRACKER -> "tracker"; LifeKind.BADHABIT -> "habit to break"; else -> "goal" }, canSave = title.isNotBlank(), onDismiss = onDone,
         extra = { if (exists) TextButton(onClick = { vm.run { life.delete(item.id) }; onDone() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
         onSave = {
             vm.run { life.put(item.copy(title = title.trim(), tag = tag, extra = extra.trim(), body = body.trim(), day = if (item.kind == LifeKind.GOAL) (if (due) day else null) else if (item.kind == LifeKind.BADHABIT) day else item.day,
-                amount = if (item.kind == LifeKind.GOAL) (LifeLogic.parseAmount(target) ?: 0.0) else item.amount)) }
+                amount = if (item.kind == LifeKind.GOAL) (LifeLogic.parseAmount(target) ?: 0.0) else item.amount, ref = if (item.kind == LifeKind.GOAL) ref else item.ref)) }
             onDone()
         }) {
         Field(title, { title = it }, "Name")
@@ -180,6 +197,7 @@ private fun HabitDialog(vm: AppViewModel, item: LifeItem, all: List<LifeItem>, o
             else -> {
                 AmountField(target, { target = it }, "Target (leave empty for a plain checkbox goal)")
                 Field(extra, { extra = it }, "Unit")
+                PickItem("Savings wallet (progress follows its balance)", all.filter { it.kind == LifeKind.WALLET }, ref, { ref = it }, none = "none")
                 Chips(listOf("no" to "No date", "yes" to "Has a date"), if (due) "yes" else "no") { due = it == "yes" }
                 if (due) DayButton(day, { day = it }, "Due")
             }

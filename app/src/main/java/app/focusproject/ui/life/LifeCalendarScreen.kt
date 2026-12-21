@@ -111,7 +111,7 @@ fun LifeCalendarScreen(vm: AppViewModel, nav: NavHostController) {
     val shift = { n: Long -> anchor = when (mode) { 0 -> anchor.plusDays(n); 1 -> anchor.plusWeeks(n); else -> anchor.plusMonths(n) } }
     val newAt = { d: LocalDate, minute: Int? -> editing = LifeItem(kind = LifeKind.TASK, day = d.toEpochDay(), at = minute?.let { d.atTime(LocalTime.of(it / 60, it % 60)).atZone(zone).toInstant().toEpochMilli() }, amount = if (minute != null) 60.0 else 0.0, tag = "NONE") }
 
-    LifeScaffold("Calendar", nav, actions = { TextButton(onClick = { anchor = LocalDate.now() }) { Text("Today") } }, fab = { FloatingActionButton(onClick = { newAt(anchor, null) }) { Icon(Icons.Outlined.Add, "Add") } }) { pad ->
+    LifeScaffold("Calendar", nav, actions = { TextButton(onClick = { nav.navigate("life/day/${anchor.toEpochDay()}") }) { Text("Day page") }; TextButton(onClick = { anchor = LocalDate.now() }) { Text("Today") } }, fab = { FloatingActionButton(onClick = { newAt(anchor, null) }) { Icon(Icons.Outlined.Add, "Add") } }) { pad ->
         Column(Modifier.padding(pad)) {
             TabRow(mode) { listOf("Day", "Week", "Month").forEachIndexed { i, n -> Tab(mode == i, { mode = i }, text = { Text(n) }) } }
             Row(verticalAlignment = Alignment.CenterVertically) {

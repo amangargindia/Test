@@ -25,6 +25,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +45,7 @@ import app.focusproject.data.MoneyTx
 import app.focusproject.life.LifeExport
 import app.focusproject.life.LifeLogic
 import app.focusproject.life.LifeReport
+import app.focusproject.life.LifeReminderService
 import app.focusproject.ui.AppViewModel
 import app.focusproject.ui.Gap
 import app.focusproject.ui.OutlinedTextField
@@ -91,6 +93,7 @@ fun LifeHomeScreen(vm: AppViewModel, nav: NavHostController) {
                     Card(Modifier.fillMaxWidth().padding(16.dp)) {
                         Column(Modifier.padding(16.dp)) {
                             SectionTitle("Today")
+                            TextButton(onClick = { nav.navigate("life/day/$today") }) { Text("Open today's page") }
                             val bd = items.filter { it.kind == LifeKind.PERSON }.mapNotNull { p -> LifeLogic.nextBirthday(p)?.let { p to it } }.filter { it.second.first.toEpochDay() <= today + 7 }.sortedBy { it.second.first }
                             bd.forEach { (p, n) -> Text("Birthday: ${p.title}, ${LifeLogic.dayLabel(n.first.toEpochDay())}") }
                             val bills = items.filter { it.kind == LifeKind.BILL && it.tag != "DONE" && (it.day ?: Long.MAX_VALUE) <= today + 3 }
@@ -110,6 +113,19 @@ fun LifeHomeScreen(vm: AppViewModel, nav: NavHostController) {
                 }
                 items(modules, key = { it.route }) { m ->
                     LifeRow(m.label, subtitle = m.about, onClick = { nav.navigate(m.route) }, leading = { Icon(m.icon, null) })
+                }
+                item {
+                    var showDeleted by remember { mutableStateOf(false) }
+                    var deleted by remember { mutableStateOf<Pair<List<LifeItem>, List<MoneyTx>>>(emptyList<LifeItem>() to emptyList()) }
+                    LaunchedEffect(showDeleted, items.size, tx.size) { if (showDeleted) deleted = life.deletedRecent() }
+                    Card(Modifier.fillMaxWidth().padding(16.dp, 0.dp)) { Column(Modifier.padding(16.dp)) {
+                        TextButton(onClick = { showDeleted = !showDeleted }) { Text(if (showDeleted) "Hide recently deleted" else "Recently deleted") }
+                        if (showDeleted) {
+                            if (deleted.first.isEmpty() && deleted.second.isEmpty()) Text("Nothing deleted.")
+                            deleted.first.forEach { i -> Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Text((i.title.ifBlank { i.body.take(40) }) + "  (${i.kind})", Modifier.weight(1f)); TextButton(onClick = { vm.run { life.restore(i.id) } }) { Text("Restore") } } }
+                            deleted.second.forEach { t -> Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Text("${t.note.ifBlank { "Transaction" }} ${LifeLogic.money(t.amount)}", Modifier.weight(1f)); TextButton(onClick = { vm.run { life.restoreTx(t.id) } }) { Text("Restore") } } }
+                        }
+                    } }
                 }
                 item {
                     Card(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -133,6 +149,15 @@ fun LifeHomeScreen(vm: AppViewModel, nav: NavHostController) {
                                 Icon(Icons.Outlined.AutoAwesome, null); Text("  Analyse with the assistant")
                             }
                             message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            Gap(12)
+                            SectionTitle("Reminders")
+                            val prefs = vm.app.prefs
+                            var morning by remember { mutableStateOf(prefs.lifeReminderHour) }
+                            var evening by remember { mutableStateOf(prefs.lifeEveningHour) }
+                            Text("Morning: bills, birthdays, tasks", style = MaterialTheme.typography.bodySmall)
+                            Chips(listOf(-1, 7, 8, 9, 10).map { it.toString() to if (it < 0) "Off" else "$it:00" }, morning.toString()) { morning = it.toInt(); prefs.lifeReminderHour = morning; LifeReminderService.schedule(context) }
+                            Text("Evening check-in: journal, trackers, war mode", style = MaterialTheme.typography.bodySmall)
+                            Chips(listOf(-1, 20, 21, 22).map { it.toString() to if (it < 0) "Off" else "$it:00" }, evening.toString()) { evening = it.toInt(); prefs.lifeEveningHour = evening; LifeReminderService.schedule(context) }
                         }
                     }
                 }

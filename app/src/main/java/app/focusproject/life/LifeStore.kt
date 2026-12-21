@@ -67,6 +67,10 @@ class LifeStore(private val app: FocusApp) {
         if (next != null) put(bill.copy(day = next)) else put(bill.copy(tag = "DONE"))
     }
 
+    /** The most recently deleted rows, so they can be brought back. Nothing here is ever erased for good. */
+    suspend fun deletedRecent(n: Int = 40): Pair<List<LifeItem>, List<MoneyTx>> =
+        dao.allItems().filter { it.deletedAt != null }.sortedByDescending { it.deletedAt }.take(n) to dao.allTx().filter { it.deletedAt != null }.sortedByDescending { it.deletedAt }.take(n)
+
     suspend fun search(q: String): Pair<List<LifeItem>, List<MoneyTx>> {
         val like = "%${q.trim()}%"
         return dao.search(like) to dao.searchTx(like)
