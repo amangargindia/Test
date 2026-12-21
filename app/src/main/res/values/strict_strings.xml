@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_lock_summary">Blocks apps while a focus lock or an app block you set is running.</string>
+    <string name="app_lock_description">Focus uses this only while a focus lock you started is running: it sees which app is on screen and covers apps that are not on your allowed list, including floating windows, split screen and picture in picture. It does not read or store what is inside other apps, and nothing leaves the phone.</string>
+    <string name="lock_admin_description">Keeps Focus installed and running while a focus lock you started is running. Switch it off here when no lock is running to uninstall Focus.</string>
+</resources>
