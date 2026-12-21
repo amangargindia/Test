@@ -12,6 +12,74 @@ so it cannot be deleted.
 It does not use the usual Project > Phase > Habit > Task structure. It is a set of modules instead, and it can be
 driven entirely through the AI.
 
+## Added from the voice call of 21 Dec 2026
+
+These are the owner's own words, tidied. Still ideas; nothing is built.
+
+### Where things live (tabs)
+- **Journal tab** is the home base. Inside it, as mini tabs:
+  - Entries, with **people mentions**: mention someone in an entry, then search for that person and see every entry
+    about them in one place.
+  - **Books**: the books being read, with quotes. Highlights sync from the Kindle (the KOReader plugin side is in
+    the RusReader repository).
+  - **Lists**: for example things to watch.
+  - **Collections**: the cool things found along the way (books, YouTube videos, articles, places, photos), each
+    saved with a small summary.
+  - Memories (photos, audio).
+- **Documents tab**: upload and keep documents. Journal, documents and passwords may share one tab. It also holds a
+  **password section** for saved passwords. A password vault is a big security responsibility: it needs the
+  encryption and the separate lock (see Privacy) before anything is stored there.
+- **Calendar tab**: tasks and days share one view, with the scripts (recurring things). Tasks have sections, for
+  example **groceries** (a list type under life-admin tasks).
+- **Money tab**: see Money. It should have every hook and value Money Lover has.
+- **Habits tab**: the usual habit tracker, plus **war mode**: habits to get rid of. Log progress on each bad habit,
+  and when it is beaten, mark it done and completed. After a relapse the war can be restarted. (It could also sit
+  inside the journal; to decide.)
+- Also mentioned: birthdays, goals, trackers, sleep (see Modules).
+
+### Reports and export
+- **Everything is easy to export to Google Sheets.**
+- **Full report for any period** (a week, a month, or any chosen range): a recap of literally everything done,
+  compiled from all projects, tasks, calendar events, birthdays, photos and the rest of what was collected. For
+  money it lists the transactions and adds an **AI analysis** of the period.
+- The report is a clean, premium, coloured roundup that can be **printed**, to keep an offline copy.
+
+### Search
+- Everything is **RAG supported**: one search finds anything, including transactions. (The app already has note
+  chunks and an index for notes; this would extend it to every Life module.)
+
+### Send to Kindle
+- Anything can be sent to the Kindle: a selection of notes or documents, a journal entry, any text box. Pick it,
+  compile it, and send. This builds on the existing KindleStack sync (see `SYNC.md` and the RusReader repository).
+
+### Not in the Life project
+- **RusReader is not part of Life.** It is a different project, called **Russian** (see `RUSSIAN_PROJECT.md`),
+  just as Life is a different project.
+
+### Architecture decision: modules inside one app, not separate add-ons
+- Decision (recommended, to confirm before building): build one app, with each feature (Journal, Money, Habits,
+  Documents, Calendar, Collections, Russian) as an **internal module** that is developed and tested on its own, but
+  ships in the same APK. Not separate apps or plug-in add-ons.
+- Why:
+  - Everything is meant to link and be searched together (a memory links to a person, a goal, a transaction). Separate
+    apps would need to share one database, one search index, one backup and one set of AI actions across app
+    boundaries, which Android makes hard and which breaks the links.
+  - Android has no safe plug-in system for loading other people's code into an app. Add-ons would be separate APKs
+    talking over IPC, each with its own permissions, lock, backup and updates. The password vault and money data
+    must not be spread over several apps.
+  - One APK is what a friend installs, with one update.
+  - A single app can still be plug and play: the modules can be switched on or off in Settings, and a module that is
+    off costs nothing.
+- How to keep them independent inside the app:
+  - Each module is its own package (later its own Gradle module) with its own tables, screens, AI actions and
+    report section, and talks to the rest only through a small module interface: id, name, tabs, actions, what it
+    adds to search, what it adds to the monthly report, what it adds to backups.
+  - The Life shell reads the list of modules and builds the tabs, search, reports and backups from it. A new
+    module is then added without touching the others.
+  - Shared parts stay shared: links (`LINKS.md`), the AI action registry, backups, encryption, the lock.
+- Revisit only if a module needs to be used by other people without the rest (for example a friend who only wants
+  the habit tracker): then that module can be built as its own app from the same code.
+
 ## Modules
 
 | Module | What it holds |
@@ -26,7 +94,12 @@ driven entirely through the AI.
 | **Goals** | Goals with progress, linked to trackers or tasks |
 | **Quotes** | A place to keep many quotes |
 | **Media and finds** | Images, videos, links, articles and places found along the way, with tags and categories |
-| **Tasks and calendar** | Life admin tasks, in the calendar view |
+| **Tasks and calendar** | Life admin tasks, in the calendar view, with sections such as groceries |
+| **Documents and passwords** | Uploaded documents, and a password vault (needs encryption and its own lock first) |
+| **Books** | Books being read, quotes, Kindle highlight sync |
+| **Lists and collections** | Things to watch; cool finds with a short summary |
+| **War-mode habits** | Habits to get rid of, with relapse and restart (same as Habits to break) |
+| **Reports** | A full recap for any period, exportable and printable |
 
 Notes:
 - Sleep, water and mood could be custom trackers with ready-made presets.
@@ -137,6 +210,11 @@ The app should back up everything, to more than one place.
 Encryption should land before money and the journal get real use.
 
 ## Open questions
+- Where the habit tracker sits: its own tab or inside the journal.
+- Whether journal, documents and passwords are one tab or three.
+- Confirm the architecture decision above (internal modules in one app).
+- Report design: which sections, and how the AI analysis is written and priced (it uses the user's own key).
+- Which Google Sheets layout to export to (one sheet per module?).
 
 - Money: the structure is settled (see Money). Still open: import from bank SMS or statements, and whether to
   import an existing Money Lover export.

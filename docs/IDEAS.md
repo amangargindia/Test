@@ -146,3 +146,7 @@
 - Notes already do this for their recordings (`PendingTranscripts`). Ordinary fields (`VoiceFields.kt`, `MicButton`)
   still drop unwritten words when the screen closes. Needs a recording file per field, a pending marker with a target
   for the field, and a place to deliver the text when the screen is gone.
+
+## Life and Russian projects
+- Planned, not started: see `LIFE_PROJECT.md` (journal, documents and passwords, money, calendar, habits with war mode,
+  reports, send to Kindle, search) and `RUSSIAN_PROJECT.md` (Rus Reader as its own project).
