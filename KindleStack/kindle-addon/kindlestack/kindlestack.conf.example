@@ -1,0 +1,3 @@
+# Copy to kindlestack.conf and edit. Plain sh syntax.
+SERVER="http://192.168.1.50:8765"   # machine running `python -m kindlestack serve`
+TOKEN="change-me"                    # same as --token on the server

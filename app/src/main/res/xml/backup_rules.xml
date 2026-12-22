@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android backup to the Google account (Android 11 and older). The database and settings
+     only: the app's own JSON backups stay on the phone, so the 25 MB limit is never reached. -->
+<full-backup-content>
+    <include domain="database" path="." />
+    <include domain="sharedpref" path="settings.xml" />
+    <!-- secrets.xml (the AI service key) is left out: only settings.xml is listed. -->
+</full-backup-content>
