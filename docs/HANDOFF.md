@@ -154,6 +154,10 @@ Other facts:
 
 ## 7. Where things stand
 
+- **1.32.0, the Russian project:** Rus Reader in a module of its own, on branch `claude/vigilant-mendel-halswb`, built on
+  `claude/busy-ride-gyfs9w`. Read `docs/RUSSIAN_PROJECT.md` and `docs/RELEASE_1_32.md`. Its versionCode is **38** on
+  purpose: 1.31.0 (code 39, pull request #6) is a second version of Life with database 18, which this line (17) cannot
+  open. Once the owner has chosen one of the two, bring them together and go past 39.
 - **Latest release:** 1.30.0 (versionCode 38), Life rebuilt. See `docs/RELEASE_1_30.md` and the end of
   `docs/LIFE_PROJECT.md`.
 - **Branch:** that session could push only to `claude/busy-ride-gyfs9w`. Its pull request goes into

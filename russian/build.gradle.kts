@@ -19,7 +19,6 @@ android {
     testOptions {
         // As in the app; the default is the lowest supported version.
         targetSdk = 36
-        targetSdk = 36
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.maxHeapSize = "3g"

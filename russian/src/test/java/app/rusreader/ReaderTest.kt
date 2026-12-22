@@ -70,7 +70,7 @@ class ReaderTest : Walk() {
     }
 
     @Test fun aNewSizeKeepsThePlace() {
-        open(); turn(1); val was = rus.shelf.value.getValue("s-sea").pos; rule.runOnUiThread { rus.look.size = 34 }; until("more pages") { println("STEP " + at()); at().substringAfterLast(' ').toInt() > 2 }; println("STEP " + at())
+        open(); turn(1); val was = rus.shelf.value.getValue("s-sea").pos; rule.runOnUiThread { rus.look.size = 34 }; until("more pages") { at().substringAfterLast(' ').toInt() > 2 }
         assertNotEquals("1", at().take(1)); assertTrue(kotlin.math.abs(rus.shelf.value.getValue("s-sea").pos - was) < 25); shot("large"); rule.runOnUiThread { rus.look.page = Look.Page.PAPER }; rule.waitForIdle(); shot("paper"); rule.runOnUiThread { rus.look.page = Look.Page.NIGHT }; rule.waitForIdle(); shot("nightpage")
     }
 

@@ -1,29 +1,85 @@
-# The Russian project (idea, not started)
+# The Russian project
 
-Rus Reader is not part of the Life project. It lives in its own built-in project called **Russian**, the way Life
-is its own project. From inside the Focus app you reach everything Rus Reader does, just as you can on the Kindle.
+Rus Reader inside Focus, as a project of its own called **Russian**. Built in 1.32.0. It stands in the project switcher
+beside Life and the study projects, looks like nothing else in the app, and can be taken out again without losing
+anything (see "Taking it out").
 
-Nothing on this page is built yet. It was dictated on 21 Dec 2026 and saved so there is something to refer back to.
+## What it does
 
-## What Rus Reader is today
+Everything the Kindle's Rus Reader does with stories, words and cards:
 
-Rus Reader is in the repository `amangargindia/RusReader`: a reader website (GitHub Pages), a story job that makes
-graded Russian stories from the words known, and a KOReader plugin for the Kindle with flashcards, a word list,
-stories and settings. Its own handbook is `docs/about-rus-reader.md` there. The Kindle and the phone already share
-one `stack` document through the `leximeter-sync` edge function (see `SYNC.md` and `kindlestack-sync.md`).
+- **Stories:** read by page or by scrolling, tap a word for its meaning and status, translate a sentence, tags, search,
+  dates, earlier stories from the cloud, "Make a story" with its live progress, words and grammar at the end of a story.
+- **Cards:** all due, test my learning words, review known words, cards of one story. Same scheduling as the website and
+  the Kindle, answer for answer.
+- **Words:** ten learning places and the queue for them, all lists, search in any form, sort new words, add your own.
+- **The website's settings**, error codes, and a log.
 
-## The idea
+More than the Kindle:
 
-- A built-in project, **Russian**, next to Life. Like Life it has its own structure instead of Project > Phase >
-  Habit > Task.
-- All of Rus Reader's features can be used inside it, as they can on the Kindle:
-  - the story reader and "make a story",
-  - the word list and word statuses,
-  - the flashcards, with the same grading,
-  - the settings that the Kindle plugin has.
-- It uses the existing Supabase documents (`reader`, the word list, the kobox events) rather than a copy, so the
-  Kindle, the website and the app agree.
-- It follows the same rules: the reader side never calls an AI API itself; stories are made ahead by the story job.
+- **Grammar:** 43 topics with a short lesson each, your own stories as examples, and exercises made from them. A circle
+  fills with ten right answers in a row. Studying and done topics are remembered on the phone.
+- Reading aloud with the phone's Russian voice, sentence by sentence; cards that ask by ear or from English.
+- Your own texts: paste any Russian text and read it like a story.
+- Notes to words, words you keep forgetting, examples from your stories on every word page.
+- Progress: days in a row, two weeks, month by month, milestones. A daily reminder if you want one.
+- Works offline. Answers wait and are sent later.
+
+Newsletters, My Clippings and the note browser stay on the Kindle; notes and cards from there already reach Focus
+through the Kindle sync (`SYNC.md`).
+
+## How it is built
+
+| Part | Where |
+|---|---|
+| All of it | module `russian/`, package `app.rusreader`. It knows nothing of Focus. |
+| Rules without Android (words, cards, texts, grammar) | `russian/.../core/` |
+| Files, network, background work, voice | `russian/.../data/` |
+| Screens | `russian/.../ui/` |
+| What Focus knows about add-ons | `app/.../addons/AddOns.kt` |
+| The only file that knows both | `app/.../addons/RussianAddOn.kt` |
+
+**Sync.** No format was changed. The phone reads the cloud documents `data` (word list) and `reader` (stories) and never
+writes them. What you do goes as events into `kobox`, exactly as from the Kindle, and the website applies them. Until
+that has happened the phone shows its own changes on top. Kindle and phone share `kobox`: each adds its events and
+leaves the other's alone. The phone never calls an AI service for Russian.
+
+**Key.** If Focus's Kindle sync has a key, it is used. Otherwise the PIN of the website unlocks it once. The key is in a
+folder Android and Focus leave out of backups, and never in a log.
+
+**Data.** Everything is in the app's `files/russian/`. `keep/` is what exists only on the phone (waiting answers, topics,
+notes, own texts, shelf) and goes into Focus's backups. The rest comes from the cloud again. Focus's database is not
+touched.
+
+**Word forms.** `assets/russian/forms.bin` is `data/lemma_index.json` of RusReader (`forms`: word, tab, its forms), one
+line each, gzipped. Rebuild it when that file changes:
+
+```
+python3 -c "import json,gzip; f=json.load(open('RusReader/data/lemma_index.json'))['forms']; open('Test/russian/src/main/assets/russian/forms.bin','wb').write(gzip.compress(''.join(k+chr(9)+v+chr(10) for k,v in f.items()).encode(),9,mtime=0))"
+```
+
+The fonts and their licence are in `assets/russian/FONTS-OFL.txt`.
+
+## Tests
+
+- `./gradlew :russian:testDebugUnitTest` runs all of the module; `-PrussianShots=<folder>` also saves a picture of every
+  page, in light and dark, on a tablet, sideways and with very large letters.
+- `LuaParityTest` replays 2,400 card answers and changes recorded from the Kindle plugin's own code
+  (`src/test/lua/make_scenarios.lua`) and compares every result. Record them again when the plugin's rules change.
+- `V132Test` in the app checks the connection: switcher, Back, notifications, timer, backup.
+- The test data is invented. Never put real words or stories in this repository.
+
+## Taking it out
+
+1. Delete the folder `russian/` and the file `app/src/main/java/app/focusproject/addons/RussianAddOn.kt`.
+2. In `AddOns.kt` make the list empty: `val all: List<AddOn> = emptyList()`.
+3. Delete the line `include(":russian")` in `settings.gradle.kts` and `implementation(project(":russian"))` in
+   `app/build.gradle.kts`.
+4. Delete `V132Test.kt`.
+
+Nothing else mentions it. The words, stories and answers are in the cloud, the Kindle and the website go on as before,
+and `files/russian/` stays on the phone, so putting the code back brings everything back. Sync once before taking it
+out, so that no answer is left waiting. The rest of `AddOns` can stay; with an empty list it does nothing.
 
 ## What the owner said on 21 Dec 2026
 
@@ -40,16 +96,6 @@ one `stack` document through the `leximeter-sync` edge function (see `SYNC.md` a
   story format and the sync document exist already, but the plugin is Lua for KOReader, so the phone needs the
   reading screen, word lookup and the learning-words flow built natively. Keeping both sides in one format is the
   hard part. Life comes first (see `LIFE_PROJECT.md`); Russian follows.
-
-## To decide before building
-
-- Does the app call the same edge function endpoints as the website, or reuse the sync document only?
-- Should Russian be permanent like Life, or removable?
-- How the word statuses and the app's own flashcards (FSRS) relate: one scheduler or two.
-- Grammar section: topics added by hand, or suggested from the texts read; how "completed" is recorded; whether it
-  syncs to the Kindle.
-- Which parts first: reading stories, then flashcards, then the word list and settings.
-- Any change to the sync format must be made in both repositories together (see `CLAUDE.md`).
 
 ## Links
 

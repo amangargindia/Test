@@ -13,6 +13,7 @@ import app.rusreader.data.Rus
 import app.rusreader.ui.Links
 import app.rusreader.ui.RussianApp
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 /** Rus Reader as the project "Russian". All of it is in the module `:russian`; this file is the only place that knows both. */
@@ -40,8 +41,10 @@ object RussianAddOn : AddOn {
     private fun set(on: Boolean) { open.value = on; Rus.get(app).look.showing = on }
 
     override fun files(context: Context) = mapOf("russian" to File(context.filesDir, "russian/keep"))
-    override suspend fun beforeRestore() = Rus.get(app).awaitReady()
-    override suspend fun afterRestore() = Rus.get(app).takeBack()
+    /** What is here has to be in memory before a backup's files are laid over it. With nothing here there is nothing to lose: the files are read when it is first opened. */
+    override suspend fun beforeRestore() { if (Rus.running != null || files(app).values.any { !it.list().isNullOrEmpty() }) withTimeoutOrNull(WAIT) { Rus.get(app).awaitReady() } }
+    override suspend fun afterRestore() { Rus.running?.let { r -> withTimeoutOrNull(WAIT) { r.takeBack() } } }
+    private const val WAIT = 20_000L
 
     @Composable override fun Screen(host: AddOn.Host) {
         RussianApp(Rus.get(LocalContext.current), Links(host.projects.map { Links.Project(it.id, it.name) }, host.openProject, host.allProjects, host.newProject, host.timer), host.pace) { hide() }

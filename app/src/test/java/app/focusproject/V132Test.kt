@@ -121,4 +121,10 @@ class V132Test {
         r.useKey("a-key-typed-by-hand-00000"); assertFalse(app.filesDir.walk().any { it.isFile && "a-key-typed-by-hand" in runCatching { it.readText() }.getOrDefault("") })
         assertTrue(files["russian"]!!.path.endsWith("russian/keep")); r.lock()
     }
+
+    @Test fun aRestoreLeavesItAloneWhenItWasNeverUsed() {
+        Rus.put(null); val f = AddOns.files(app).values.single(); f.deleteRecursively()
+        assertEquals(7, runBlocking { AddOns.restoring { f.mkdirs(); java.io.File(f, "x.json").writeText("{}"); 7 } }); assertEquals(null, Rus.running)
+        assertTrue("what the backup brought is there for the first opening", java.io.File(f, "x.json").exists())
+    }
 }
