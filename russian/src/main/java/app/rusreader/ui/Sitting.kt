@@ -25,6 +25,9 @@ class Sitting(private val rus: Rus, val title: String, words: List<String>, val 
     fun kind(l: String): Kind = when { rus.core.card(l).reviewable -> Kind.REVIEW; rus.core.raw(l) == Status.QUEUED -> Kind.WAITING; else -> Kind.NEW }
     fun repeated(l: String) = l in again
 
+    /** Coming back later: what was sorted elsewhere meanwhile is taken out of the rest, and new words come in. */
+    fun refresh(words: List<String>) { val had = steps.map { it.lemma }.toSet(); queue = queue.take(at) + words.filter { it !in had }; total = queue.size; shown = false }
+
     fun answer(g: Grade) {
         val l = word ?: return
         val a = rus.change { review(l, g) }

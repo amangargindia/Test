@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handle(intent)
+        app.focusproject.addons.AddOns.pin(this)
         windowed.value = app.focusproject.strict.StrictLock.of(this).active && (isInMultiWindowMode || isInPictureInPictureMode)
         setContent {
             FocusTheme {

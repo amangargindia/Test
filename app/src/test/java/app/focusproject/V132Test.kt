@@ -17,6 +17,7 @@ import app.focusproject.addons.AddOns
 import app.focusproject.addons.RussianAddOn
 import app.focusproject.ai.AssistantPrefs
 import app.focusproject.data.SessionMode
+import app.focusproject.share.ShareActivity
 import app.rusreader.core.Cloud
 import app.rusreader.data.Rus
 import kotlinx.coroutines.runBlocking
@@ -99,14 +100,14 @@ class V132Test {
         launch(); wait("Making Focus"); tab("Plan"); tab("Focus"); assertEquals(null, Rus.running); Rus.put(r)
 
         // It is a project in the switcher.
-        switcher(); wait("Russian"); shot("switcher"); tap("Russian")
+        switcher(); wait("Stories, words and cards"); shot("switcher"); tap("Russian")
         wait("Старый дом"); assertTrue(RussianAddOn.open.value); assertFalse("Focus is hidden from screen readers beneath", there("Plan")); shot("russian")
         // Its own switcher leads back to a project of Focus.
         tap("Russian"); wait("All projects"); tap("Life"); wait("Старый дом", gone = true); wait("Making Focus", gone = true); assertFalse(RussianAddOn.open.value)
         assertEquals("Life", runBlocking { app.repo.dao.activeProject()!!.name })
 
         // The page of all projects lists it; Focus starts on it again; Back leaves it.
-        switcher(); tap("All projects"); wait("Stories, words and cards"); shot("projects"); tap("Stories, words and cards"); wait("Старый дом")
+        switcher(); wait("1 card due, 1 story to read"); shot("switcher-live"); tap("All projects"); wait("1 card due"); shot("projects"); tap("1 card due"); wait("Старый дом")
         assertTrue("the next start opens on it", Rus.wasOpen(app)); scenario!!.recreate(); wait("Старый дом")
         back(); wait("Старый дом", gone = true); assertFalse(Rus.wasOpen(app)); back()
 
@@ -133,5 +134,21 @@ class V132Test {
         Rus.put(null); val f = AddOns.files(app).values.single(); f.deleteRecursively()
         assertEquals(7, runBlocking { AddOns.restoring { f.mkdirs(); java.io.File(f, "x.json").writeText("{}"); 7 } }); assertEquals(null, Rus.running)
         assertTrue("what the backup brought is there for the first opening", java.io.File(f, "x.json").exists())
+    }
+
+    private fun share(text: String, subject: String = "") = org.robolectric.Robolectric.buildActivity(ShareActivity::class.java,
+        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, subject)).setup()
+
+    @Test fun sharedRussianCanBeRead() {
+        assertEquals(null, RussianAddOn.offer("An English page", "")); assertEquals("Look it up in Russian", RussianAddOn.offer("доме", "")!!.title)
+        val a = share("Мы живём в старом доме. https://example.org/a", "Наш дом"); wait("Add to Focus"); wait("Read it in Russian"); tap("Read it in Russian")
+        val i = org.robolectric.Shadows.shadowOf(app).nextStartedActivity; assertEquals("addon/russian/addtext", i.getStringExtra(MainActivity.EXTRA_ROUTE)); assertTrue(a.get().isFinishing); a.close()
+        launch(i.getStringExtra(MainActivity.EXTRA_ROUTE)); wait("Мы живём в старом доме."); wait("Наш дом"); assertFalse("without the address", there("example.org")); tap("Read it: 5 words"); wait("1 of 1"); shot("shared")
+        val b = share("A page in English https://example.org"); wait("Add to Focus"); assertFalse(there("in Russian")); b.close()
+    }
+
+    @Test fun shortcutsOnTheIcon() {
+        launch(); val m = app.getSystemService(android.content.pm.ShortcutManager::class.java); assertEquals(listOf("Russian cards", "Read Russian"), m.dynamicShortcuts.sortedBy { it.rank }.map { it.shortLabel })
+        assertTrue(m.dynamicShortcuts.all { it.intent!!.getStringExtra(MainActivity.EXTRA_ROUTE)!!.startsWith("addon/russian/") })
     }
 }

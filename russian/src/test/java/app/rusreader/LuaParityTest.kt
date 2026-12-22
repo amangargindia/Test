@@ -35,7 +35,7 @@ class LuaParityTest {
         val text = GZIPInputStream(javaClass.getResourceAsStream("/lua-scenarios.bin")!!).bufferedReader().readText()
         var steps = 0
         json.parseToJsonElement(text).arr!!.forEachIndexed { n, e ->
-            val sc = e.obj!!; val clock = Fake(); val core = Core(clock)
+            val sc = e.obj!!; val clock = Fake(); val core = Core(clock, places = false)
             val data = sc["data"].obj!!; val applied = HashSet<String>()
             core.load(WordsDoc.of(data), ReaderDoc.of(sc["reader"].obj), emptyList())
             val stories = core.reader.stories; val by = stories.associateBy { it.id }
@@ -64,7 +64,7 @@ class LuaParityTest {
                 o["ev"].obj.let { want -> assertEquals(at, want?.toSortedMap()?.mapValues { v -> v.value.num ?: v.value }, made?.json?.toSortedMap()?.mapValues { v -> v.value.num ?: v.value }) }
                 assertEquals(at, expected(o["after"].obj!!), state(core, stories, lemmas))
                 // The same again from the outbox alone, as after a restart.
-                if (k % 10 == 9) { val again = Core(clock); again.load(core.words, core.reader, core.events); if (op != "x") assertEquals("$at, reopened", state(core.also { it.load() }, stories, lemmas), state(again, stories, lemmas)) }
+                if (k % 10 == 9) { val again = Core(clock, places = false); again.load(core.words, core.reader, core.events); if (op != "x") assertEquals("$at, reopened", state(core.also { it.load() }, stories, lemmas), state(again, stories, lemmas)) }
                 steps++
             }
         }

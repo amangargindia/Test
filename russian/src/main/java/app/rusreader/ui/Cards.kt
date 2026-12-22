@@ -167,7 +167,7 @@ private fun FlashCard(s: Sitting, l: String, live: Boolean, stories: List<Story>
 private fun Answers(s: Sitting, l: String, kind: Sitting.Kind) {
     val rus = LocalRus.current; val t = LocalTones.current; val c = rus.core.card(l); val today = rus.today(); val on = if (t.dark) t.ground else Color.White
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp).navigationBarsPadding(), Arrangement.spacedBy(10.dp)) {
-        fun next(g: Grade): String = Srs.rate(c, g, today, rus.core.needed).first.let { n -> when { g == Grade.AGAIN -> "today"; c.status == "learning" && n.status == "learning" -> "${n.reps} of ${rus.core.needed}"; n.interval == c.interval && n.last == c.last && n.next == c.next -> "done today"; else -> many(n.interval, "day") } }
+        fun next(g: Grade): String = Srs.rate(c, g, today, rus.core.needed, rus.core.full).first.let { n -> when { g == Grade.AGAIN -> "today"; c.status == "learning" && n.status == "learning" -> "${n.reps} of ${rus.core.needed}"; n.interval == c.interval && n.last == c.last && n.next == c.next -> "done today"; else -> many(n.interval, "day") } }
         if (!s.shown) Solid("Show the answer", Modifier.fillMaxWidth()) { s.shown = true }
         else when (kind) {
             Sitting.Kind.REVIEW -> {

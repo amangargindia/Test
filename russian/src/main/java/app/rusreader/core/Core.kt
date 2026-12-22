@@ -14,13 +14,20 @@ interface Clock {
  * the cloud's word list and stories are only read; what you change becomes an [Event] and is laid over the cloud's copy
  * until the website or the story job has put it into the word list. Used from one thread at a time.
  */
-class Core(val clock: Clock) {
+class Core(
+    val clock: Clock,
+    /** The website keeps a forgotten word Known while all learning places are taken. The Kindle shows it as Learning until the next sync; false does the same. */
+    private val places: Boolean = true,
+) {
     var words = WordsDoc(); private set
     var reader = ReaderDoc(); private set
     var events: List<Event> = emptyList(); private set
 
     private val cards = HashMap<String, Card>()
     private val status = HashMap<String, String>()
+    /** Words that have a learning place or wait for one: in the list, and with what changed here. */
+    private var placed = 0
+    private var busy = 0
     private val meaning = HashMap<String, String>()
     private val fix = HashMap<String, Fix>()
     private val done = HashMap<String, String>()
@@ -33,6 +40,7 @@ class Core(val clock: Clock) {
 
     fun load(words: WordsDoc = this.words, reader: ReaderDoc = this.reader, events: List<Event> = this.events) {
         if (words !== this.words) inUse = words.words.filter { it.card.reviewable && words.index[it.key] === it }
+        if (words !== this.words) placed = words.index.values.count { it.card.wants }
         this.words = words; this.reader = reader; this.events = events.sortedBy { it.at }
         rebuild()
     }
@@ -40,21 +48,26 @@ class Core(val clock: Clock) {
     private fun waiting(e: Event) = e.id !in words.applied
 
     private fun rebuild() {
-        cards.clear(); status.clear(); meaning.clear(); fix.clear(); done.clear(); tags.clear(); rules.clear()
+        cards.clear(); status.clear(); meaning.clear(); fix.clear(); done.clear(); tags.clear(); rules.clear(); busy = placed
         for (e in events) lay(e)
         version++
     }
+
+    private val Card.wants get() = status == "learning" || status == Status.QUEUED
+    private fun put(l: String, c: Card) { busy += (if (c.wants) 1 else 0) - (if (card(l).wants) 1 else 0); cards[l] = c }
+    /** Every learning place is taken, or will be at once by a word that waits. */
+    val full get() = places && busy >= int("learningCap")
 
     private fun lay(e: Event) {
         val l = e.s("l")
         when (e.kind) {
             "s" -> if (waiting(e) && l.isNotEmpty()) {
-                cards[l] = Srs.afterStatus(card(l), e.s("to"), e.day, needed); status[l] = e.s("to")
+                put(l, Srs.afterStatus(card(l), e.s("to"), e.day, needed)); status[l] = e.s("to")
                 e.s("m").takeIf { it.isNotEmpty() }?.let { meaning[l] = it }
             }
             "v" -> if (waiting(e)) {
                 val c = card(l); val g = Grade.entries.firstOrNull { it.key == e.s("g") }
-                if (c.reviewable && g != null) Srs.rate(c, g, e.day, needed).first.let { cards[l] = it; status[l] = it.status }
+                if (c.reviewable && g != null) Srs.rate(c, g, e.day, needed, full).first.let { put(l, it); status[l] = it.status }
             }
             "f" -> fix[e.s("f")] = Fix(l, e.at)
             "d" -> done.putIfAbsent(e.s("sid"), e.at)
@@ -119,7 +132,7 @@ class Core(val clock: Clock) {
     fun setFix(form: String, lemma: String): Event = push("k" to "f", "f" to Ru.norm(form), "l" to Ru.norm(lemma))
 
     /** Words of the list and words added here that the list does not have yet. */
-    fun everyWord(): List<Word> = words.words + status.keys.filter { it !in words.index }.map { Word("", it, meaning(it), status.getValue(it), null, source = "custom", card = card(it)) }
+    fun everyWord(): List<Word> = words.words + status.keys.filter { it !in words.index && status[it] != "new" }.map { Word("", it, meaning(it), status.getValue(it), null, source = "custom", card = card(it)) }
 
     /** Words you set to Learning that wait for one of the learning places, the next one first. */
     fun queue(): List<Word> = everyWord().filter { raw(it.key) == Status.QUEUED && (words.index[it.key] == null || words.index[it.key] === it) }.sortedWith(
@@ -206,7 +219,7 @@ class Core(val clock: Clock) {
     fun review(lemma: String, g: Grade, today: String = clock.today()): Answer? {
         val c = card(lemma)
         if (!c.reviewable) return null
-        val outcome = Srs.rate(c, g, today, needed).second
+        val outcome = Srs.rate(c, g, today, needed, full).second
         val e = push("k" to "v", "l" to lemma, "g" to g.key, "day" to today, "p" to if (c.due(today)) null else 1)
         return Answer(outcome, e, card(lemma))
     }

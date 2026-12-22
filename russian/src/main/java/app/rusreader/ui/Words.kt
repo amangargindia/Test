@@ -50,7 +50,7 @@ internal fun viewOf(core: Core, v: View): List<Word> {
         View.QUEUE -> core.queue()
         View.KNOWN -> only { core.raw(it.key) == "known" }.sortedWith(compareByDescending<Word> { core.card(it.key).last }.then(order))
         View.NEW -> only { core.raw(it.key) == "new" && !it.parked(limit) }
-        View.HARD -> only { core.card(it.key).leech }.sortedByDescending { core.card(it.key).lapses }
+        View.HARD -> only { core.card(it.key).let { c -> c.reviewable && c.leech } }.sortedByDescending { core.card(it.key).lapses }
         View.OWN -> only { it.custom }
         View.IGNORED -> only { core.raw(it.key) == "ignored" }
     }
@@ -111,8 +111,8 @@ private fun AddWord(start: String, onClose: () -> Unit) {
 fun WordPage(l: String) {
     val rus = LocalRus.current; val nav = LocalNav.current; val t = LocalTones.current; val core = rus.core; val c = LocalContext.current; val tick by rus.tick.collectAsState(); val notes by rus.notes.collectAsState()
     val w = core.row(l); val word = w?.word ?: l; val s = remember(tick) { core.status(l) }; val card = remember(tick) { core.card(l) }; val raw = core.raw(l); val today = rus.today()
-    class Found(val story: Story, val sentence: Sentence, val at: IntRange)
-    val found by produceState<List<Found>?>(null, l) { val all = rus.allStories().sortedByDescending { it.created }; value = all.flatMap { st -> st.tokens.filter { core.lemma(st, it.form) == l }.distinctBy { it.sentence }.map { Found(st, st.sentences[it.sentence], it.start until it.end) } }.take(60) }
+    class Found(val story: Story, val n: Int, val at: IntRange) { val sentence get() = story.sentences[n] }
+    val found by produceState<List<Found>?>(null, l) { val all = rus.allStories().sortedByDescending { it.created }; value = all.flatMap { st -> st.tokens.filter { core.lemma(st, it.form) == l }.distinctBy { it.sentence }.map { Found(st, it.sentence, it.start until it.end) } }.take(60) }
     val forms by produceState(emptyList<String>(), l) { value = withContext(rus.back) { rus.forms.of(setOf(l))[l].orEmpty() } }
     var editing by rememberSaveable { mutableStateOf(false) }; var all by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
@@ -139,7 +139,7 @@ fun WordPage(l: String) {
             if (forms.size > 1) Sheet(onClick = { all = !all }) { Head("Forms"); Gap(6); T(if (all || forms.size <= 14) forms.joinToString(", ") else forms.take(14).joinToString(", ") + " and ${forms.size - 14} more", style = Letters.word.copy(fontSize = 17.sp)) }
             w?.example?.takeIf { it.isNotBlank() }?.let { Ru.example(it) }?.let { (ru, en) -> Sheet { Head("Example"); Gap(6); T(ru, style = Letters.word); T(en, style = Letters.small, color = t.soft) } }
             found?.let { f -> if (f.isNotEmpty()) Sheet(pad = PaddingValues(top = 18.dp, bottom = 8.dp)) { Head("In your stories: ${f.size}", Modifier.padding(horizontal = 18.dp)); f.take(if (all) 60 else 6).forEach { e ->
-                Column(Modifier.fillMaxWidth().clickable { nav.go("read/${e.story.id}") }.padding(horizontal = 18.dp, vertical = 10.dp)) { Text(marked(e.sentence.ru, e.at), style = Letters.word.copy(fontSize = 17.sp), color = t.ink); if (e.sentence.en.isNotEmpty()) T(e.sentence.en, style = Letters.small, color = t.soft); T(e.story.title, style = Letters.tiny, color = t.blue) } }
+                Column(Modifier.fillMaxWidth().clickable { nav.go("read/${e.story.id}@${e.n}") }.padding(horizontal = 18.dp, vertical = 10.dp)) { Text(marked(e.sentence.ru, e.at), style = Letters.word.copy(fontSize = 17.sp), color = t.ink); if (e.sentence.en.isNotEmpty()) T(e.sentence.en, style = Letters.small, color = t.soft); T(e.story.title, style = Letters.tiny, color = t.blue) } }
                 if (!all && f.size > 6) Quiet("Show all", Modifier.padding(horizontal = 18.dp, vertical = 8.dp).fillMaxWidth()) { all = true } } }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Quiet("Dictionary", Modifier.weight(1f)) { Out.dictionary(c, word) }; Quiet("Translate", Modifier.weight(1f)) { Out.translate(c, word) } }
         }
@@ -171,4 +171,4 @@ fun SortPage() {
 }
 
 @Composable
-private fun rememberSort(rus: Rus): Sitting = remember { (rus.kept["sorting"] as? Sitting)?.takeIf { !it.over } ?: Sitting(rus, "Sort", rus.core.toSort().map { it.key }, sorting = true).also { rus.kept["sorting"] = it } }
+private fun rememberSort(rus: Rus): Sitting = remember { (rus.kept["sorting"] as? Sitting)?.also { s -> s.refresh(rus.core.toSort().map { it.key }) }?.takeIf { !it.over } ?: Sitting(rus, "Sort", rus.core.toSort().map { it.key }, sorting = true).also { rus.kept["sorting"] = it } }

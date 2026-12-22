@@ -1,9 +1,15 @@
 package app.focusproject.addons
 
 import android.content.Context
+import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import app.focusproject.FocusApp
+import app.focusproject.MainActivity
+import app.focusproject.R
 import app.focusproject.data.Project
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
@@ -31,6 +37,15 @@ interface AddOn {
     suspend fun beforeRestore() {}
     suspend fun afterRestore() {}
 
+    /** The line under its name: what waits there now, once that is known. */
+    @Composable fun status(): String = line
+    /** What it can do with text shared to Focus, or null. [page] is asked for only when it is chosen. */
+    class Offer(val title: String, val detail: String, val page: () -> String)
+    fun offer(text: String, subject: String): Offer? = null
+    /** Its pages in the menu of a long press on the app's icon, with their names. */
+    val shortcuts: List<Pair<String, String>> get() = emptyList()
+    val icon: Int get() = R.mipmap.ic_launcher
+
     /** What it needs from Focus while it is on screen. */
     class Host(
         val projects: List<Project>, val openProject: (String) -> Unit, val allProjects: () -> Unit, val newProject: () -> Unit,
@@ -55,6 +70,10 @@ object AddOns {
     }
     fun show(a: AddOn, page: String? = null) { all.forEach { if (it !== a) it.hide() }; a.show(page) }
     fun hide() = all.forEach { it.hide() }
+
+    /** Also takes away those of an add-on that is gone. */
+    fun pin(c: Context) = runCatching { ShortcutManagerCompat.setDynamicShortcuts(c, all.flatMap { a -> a.shortcuts.map { (page, label) -> val r = route(a.id, page)
+        ShortcutInfoCompat.Builder(c, r).setShortLabel(label).setIcon(IconCompat.createWithResource(c, a.icon)).setIntent(Intent(Intent.ACTION_VIEW, null, c, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, r)).build() } }) }
 
     fun files(context: Context): Map<String, File> = all.fold(emptyMap()) { m, a -> m + a.files(context) }
     suspend fun <T> restoring(work: suspend () -> T): T {

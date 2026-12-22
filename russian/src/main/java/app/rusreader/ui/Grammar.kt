@@ -103,9 +103,9 @@ fun TopicPage(id: String) {
             if (topic != null) examples?.let { e ->
                 if (e.isEmpty()) T("None of your stories has an example of this yet. They appear here as you read.", style = Letters.small, color = t.soft)
                 else {
-                    Solid("Practise: ${many(minOf(e.size, 10), "question")}", Modifier.fillMaxWidth(), Icons.Outlined.FitnessCenter) { if (s.state == Study.State.NONE) set(Study.State.STUDYING); nav.go("practice/$id") }
+                    Solid("Practise", Modifier.fillMaxWidth(), Icons.Outlined.FitnessCenter) { if (s.state == Study.State.NONE) set(Study.State.STUDYING); nav.go("practice/$id") }
                     Sheet(pad = PaddingValues(top = 18.dp, bottom = 8.dp)) { Head("In your stories: ${e.size}", Modifier.padding(horizontal = 18.dp))
-                        e.take(if (more) 40 else 5).forEach { x -> Column(Modifier.fillMaxWidth().clickable { nav.go("read/${x.story}") }.padding(horizontal = 18.dp, vertical = 10.dp)) { Text(marked(x.sentence.ru, x.at), style = Letters.word.copy(fontSize = Letters.text.fontSize * 1.08f), color = t.ink); T(x.note.text, style = Letters.small, color = t.soft) } }
+                        e.take(if (more) 40 else 5).forEach { x -> Column(Modifier.fillMaxWidth().clickable { nav.go("read/${x.story}@${x.n}") }.padding(horizontal = 18.dp, vertical = 10.dp)) { Text(marked(x.sentence.ru, x.at), style = Letters.word.copy(fontSize = Letters.text.fontSize * 1.08f), color = t.ink); T(x.note.text, style = Letters.small, color = t.soft) } }
                         if (!more && e.size > 5) Quiet("Show more", Modifier.padding(horizontal = 18.dp, vertical = 8.dp).fillMaxWidth()) { more = true } }
                 }
             } ?: CircularProgressIndicator(color = t.blue)

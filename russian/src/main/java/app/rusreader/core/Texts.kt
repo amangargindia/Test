@@ -55,6 +55,9 @@ class TextMaker(private val core: Core, private val forms: Forms) {
         return table to names
     }
 
+    /** The dictionary word of one form met outside the stories; the form itself when it is not known. */
+    fun lemma(form: String): String = Ru.norm(form).let { f -> table(listOf(f)).first[f]?.firstOrNull() ?: f }
+
     private fun build(id: String, title: String, created: String, s: List<JsonObject>, sum: List<String>, breaks: List<Int>): JsonObject {
         val (table, names) = table(s.map { it["ru"].str.orEmpty() })
         return jsonOf("id" to id, "title" to title, "createdAt" to created, "s" to s, "f" to JsonObject(table.mapValues { prim(it.value) }), "n" to names.toList(), "g" to JsonObject(emptyMap()), "sum" to sum,

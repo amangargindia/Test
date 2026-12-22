@@ -95,6 +95,11 @@ fun RussianApp(rus: Rus, links: Links, pace: Float, onLeave: () -> Unit) = RusTh
     val wanted by rus.asked.collectAsState()
     val t = LocalTones.current
     val pages = rememberSaveableStateHolder(); val ms = msOf()
+    // A page that was closed starts anew the next time; one that is only covered by another keeps its place.
+    LaunchedEffect(nav) {
+        var was = nav.stack.toSet()
+        snapshotFlow { nav.stack.toSet() }.collect { now -> (was - now).forEach { pages.removeState(it); rus.kept.remove("end/$it") }; was = now }
+    }
 
     LaunchedEffect(Unit) { rus.onOpen() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { rus._seen = true; rus.checkKey() }
@@ -102,8 +107,10 @@ fun RussianApp(rus: Rus, links: Links, pace: Float, onLeave: () -> Unit) = RusTh
     DisposableEffect(Unit) { rus._seen = true; onDispose { rus._seen = false; rus.voice.close(); rus.onLeave() } }
     LaunchedEffect(wanted, ready) {
         val w = wanted; if (w == null || !ready) return@LaunchedEffect
+        // Looked up before the wish is taken away, which starts this anew.
+        val word = if (w.startsWith("find/")) rus.lemmaOf(w.substringAfter('/')) else null
         rus.asked.value = null
-        when { w == "cards" -> nav.to(2); w == "read" -> rus.next()?.let { nav.to(0); nav.go("read/${it.id}") } ?: nav.to(0); w.contains('/') -> { nav.to(0); nav.go(w) }; else -> nav.to(0) }
+        when { word != null -> { nav.to(0); nav.go("word/$word") }; w == "addtext" -> { nav.to(0); nav.go(w) }; w == "cards" -> nav.to(2); w == "read" -> rus.next()?.let { nav.to(0); nav.go("read/${it.id}") } ?: nav.to(0); w.contains('/') -> { nav.to(0); nav.go(w) }; else -> nav.to(0) }
     }
     // The last one to ask for Back gets it. When the screen is built anew (the phone was turned), the page underneath asks
     // later than this one, so this asks again once it is on screen.

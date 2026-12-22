@@ -12,4 +12,14 @@
             <data android:mimeType="text/plain" />
         </intent>
     </queries>
+    <application>
+        <!-- "Russian" in the menu over selected text, in any app. -->
+        <activity android:name=".data.LookUpActivity" android:exported="true" android:label="Russian" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+    </application>
 </manifest>

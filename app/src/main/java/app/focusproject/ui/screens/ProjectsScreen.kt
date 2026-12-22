@@ -84,7 +84,7 @@ fun ProjectsScreen(vm: AppViewModel, nav: NavHostController, startCreating: Bool
                 Card(onClick = { app.focusproject.addons.AddOns.show(a) }, Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         ColorDot(a.color, 16); HGap(12)
-                        Column { Text(a.name, style = MaterialTheme.typography.titleMedium); Text(a.line, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Column { Text(a.name, style = MaterialTheme.typography.titleMedium); Text(a.status(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
             }

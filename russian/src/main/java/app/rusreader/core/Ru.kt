@@ -23,6 +23,9 @@ object Ru {
         return out
     }
 
+    /** Whether [text] is mostly Russian. */
+    fun speaks(text: String): Boolean = text.count(Char::isLetter).let { n -> n > 0 && text.count(::isLetter) * 2 > n }
+
     /** Lower case, ё as е, no stress marks, trimmed. */
     fun norm(s: String?): String {
         if (s.isNullOrEmpty()) return ""

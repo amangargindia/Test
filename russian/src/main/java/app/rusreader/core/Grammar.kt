@@ -58,10 +58,10 @@ data class Study(
 /** Questions made from sentences you have read and the notes of the story job; nothing is made up. */
 object Practice {
     /** A sentence with a note: [at] is where the phrase stands. */
-    class Example(val story: String, val storyTitle: String, val sentence: Sentence, val note: GrammarNote, val at: IntRange)
+    class Example(val story: String, val storyTitle: String, val sentence: Sentence, val note: GrammarNote, val at: IntRange, val n: Int = 0)
     class Question(val ask: String, val example: Example, val gap: Boolean, val options: List<String>, val right: Int)
 
-    fun examples(topic: Topic, stories: List<Story>): List<Example> = stories.flatMap { st -> st.sentences.flatMap { s -> s.notes.filter(topic.fits).mapNotNull { n -> place(s, n)?.let { Example(st.id, st.title, s, n, it) } } } }
+    fun examples(topic: Topic, stories: List<Story>): List<Example> = stories.flatMap { st -> st.sentences.flatMapIndexed { i, s -> s.notes.filter(topic.fits).mapNotNull { n -> place(s, n)?.let { Example(st.id, st.title, s, n, it, i) } } } }
         .distinctBy { it.sentence.ru + it.note.phrases }
 
     fun place(s: Sentence, n: GrammarNote): IntRange? {
@@ -78,10 +78,11 @@ object Practice {
 
     /** Up to [n] questions. [forms] gives the other forms of a word, to choose the right one among. */
     fun questions(topic: Topic, examples: List<Example>, forms: (Set<String>) -> Map<String, List<String>>, lemma: (Example, String) -> String, n: Int = 10, random: kotlin.random.Random = kotlin.random.Random.Default): List<Question> {
-        val pick = examples.shuffled(random).take(n)
+        val pick = examples.shuffled(random).take(n * 4)   // not every example makes a question
         val words = pick.associateWith { e -> carrier(e)?.let { lemma(e, it.form) } }
         val table = forms(words.values.filterNotNull().toSet())
-        return pick.mapIndexedNotNull { i, e ->
+        var i = -1
+        return pick.asSequence().mapNotNull { e -> i++
             val w = carrier(e)
             val right = w?.form?.lowercase()
             val others = right?.let { r -> table[words[e]].orEmpty().filter { Ru.norm(it) != Ru.norm(r) && it.firstOrNull() == r.firstOrNull() && !twin(it, r) }.sortedBy { distance(Ru.norm(it), Ru.norm(r)) }.take(6).shuffled(random).take(3) }.orEmpty()
@@ -89,12 +90,12 @@ object Practice {
             if (others.size >= 2 && (i % 2 == 0 || case == null)) {
                 val at = w!!.start until w.end
                 val o = (others + right!!).shuffled(random)
-                Question("Which form fits?", Example(e.story, e.storyTitle, e.sentence, e.note, at), true, o, o.indexOf(right))
+                Question("Which form fits?", Example(e.story, e.storyTitle, e.sentence, e.note, at, e.n), true, o, o.indexOf(right))
             } else if (case != null) {
                 val o = (Case.entries.filter { it != case }.shuffled(random).take(3) + case).sortedBy { it.ordinal }
                 Question("Which case is this?", e, false, o.map { it.label }, o.indexOf(case))
             } else null
-        }
+        }.take(n).toList()
     }
 
     /** "Улицей" and "улицею" are the same form; the old one must not stand there as a wrong answer. */

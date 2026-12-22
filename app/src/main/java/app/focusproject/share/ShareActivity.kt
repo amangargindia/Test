@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.LibraryAdd
 import androidx.compose.material.icons.outlined.PostAdd
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -52,6 +53,7 @@ import androidx.lifecycle.lifecycleScope
 import app.focusproject.data.unlessCancelled
 import app.focusproject.FocusApp
 import app.focusproject.MainActivity
+import app.focusproject.addons.AddOns
 import app.focusproject.data.LifeItem
 import app.focusproject.data.LifeKind
 import app.focusproject.data.Note
@@ -160,6 +162,9 @@ class ShareActivity : ComponentActivity() {
                                 TextButton(onClick = { run { toLife(app, LifeKind.QUOTE); Step.Done("Saved as a quote") { openRoute("life/journal?tab=Quotes") } } }) { Text("Quote") }
                                 TextButton(onClick = { run { toLife(app, LifeKind.TASK); Step.Done("Added to today's tasks") { openRoute("life/calendar?tab=Tasks") } } }) { Text("Task") }
                             }
+                            if (shared.files.isEmpty()) AddOns.all.forEach { a -> a.offer(shared.url?.let { shared.text.replace(it, "").trim() } ?: shared.text, shared.subject)?.let { o ->
+                                Option(Icons.Outlined.Translate, o.title, o.detail) { openRoute(AddOns.route(a.id, o.page())); finish() }
+                            } }
                             if (shared.pages.isNotEmpty()) Option(Icons.Outlined.Code, "Run the page now", "Opens the HTML page in Focus without saving it") {
                                 startActivity(Intent(this@ShareActivity, HtmlViewerActivity::class.java).setAction(Intent.ACTION_VIEW)
                                     .setData(shared.files[shared.pages.first()]).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))

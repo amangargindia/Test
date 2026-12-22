@@ -157,7 +157,7 @@ class WordsDoc(
                     id = s("id"), word = word, meaning = s("meaning"), status = st, rank = at("rank").num?.toInt(), pos = s("pos"), source = s("source"), notes = s("notes"),
                     example = s("exampleSentence"), headword = s("headword"),
                     card = if (st == "learning" || st == "known") Card(st, s("nextReview"), at("reps").num?.toInt() ?: 0, s("lastReviewed"), at("interval").num?.toInt() ?: 0, at("lapses").num?.toInt() ?: 0, at("easeFactor").num ?: 2.5)
-                    else Card(st, lapses = 0),
+                    else Card(st, lapses = at("lapses").num?.toInt() ?: 0, ease = at("easeFactor").num ?: 2.5),
                     dates = Word.DATES.mapNotNull { k -> s(k).takeIf { it.isNotEmpty() }?.let { k to it } }.toMap(),
                     counts = Word.COUNTS.mapNotNull { k -> at(k).num?.takeIf { it != 0.0 }?.let { k to it } }.toMap().let { m -> (at("lapses").num ?: 0.0).let { if (it > 0) m + ("lapses" to it) else m } },
                 )

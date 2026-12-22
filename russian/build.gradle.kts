@@ -26,6 +26,9 @@ android {
             it.maxParallelForks = (project.findProperty("testForks") ?: "1").toString().toInt()
             // -PrussianShots=<folder> makes the screen tests save a picture of every page.
             it.systemProperty("russian.shots", (project.findProperty("russianShots") ?: "").toString())
+            // -PrussianLive=<seed> plays LiveTest against the real server, website and Kindle code running on this computer.
+            it.systemProperty("russian.steps", (project.findProperty("russianSteps") ?: "").toString())
+            it.systemProperty("russian.live", (project.findProperty("russianLive") ?: "").toString())
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
         }
     }

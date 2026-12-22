@@ -92,7 +92,9 @@ private val Paper = Tones(
 class Picked(val n: Int, val lemma: String, val form: String, val sentence: Int, val top: Boolean)
 
 @Composable
-fun ReaderPage(id: String) {
+fun ReaderPage(arg: String) {
+    // "id@4": opened to look at the fifth sentence.
+    val id = arg.substringBefore('@'); val at = arg.substringAfter('@', "").toIntOrNull()
     val rus = LocalRus.current; val nav = LocalNav.current; val look = rus.look
     rus.look.changes.collectAsState().value
     val story by produceState<Story?>(null, id) { value = rus.story(id); if (value == null) { rus.tell("This story is no longer on the phone."); nav.back() } }
@@ -100,7 +102,7 @@ fun ReaderPage(id: String) {
     val tones = when (look.page) { Look.Page.PORCELAIN -> Day; Look.Page.PAPER -> Paper; Look.Page.NIGHT -> Night; Look.Page.AUTO -> if (night) Night else Day }
     BarIcons(tones.dark)
     CompositionLocalProvider(LocalTones provides tones) {
-        Box(Modifier.fillMaxSize().background(tones.ground)) { val s = story; if (s == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = tones.blue) else Reading(rus, s) }
+        Box(Modifier.fillMaxSize().background(tones.ground)) { val s = story; if (s == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = tones.blue) else Reading(rus, s, at) }
     }
 }
 
@@ -119,11 +121,14 @@ private fun Look.family(): FontFamily = when (letters) { Look.Letters.SERIF -> L
 private fun Look.body(ink: Color) = TextStyle(color = ink, fontFamily = family(), fontSize = size.sp, lineHeight = (size * leading / 10f).sp, localeList = LocaleList("ru"), lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))
 
 @Composable
-private fun Reading(rus: Rus, story: Story) {
+private fun Reading(rus: Rus, story: Story, at: Int?) {
     val nav = LocalNav.current; val t = LocalTones.current; val look = rus.look; val scope = rememberCoroutineScope()
     val changes by look.changes.collectAsState(); val tick by rus.tick.collectAsState()
     val context = LocalContext.current; val density = LocalDensity.current; val dir = LocalLayoutDirection.current; val fonts = LocalFontFamilyResolver.current
-    var anchor by rememberSaveable { mutableIntStateOf(rus.shelf.value[story.id]?.pos ?: 0) }
+    val first = remember(story) { at?.let { n -> story.tokens.indexOfFirst { it.sentence == n }.takeIf { it >= 0 } } }
+    /** Only looking at a sentence: the place you were reading at stays until you turn a page. */
+    var visit by rememberSaveable { mutableStateOf(first != null) }
+    var anchor by rememberSaveable { mutableIntStateOf(first ?: rus.shelf.value[story.id]?.pos ?: 0) }
     var picked by remember { mutableStateOf<Picked?>(null) }
     var settings by rememberSaveable { mutableStateOf(false) }
     val touched = remember { @Suppress("UNCHECKED_CAST") (rus.kept.getOrPut("touched/${story.id}") { HashSet<String>() } as HashSet<String>) }
@@ -140,8 +145,9 @@ private fun Reading(rus: Rus, story: Story) {
 
     val window = context.activity()?.window
     DisposableEffect(window, look.awake) { if (look.awake) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) } }
-    LaunchedEffect(story.id) { rus.shelve(story.id) { it.copy(opened = Days.iso(rus.nowMs())) } }
-    LaunchedEffect(anchor) { active = rus.nowMs(); rus.shelve(story.id) { if (Shelf.isDone(rus.core, it)) it else it.copy(pos = anchor) } }
+    LaunchedEffect(anchor) { if (anchor != first) visit = false }
+    LaunchedEffect(story.id, visit) { if (!visit) rus.shelve(story.id) { it.copy(opened = Days.iso(rus.nowMs())) } }
+    LaunchedEffect(anchor, visit) { active = rus.nowMs(); if (!visit) rus.shelve(story.id) { if (Shelf.isDone(rus.core, it)) it else it.copy(pos = anchor) } }
     // Reading time: only while the page is on screen, and not more than two minutes after the last touch.
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner) { owner.repeatOnLifecycle(Lifecycle.State.RESUMED) { var s = 0; try { while (true) { kotlinx.coroutines.delay(5000); if (aloud || rus.nowMs() - active < 120_000) s += 5; if (s >= 60) { rus.read(s); s = 0 } } } finally { rus.read(s) } } }
@@ -156,7 +162,7 @@ private fun Reading(rus: Rus, story: Story) {
     fun turned(words: IntRange) {
         if (story.local || !rus.core.flag("readerAutoKnown") || words.isEmpty()) return
         val evs = rus.change { autoKnown(story, words, touched) }
-        if (evs.isNotEmpty()) rus.tell(many(evs.size, "new word is", "new words are") + " now known") { evs.forEach { rus.undo(it) } }
+        if (evs.isNotEmpty()) rus.tell(many(evs.size, "new word is", "new words are") + " now known") { rus.setBack(evs) }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -178,9 +184,9 @@ private fun Reading(rus: Rus, story: Story) {
             var top0 by remember { mutableFloatStateOf(0f) }; val mid = with(density) { maxHeight.toPx() } * 0.52f
             Box(Modifier.fillMaxSize().onGloballyPositioned { top0 = it.positionInRoot().y }) {
                 book?.let { b ->
-                    val mark = Marks(status, picked?.n, saying.takeIf { aloud }, look.markNew, look.markLearning)
+                    val mark = Marks(status, picked?.n, saying.takeIf { aloud } ?: at.takeIf { visit && picked == null }, look.markNew, look.markLearning)
                     val low = { y: Float -> y - top0 > mid }
-                    if (look.paged) Paged(rus, story, b, mark, anchor, side, saying.takeIf { aloud }, { anchor = it }, ::turned, { n, y -> tap(n, low(y)) }, { n, y -> peek(n, low(y)) }, { if (picked != null) { picked = null; true } else false })
+                    if (look.paged) Paged(rus, story, if (at == null) "end/read/${story.id}" else "end/read/${story.id}@$at", b, mark, anchor, side, saying.takeIf { aloud }, { anchor = it }, ::turned, { n, y -> tap(n, low(y)) }, { n, y -> peek(n, low(y)) }, { if (picked != null) { picked = null; true } else false })
                     else Scrolled(rus, story, b, mark, anchor, side, saying.takeIf { aloud }, { anchor = it }, { n, y -> tap(n, low(y)) }, { n, y -> peek(n, low(y)) }, { picked = null }) { turned(story.tokens.indices) }
                 } ?: CircularProgressIndicator(Modifier.align(Alignment.Center), color = t.blue)
             }
@@ -237,17 +243,17 @@ private fun Lines(b: Block, from: Int, to: Int, m: Marks, onTap: (Int?, Float) -
 }
 
 @Composable
-private fun Paged(rus: Rus, story: Story, b: Book, m: Marks, anchor: Int, side: androidx.compose.ui.unit.Dp, saying: Int?, onPlace: (Int) -> Unit, onTurn: (IntRange) -> Unit, onTap: (Int, Float) -> Unit, onHold: (Int, Float) -> Unit, onClose: () -> Boolean) {
+private fun Paged(rus: Rus, story: Story, end: String, b: Book, m: Marks, anchor: Int, side: androidx.compose.ui.unit.Dp, saying: Int?, onPlace: (Int) -> Unit, onTurn: (IntRange) -> Unit, onTap: (Int, Float) -> Unit, onHold: (Int, Float) -> Unit, onClose: () -> Boolean) {
     val t = LocalTones.current; val d = LocalDensity.current; val scope = rememberCoroutineScope()
     val start by rememberUpdatedState(anchor)
-    val pager = remember(b) { PagerState(if (rus.kept["end/${story.id}"] == true) b.pages.size else b.pageOf(start)) { b.pages.size + 1 } }
+    val pager = remember(b) { PagerState(if (rus.kept[end] == true) b.pages.size else b.pageOf(start)) { b.pages.size + 1 } }
     val turn by rememberUpdatedState(onTurn); val place by rememberUpdatedState(onPlace); val shut by rememberUpdatedState(onClose)
     fun go(n: Int) { if (n in 0..b.pages.size) scope.launch { pager.animateScrollToPage(n) } }
     LaunchedEffect(pager) {
         var last = pager.settledPage
         androidx.compose.runtime.snapshotFlow { pager.settledPage }.distinctUntilChanged().collect { p ->
             if (p != last) { shut(); if (p == last + 1) b.pages.getOrNull(last)?.let { turn(it.words) } }
-            rus.kept["end/${story.id}"] = p == b.pages.size
+            rus.kept[end] = p == b.pages.size
             b.pages.getOrNull(p)?.words?.takeIf { !it.isEmpty() }?.let { w -> if (p != last || start !in w) place(w.first) }
             last = p
         }

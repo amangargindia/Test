@@ -73,9 +73,8 @@ class RemindWork(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
     private fun remind(r: Rus) {
         if (r.look.reminded == r.today()) return
         if (r.progress().todayDone) return
-        val due = r.core.deck(Core.Deck.DUE).size; val ready = r.core.unread().size
-        val text = listOfNotNull(if (due > 0) "$due ${if (due == 1) "card" else "cards"} due" else null, if (ready > 0) "$ready ${if (ready == 1) "story" else "stories"} to read" else null).joinToString(", ")
-        if (text.isNotEmpty()) Notices.show(applicationContext, 7102, "Time for Russian", text.replaceFirstChar { it.uppercase() }, if (due > 0) "cards" else "read")
+        val due = r.core.deck(Core.Deck.DUE).size; val text = r.waiting()
+        if (text.isNotEmpty()) Notices.show(applicationContext, 7102, "Time for Russian", text, if (due > 0) "cards" else "read")
         r.look.reminded = r.today()
     }
 }

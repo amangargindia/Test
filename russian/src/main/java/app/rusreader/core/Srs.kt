@@ -17,7 +17,9 @@ object Srs {
     }
 
     /** What the answer [g] makes of the card, and what happened to it. */
-    fun rate(c: Card, g: Grade, today: String, needed: Int): Pair<Card, Outcome> = when {
+    fun rate(c: Card, g: Grade, today: String, needed: Int, full: Boolean = false): Pair<Card, Outcome> = when {
+        // With every learning place taken, a forgotten word stays Known and only comes back today ([full]).
+        g == Grade.AGAIN && full && c.status == "known" -> c.copy(lapses = c.lapses + 1, ease = max(1.3, round2(c.ease - 0.2)), interval = 0, last = "", next = today) to Outcome.KEPT
         g == Grade.AGAIN -> c.copy(lapses = c.lapses + 1, ease = max(1.3, round2(c.ease - 0.2)), interval = 0, last = "", next = today, reps = 0, status = "learning") to Outcome.AGAIN
         g == Grade.KNOW -> {
             val iv = max(c.interval, if (c.lapses >= 3) 4 else 7)
@@ -43,5 +45,5 @@ object Srs {
         else -> c.copy(status = if (to == "ignored") "ignored" else "new", reps = 0, interval = 0, next = "", last = "")
     }
 
-    enum class Outcome(val key: String) { AGAIN("again"), GRADUATED("graduated"), STEP("learning_step"), ADVANCED("known_advanced"), SAME_DAY("known_same_day") }
+    enum class Outcome(val key: String) { AGAIN("again"), KEPT("again_kept_known"), GRADUATED("graduated"), STEP("learning_step"), ADVANCED("known_advanced"), SAME_DAY("known_same_day") }
 }

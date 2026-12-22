@@ -116,16 +116,16 @@ fun TagSheet(item: ShelfItem, onClose: () -> Unit) {
 @Composable
 fun AddTextPage() {
     val rus = LocalRus.current; val nav = LocalNav.current; val t = LocalTones.current; val c = LocalContext.current; val scope = rememberCoroutineScope()
-    var title by rememberSaveable { mutableStateOf("") }; var text by rememberSaveable { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }
+    val d = rus.draft; val text = d.text; var busy by remember { mutableStateOf(false) }
     val words = remember(text) { Ru.tokenize(text).size }
     Column(Modifier.fillMaxSize().imePadding()) {
         TopLine("Add a text", nav::back)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) {
             T("Paste anything in Russian: an article, a song, a chapter. Every word can be tapped, as in a story. It stays on this phone, and has no translation or grammar notes.", color = t.soft)
-            Field(title, { title = it }, "Title (or leave it empty)", action = ImeAction.Next)
-            Field(text, { text = it }, "The text", lines = 10, style = Letters.word)
-            if (text.isEmpty()) Quiet("Paste", icon = Icons.Outlined.ContentPaste) { c.getSystemService(android.content.ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(c)?.toString()?.let { text = it } }
+            Field(d.title, { d.title = it }, "Title (or leave it empty)", action = ImeAction.Next)
+            Field(text, { d.text = it }, "The text", lines = 10, style = Letters.word)
+            if (text.isEmpty()) Quiet("Paste", icon = Icons.Outlined.ContentPaste) { c.getSystemService(android.content.ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(c)?.toString()?.let { d.text = it } }
         }
-        Solid(if (words == 0) "Read it" else "Read it: ${many(words, "word")}", Modifier.fillMaxWidth().padding(16.dp).navigationBarsPadding(), enabled = words > 0 && !busy) { busy = true; scope.launch { val id = rus.addText(title, text.take(400_000)); nav.swap("read/$id") } }
+        Solid(if (words == 0) "Read it" else "Read it: ${many(words, "word")}", Modifier.fillMaxWidth().padding(16.dp).navigationBarsPadding(), enabled = words > 0 && !busy) { busy = true; scope.launch { val id = rus.addText(d.title, text.take(400_000)); d.title = ""; d.text = ""; nav.swap("read/$id") } }
     }
 }

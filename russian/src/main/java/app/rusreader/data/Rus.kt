@@ -5,6 +5,8 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import app.rusreader.core.*
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -144,7 +146,7 @@ class Rus(
         saveEvents(); saveShelf(); saveMine(); moved()
     }
 
-    private fun moved() { _tick.value = core.version }
+    private fun moved() { _tick.value++ }
 
     private fun save(f: File, text: () -> String) = scope.launch(disk) {
         // Backups copy a file again only when its length changed, so the length moves with time.
@@ -178,9 +180,13 @@ class Rus(
 
     private val onCloud = HashSet<String>()
     private val leaving = HashSet<String>()
-    fun canUndo(e: Event) = e.id !in onCloud && e.id !in leaving
+    /** Went out with a sync that broke off: they may or may not have arrived. */
+    private val doubtful = HashSet<String>()
+    fun canUndo(e: Event) = e.id !in onCloud && e.id !in leaving && e.id !in doubtful
     /** Takes a change back. True when it had not left the phone yet. */
     fun undo(e: Event): Boolean = canUndo(e) && change { undo(e) }
+    /** Makes words new again that a page turn made known. Those that were sent already are changed once more. */
+    fun setBack(evs: List<Event>) = evs.forEach { if (!undo(it)) change { setStatus(it.s("l"), Status.NEW) } }
     val unsent get() = core.events.count { it.id !in onCloud }
 
     fun setNote(lemma: String, text: String) { _notes.update { if (text.isBlank()) it - lemma else it + (lemma to text.trim()) }; saveMine() }
@@ -196,7 +202,8 @@ class Rus(
         day { Progress.LocalDay(it.seconds, it.grammar + 1) }
     }
 
-    fun progress() = Progress(core, _days.value, _shelf.value.values.map { it.done }.filter { it.isNotEmpty() } + core.reader.done.filterKeys { it !in _shelf.value }.values, today())
+    /** Stories brought from the cloud's history have no known day of reading, so no day counts them. */
+    fun progress() = Progress(core, _days.value, _shelf.value.values.filter { !it.id.startsWith(Story.PAST) }.map { it.done }.filter { it.isNotEmpty() } + core.reader.done.filterKeys { it !in _shelf.value }.values, today())
 
     // ---- stories ----
     private val open = object : LinkedHashMap<String, Story>(8, 0.75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Story>) = size > 24 }
@@ -220,6 +227,21 @@ class Rus(
         val s = _shelf.value; val waiting = core.unread().mapNotNull { s[it.id] }.filter { it.id != after }
         return s.values.filter { it.pos > 0 && it.id != after && !Shelf.isDone(core, it) }.maxByOrNull { it.opened } ?: waiting.firstOrNull()
     }
+
+    /** A text of your own that is being written or was handed over. Kept here: Android's saved state is too small for a chapter. */
+    class Draft { var title by androidx.compose.runtime.mutableStateOf(""); var text by androidx.compose.runtime.mutableStateOf("") }
+    val draft = Draft()
+    /** Text from another app. The page to open for it: the word's own, or a text to read; null when it is not Russian. */
+    fun take(text: String, title: String = ""): String? {
+        val w = Ru.tokenize(text); if (w.isEmpty() || !Ru.speaks(text)) return null
+        if (w.size == 1) return "find/" + Ru.norm(w[0].form)
+        draft.title = title.trim(); draft.text = text.trim(); return "addtext"
+    }
+    suspend fun lemmaOf(form: String): String { awaitReady(); return withContext(back) { TextMaker(core, forms).lemma(form) } }
+
+    /** What waits, in a few words: "15 cards due, 2 stories to read". Empty when nothing does. */
+    fun waiting(): String { val due = core.deck(Core.Deck.DUE).size; val ready = core.unread().size
+        return listOfNotNull(if (due > 0) many(due, "card", "cards") + " due" else null, if (ready > 0) many(ready, "story", "stories") + " to read" else null).joinToString(", ") }
 
     suspend fun addText(title: String, text: String): String {
         val id = Story.OWN + nowMs().toString(36)
@@ -282,12 +304,13 @@ class Rus(
                 val going = core.events; leaving += going.map { it.id }
                 val applied = (wordsDoc ?: core.words).applied
                 withContext(back) { Outbox.exchange(c, going, applied, nowMs()) }
-            } catch (t: Exception) { 
+            } catch (t: Exception) {
+                doubtful += leaving
                 // What did arrive is on the disk and counts as seen, so it has to be shown now: the next sync would say "unchanged".
                 if (wordsDoc != null || readerDoc != null) { core.load(wordsDoc ?: core.words, readerDoc ?: core.reader, core.events); if (readerDoc != null) shelveCloud(); moved() }
                 if (t is kotlinx.coroutines.CancellationException) throw t; throw RrError.of(t).also { it.step = step }
             } finally { leaving.clear() }
-            onCloud.clear(); onCloud += sent.events.map { it.id }
+            onCloud.clear(); onCloud += sent.events.map { it.id }; doubtful.clear()
             val w = wordsDoc ?: core.words
             // Taps made while the request was on its way stay in.
             core.load(w, readerDoc ?: core.reader, Outbox.prune(Outbox.merge(core.events, sent.events), w.applied, nowMs()))
