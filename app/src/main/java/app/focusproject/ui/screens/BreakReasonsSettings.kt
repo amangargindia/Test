@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.focusproject.data.BreakReason
+import kotlinx.coroutines.launch
 import app.focusproject.data.BreakReasons
 import app.focusproject.data.CustomBreakReason
 import app.focusproject.data.Prefs
@@ -52,6 +53,7 @@ fun BreakReasonsCard(prefs: Prefs) {
 
 @Composable
 private fun BreakReasonsDialog(prefs: Prefs, onDismiss: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var hidden by remember { mutableStateOf(prefs.hiddenBreakReasons) }
     var custom by remember { mutableStateOf(BreakReasons.custom) }
     var newName by remember { mutableStateOf("") }
@@ -84,8 +86,10 @@ private fun BreakReasonsDialog(prefs: Prefs, onDismiss: () -> Unit) {
                                 }
                             }
                             IconButton(onClick = { renaming = c }) { Icon(Icons.Outlined.Edit, "Rename") }
-                            IconButton(onClick = { save(custom.map { if (it.id == c.id) it.copy(hidden = true) else it }) }) {
-                                Icon(Icons.Outlined.Delete, "Remove")
+                            app.focusproject.ui.DeleteIcon("the reason \"${c.label}\"", "Remove", "Past breaks keep it.") {
+                                save(custom.map { if (it.id == c.id) it.copy(hidden = true) else it })
+                                val a = ctx.applicationContext as app.focusproject.FocusApp
+                                a.appScope.launch { app.focusproject.life.Bin.reason(a, c.id, c.label) }
                             }
                         }
                     }

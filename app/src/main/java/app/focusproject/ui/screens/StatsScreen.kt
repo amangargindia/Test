@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.focusproject.data.BreakReason
 import app.focusproject.data.SegmentType
+import kotlinx.coroutines.launch
 import app.focusproject.stats.Period
 import app.focusproject.stats.Stats
 import app.focusproject.stats.StatsResult
@@ -167,7 +168,7 @@ fun StatsScreen(vm: AppViewModel, nav: NavHostController) {
             }
 
             SummaryCard(result, previous, streaks)
-            OffDaysCard(offDaysApp.prefs, offDays)
+            OffDaysCard(offDaysApp, offDays)
 
             if (deep.insights.isNotEmpty()) {
                 SectionTitle("Insights")
@@ -462,7 +463,8 @@ private fun DayTimeline(r: StatsResult, habitColors: Map<String, Color>) {
 /** Days off with a reason: they keep the streak alive. Add one for any date, remove it again. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun OffDaysCard(prefs: app.focusproject.data.Prefs, offDays: Map<java.time.LocalDate, String>) {
+private fun OffDaysCard(a: app.focusproject.FocusApp, offDays: Map<java.time.LocalDate, String>) {
+    val prefs = a.prefs
     var adding by remember { mutableStateOf(false) }
     var all by remember { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
@@ -479,7 +481,7 @@ private fun OffDaysCard(prefs: app.focusproject.data.Prefs, offDays: Map<java.ti
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(d.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     Text(reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    IconButton(onClick = { app.focusproject.data.OffDays.remove(prefs, d) }) { Icon(Icons.Outlined.Close, "Remove this off day") }
+                    app.focusproject.ui.DeleteIcon("this off day", "Remove this off day", icon = Icons.Outlined.Close) { a.appScope.launch { app.focusproject.life.Bin.offDay(a, d, reason) } }
                 }
             }
             if (offDays.size > 4) TextButton(onClick = { all = !all }) { Text(if (all) "Show fewer" else "Show all ${offDays.size}") }

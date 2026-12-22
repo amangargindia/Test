@@ -64,6 +64,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
 
         repo.onDataChanged = { backup.requestSoon(); app.focusproject.widget.WidgetUpdater.request(this); app.focusproject.ai.NoteIndex.schedule(this) }
         repo.onSegmentsChanged = { calendar.requestSync() }
+        repo.restoreLife = { id, money -> if (money) life.restoreTx(id) else life.restore(id) }
 
         createChannels()
         backup.schedulePeriodic()
@@ -84,6 +85,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
             prefs.lastVersionCode = BuildConfig.VERSION_CODE
             timer.restoreAfterProcessStart()
             runCatching { repo.convertCardsToFsrs() }
+            runCatching { life.rollSubscriptions() }
             if (!prefs.reviewTimeRepaired) runCatching { repo.repairReviewTimeProjects(); prefs.reviewTimeRepaired = true }
             calendar.requestSync()
             if (prefs.apiEnabled) app.focusproject.api.ApiService.sync(this@FocusApp)

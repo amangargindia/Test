@@ -147,6 +147,8 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
 
     lateinit var stopInput: () -> Unit
 
+    var removing by remember { mutableStateOf<app.focusproject.data.Card?>(null) }
+    removing?.let { c -> ConfirmDelete("this card", c.front.take(120), onDismiss = { removing = null }) { made.remove(c); reverses.remove(c.id); vm.run { vm.repo.deleteCard(c.id) } } }
     fun run(effects: List<CardAssistant.Effect>) = effects.forEach { e ->
         when (e) {
             is CardAssistant.Effect.Save -> vm.run {
@@ -158,8 +160,7 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
                 vm.run { vm.repo.addReverse(last.id); reverses.add(last.id) }
             }
             CardAssistant.Effect.DeleteLast -> made.firstOrNull()?.let { last ->
-                made.removeAt(0); reverses.remove(last.id)
-                vm.run { vm.repo.deleteCard(last.id) }
+                removing = last
             }
             CardAssistant.Effect.StopListening -> stopInput()
             is CardAssistant.Effect.MakeCards -> {

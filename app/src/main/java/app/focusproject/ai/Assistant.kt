@@ -1,5 +1,6 @@
 package app.focusproject.ai
 
+import app.focusproject.life.Bin
 import app.focusproject.life.LifeActions
 import app.focusproject.study.CardWriter
 import android.content.Context
@@ -273,7 +274,7 @@ class Assistant(private val app: FocusApp, private val actions: Actions = Action
                 "forget" -> {
                     val id = args["memory_id"]?.jsonPrimitive?.contentOrNull
                     val before = prefs.memories
-                    prefs.memories = before.filter { it.id != id }
+                    before.firstOrNull { it.id == id }?.let { Bin.memory(app, it) }
                     buildJsonObject { put("ok", before.size != prefs.memories.size) }.toString()
                 }
                 "search_notes_by_meaning" -> buildJsonArray {
@@ -313,7 +314,7 @@ class Assistant(private val app: FocusApp, private val actions: Actions = Action
                 "delete_scheduled_task" -> {
                     val t = dao.aiSchedule(args.s("task_id") ?: "") ?: throw IllegalArgumentException("Scheduled task not found")
                     if (t.kind == AiScheduler.ADVICE) { dao.upsertAiSchedule(t.copy(enabled = false)); AiScheduler.sync(app); buildJsonObject { put("ok", true); put("message", "The daily advice was paused (it cannot be deleted)") }.toString() }
-                    else { dao.deleteAiSchedule(t.id); AiScheduler.sync(app); buildJsonObject { put("ok", true) }.toString() }
+                    else { Bin.schedule(app, t); buildJsonObject { put("ok", true) }.toString() }
                 }
                 else -> actions.call(name, args, allowWrites = prefs.mode != AssistantMode.READ).toString()
             }

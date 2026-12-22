@@ -125,8 +125,8 @@ fun AiSchedulesScreen(vm: AppViewModel, nav: NavHostController) {
     }
     if (creating || editing != null) ScheduleDialog(editing, onDismiss = { creating = false; editing = null }) { s -> save(s); creating = false; editing = null }
     deleting?.let { s ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete \"${s.title}\"?") },
-            confirmButton = { TextButton(onClick = { vm.run { vm.repo.dao.deleteAiSchedule(s.id); AiScheduler.sync(vm.app) }; deleting = null }) { Text("Delete") } },
+        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete \"${s.title}\"?") }, text = { Text("It stops running and goes to the recycle bin, where you can put it back.") },
+            confirmButton = { TextButton(onClick = { vm.run { app.focusproject.life.Bin.schedule(vm.app, s) }; deleting = null }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
     }
 }

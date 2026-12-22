@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.DeleteIcon
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -81,10 +82,10 @@ fun NaturalVoiceSection(app: FocusApp) {
                                 Text("${v.note} ${v.sizeMb} MB.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             when {
-                                installed -> IconButton(onClick = {
+                                installed -> DeleteIcon("the voice ${v.label}", "Delete ${v.label}", note = "It is a download, not your data: it is removed from the phone to free the space, and you can download it again any time.") {
                                     if (selected) prefs.naturalVoice = null
                                     app.voices.delete(v); app.speaker.reload()
-                                }) { Icon(Icons.Outlined.Delete, "Delete ${v.label}") }
+                                }
                                 download is VoiceDownload.Running && (download as VoiceDownload.Running).id == v.id ->
                                     TextButton(onClick = { app.voices.cancel() }) { Text("Stop") }
                                 else -> IconButton(onClick = { app.voices.download(v) }, enabled = download !is VoiceDownload.Running) {

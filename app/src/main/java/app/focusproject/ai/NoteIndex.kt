@@ -93,6 +93,10 @@ class NoteIndex(private val app: FocusApp) {
         return Answer(text.trim(), hits)
     }
 
+    /** The embeddings model when it can be used now, else null. */
+    fun usableModel(): String? = embedModel().takeIf { settings.key.isNotBlank() && it.isNotBlank() && !embedRefused(it) }
+    fun refuse(model: String) = refuseEmbedding(model)
+
     private fun embedRefused(model: String): Boolean {
         val p = AssistantPrefs(app)
         return p.embedRefusedKey == key(model) && System.currentTimeMillis() - p.embedRefusedAt < 24 * 3_600_000L

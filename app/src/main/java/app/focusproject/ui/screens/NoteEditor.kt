@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.life.Bin
 import androidx.compose.material.icons.outlined.PhotoCamera
 import app.focusproject.ui.LinkDots
 import app.focusproject.ui.LinkedTabs
@@ -716,7 +717,7 @@ private fun RecordingsPanel(vm: AppViewModel, noteId: String, tick: Int, onText:
         }
     }
     confirm?.let { f ->
-        ConfirmDelete("this recording", restorable = false, onDismiss = { confirm = null }) { f.delete(); reload++ }
+        ConfirmDelete("this recording", onDismiss = { confirm = null }) { vm.run { Bin.recording(vm.app, f); reload++ } }
     }
 }
 

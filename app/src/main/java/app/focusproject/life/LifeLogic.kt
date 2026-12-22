@@ -34,6 +34,8 @@ object LifeLogic {
 
     val trackerTypes = listOf("COUNT", "AMOUNT", "YESNO", "SCALE", "DURATION")
     val repeats = listOf("NONE", "DAILY", "WEEKLY", "MONTHLY", "YEARLY")
+    /** How often a subscription renews. */
+    val subRepeats = listOf("WEEKLY" to "Weekly", "MONTHLY" to "Monthly", "QUARTERLY" to "Every 3 months", "HALFYEARLY" to "Every 6 months", "YEARLY" to "Yearly")
     val moodWords = listOf("", "Awful", "Low", "Okay", "Good", "Great")
 
     fun today(): Long = LocalDate.now().toEpochDay()
@@ -95,8 +97,51 @@ object LifeLogic {
     fun nextDue(bill: LifeItem): Long? {
         val d = bill.day?.let { date(it) } ?: return null
         return when (bill.tag) {
-            "WEEKLY" -> d.plusWeeks(1); "MONTHLY" -> d.plusMonths(1); "YEARLY" -> d.plusYears(1); "DAILY" -> d.plusDays(1); else -> null
+            "WEEKLY" -> d.plusWeeks(1); "MONTHLY" -> d.plusMonths(1); "YEARLY" -> d.plusYears(1); "DAILY" -> d.plusDays(1)
+            "QUARTERLY" -> d.plusMonths(3); "HALFYEARLY" -> d.plusMonths(6); else -> null
         }?.toEpochDay()
+    }
+
+    /** What a repeating payment costs in an average month. */
+    fun perMonth(amount: Double, repeat: String): Double = when (repeat) {
+        "DAILY" -> amount * 365.25 / 12; "WEEKLY" -> amount * 365.25 / 7 / 12; "MONTHLY" -> amount; "QUARTERLY" -> amount / 3; "HALFYEARLY" -> amount / 6; "YEARLY" -> amount / 12; else -> 0.0
+    }
+
+    /** A subscription that still renews (active or on trial). */
+    fun subLive(s: LifeItem): Boolean = s.amount2.toInt().let { it == app.focusproject.data.Sub.ACTIVE || it == app.focusproject.data.Sub.TRIAL }
+
+    fun avoidable(tx: List<MoneyTx>, from: Long, to: Long): Double = tx.filter { it.kind == Tx.EXPENSE && !it.excluded && it.avoidable && it.day in from..to }.sumOf { it.amount }
+    fun wastage(tx: List<MoneyTx>, from: Long, to: Long): Double = tx.filter { it.kind == Tx.EXPENSE && !it.excluded && it.wastage && it.day in from..to }.sumOf { it.amount }
+
+    /** The total balance at the end of each day from [from] to [to]. */
+    fun balances(items: List<LifeItem>, tx: List<MoneyTx>, from: Long, to: Long): List<Double> {
+        val counted = items.filter { it.kind == LifeKind.WALLET && !it.flag }.map { it.id }.toSet()
+        fun delta(t: MoneyTx): Double = (if (t.walletId in counted) (if (t.kind == Tx.INCOME) t.amount else -t.amount) else 0.0) + (if (t.kind == Tx.TRANSFER && t.toWalletId in counted) t.amount else 0.0)
+        val byDay = tx.groupBy { it.day }
+        var b = items.filter { it.id in counted }.sumOf { it.amount } + tx.filter { it.day < from }.sumOf(::delta)
+        return (from..to).map { d -> b += byDay[d].orEmpty().sumOf(::delta); b }
+    }
+
+    /** "2 h 05 min", "45 min". */
+    fun span(ms: Long): String { val m = ms / 60_000; return if (m >= 60) "${m / 60} h" + (if (m % 60 > 0) " ${m % 60} min" else "") else "$m min" }
+
+    /** The value of a day for a tracker: its last entry for a scale or yes/no, else the sum. */
+    fun dayValue(tracker: LifeItem, logs: List<LifeItem>): Double = if (tracker.tag == "SCALE" || tracker.tag == "YESNO") logs.maxByOrNull { it.createdAt }?.amount ?: 0.0 else logs.sumOf { it.amount }
+
+    /** Works out a typed sum such as "120+45.5" or "1200/3". Null when it is not one. */
+    fun calc(s: String): Double? {
+        val t = s.replace(",", "").replace(" ", "").replace('\u00d7', '*').replace('\u00f7', '/').replace('\u2212', '-').trimEnd('+', '-', '*', '/')
+        if (t.isEmpty() || !Regex("""-?\d*\.?\d+(?:\.)?(?:[-+*/]\d*\.?\d+\.?)*""").matches(t.trimEnd('.'))) return null
+        val nums = Regex("""\d*\.?\d+""").findAll(t.removePrefix("-")).map { it.value.toDouble() }.toMutableList()
+        val ops = Regex("""[-+*/]""").findAll(t.removePrefix("-")).map { it.value }.toMutableList()
+        if (t.startsWith("-")) nums[0] = -nums[0]
+        var i = 0
+        while (i < ops.size) if (ops[i] == "*" || ops[i] == "/") {
+            if (ops[i] == "/" && nums[i + 1] == 0.0) return null
+            nums[i] = if (ops[i] == "*") nums[i] * nums[i + 1] else nums[i] / nums[i + 1]; nums.removeAt(i + 1); ops.removeAt(i)
+        } else i++
+        var r = nums[0]; ops.forEachIndexed { k, o -> r = if (o == "+") r + nums[k + 1] else r - nums[k + 1] }
+        return Math.round(r * 100) / 100.0
     }
 
     /** What is still open on a debt after its repayments. */
@@ -140,7 +185,7 @@ object LifeLogic {
 
     fun trackerValue(tracker: LifeItem, v: Double): String = when (tracker.tag) {
         "YESNO" -> if (v > 0) "Yes" else "No"
-        "DURATION" -> "${v.toLong() / 60} h ${v.toLong() % 60} min"
+        "DURATION" -> span((v * 60_000).toLong())
         "SCALE" -> "${v.toInt()}/10"
         else -> money(v) + tracker.extra.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
     }
@@ -200,6 +245,9 @@ object LifeReminders {
         if (!evening) {
             items.filter { it.kind == LifeKind.BILL && it.tag != "DONE" && it.day != null && it.day!! <= today + 1 }.sortedBy { it.day }.forEach {
                 out += (if (it.flag) "Income due " else "Bill due ") + (if (it.day!! < today) "(late) " else if (it.day == today) "today: " else "tomorrow: ") + "${it.title} ${LifeLogic.money(it.amount)}"
+            }
+            items.filter { it.kind == LifeKind.SUBSCRIPTION && LifeLogic.subLive(it) && it.day != null && it.day!! in today..today + 2 }.sortedBy { it.day }.forEach {
+                out += "${it.title} ${if (it.amount2.toInt() == app.focusproject.data.Sub.TRIAL) "trial ends" else "renews"} ${LifeLogic.dayLabel(it.day).lowercase()}: ${LifeLogic.money(it.amount)}"
             }
             items.filter { it.kind == LifeKind.PERSON }.forEach { p -> LifeLogic.nextBirthday(p, LifeLogic.date(today))?.let { (d, age) ->
                 val delta = d.toEpochDay() - today
