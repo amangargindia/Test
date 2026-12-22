@@ -118,6 +118,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Search text of the Notes tab, kept here so a #tag tapped in a note can set it. */
     /** The assistant pop-up, open over any screen. */
+    /** Life is a layer over the current screen: where to open it, or null when it is closed. */
+    data class LifeRequest(val route: String, val at: Long = System.nanoTime())
+    val lifeLayer = kotlinx.coroutines.flow.MutableStateFlow<LifeRequest?>(null)
+    fun openLife(route: String = "life") { lifeLayer.value = LifeRequest(route) }
+    fun closeLife() { lifeLayer.value = null }
+
     val assistantOpen = kotlinx.coroutines.flow.MutableStateFlow(false)
     val noteSearch = kotlinx.coroutines.flow.MutableStateFlow("")
 

@@ -1,13 +1,6 @@
 package app.focusproject.ui
 
 import app.focusproject.data.Repository.EarnedReward
-import app.focusproject.ui.life.LifeDayScreen
-import app.focusproject.ui.life.LifeHomeScreen
-import app.focusproject.ui.life.JournalScreen
-import app.focusproject.ui.life.MoneyScreen
-import app.focusproject.ui.life.HabitsScreen
-import app.focusproject.ui.life.LifeCalendarScreen
-import app.focusproject.ui.life.VaultScreen
 import app.focusproject.ui.screens.StrictSetupScreen
 import app.focusproject.ui.screens.TrashScreen
 import app.focusproject.ui.screens.KpisScreen
@@ -75,6 +68,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import app.focusproject.MainActivity
+import app.focusproject.ui.life.LifeLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import app.focusproject.data.SessionState
 import app.focusproject.ui.screens.CinematicScreen
 import app.focusproject.ui.screens.HomeScreen
@@ -174,13 +169,16 @@ fun AppRoot(activity: MainActivity) {
 
     // Notification taps open the timer.
     LaunchedEffect(request) {
-        if (request != null && vm.repo.dao.runningSession() != null && route != Routes.TIMER) nav.navigate(Routes.TIMER)
+        if (request != null && vm.repo.dao.runningSession() != null) { vm.closeLife(); if (route != Routes.TIMER) nav.navigate(Routes.TIMER) }
     }
     // Widget taps open a screen.
     val routeRequest = activity.routeRequest.value
     LaunchedEffect(routeRequest) {
         val r = routeRequest ?: return@LaunchedEffect
         if (!app.prefs.onboardingDone) return@LaunchedEffect
+        // Life is a layer: the screen under it stays where it is.
+        if (r.route == "life" || r.route.startsWith("life/")) { vm.openLife(r.route); return@LaunchedEffect }
+        vm.closeLife()
         if (r.route.startsWith("start/") && vm.repo.dao.runningSession() != null) nav.navigate(Routes.TIMER)
         else nav.navigate(r.route) { launchSingleTop = true }
     }
@@ -192,15 +190,21 @@ fun AppRoot(activity: MainActivity) {
         if (route != null && !route.startsWith("review") && route != Routes.ONBOARDING && route != Routes.TIMER &&
             vm.autoOpenedReviews.add(s.id)
         ) {
+            vm.closeLife()
             nav.navigate(Routes.review(s.id)) { popUpTo(Routes.HOME) }
         }
     }
 
     val startDestination = if (app.prefs.onboardingDone) Routes.HOME else Routes.ONBOARDING
     val showBar = route in tabs.map { it.route }
+    val lifeLayer by vm.lifeLayer.collectAsStateWithLifecycle()
 
+    androidx.compose.runtime.CompositionLocalProvider(LocalOpenPerson provides { id -> vm.openLife("life/person/$id") }) {
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        // While Life covers it, this screen keeps its place but is silent for screen readers.
+        modifier = if (lifeLayer != null) Modifier.clearAndSetSemantics {} else Modifier,
+        snackbarHost = { if (lifeLayer == null) SnackbarHost(snackbar) },
         bottomBar = {
             if (showBar) Column {
                 running?.let { s -> RunningBar(s.state == SessionState.BREAK, vm) { nav.navigate(Routes.TIMER) } }
@@ -209,7 +213,8 @@ fun AppRoot(activity: MainActivity) {
                         NavigationBarItem(
                             selected = route == t.route,
                             onClick = {
-                                if (t.route == Routes.HOME) {
+                                if (t.route == "life") vm.openLife()
+                                else if (t.route == Routes.HOME) {
                                     // Home is the bottom of the back stack: go back down to it. Navigating to it with
                                     // restoreState would bring back the tab just left, since that tab's saved screens are
                                     // filed under the start destination, and the tap would seem to do nothing.
@@ -285,13 +290,6 @@ fun AppRoot(activity: MainActivity) {
                     newHabitId = e.arguments?.getString("habitId")?.ifBlank { null }, newMistakeId = e.arguments?.getString("mistakeId")?.ifBlank { null })
             }
             composable(Routes.CARDS) { CardsScreen(vm, nav) }
-            composable("life") { LifeHomeScreen(vm, nav) }
-            composable("life/day/{day}") { e -> LifeDayScreen(vm, nav, e.arguments?.getString("day")?.toLongOrNull() ?: java.time.LocalDate.now().toEpochDay()) }
-            composable("life/journal") { JournalScreen(vm, nav) }
-            composable("life/money") { MoneyScreen(vm, nav) }
-            composable("life/habits") { HabitsScreen(vm, nav) }
-            composable("life/calendar") { LifeCalendarScreen(vm, nav) }
-            composable("life/vault") { VaultScreen(vm, nav) }
             composable("deck/{deckId}") { e -> DeckScreen(vm, nav, e.arguments?.getString("deckId")!!) }
             composable("card/{deckId}/{cardId}?taskId={taskId}&noteId={noteId}&front={front}&habitId={habitId}&ai={ai}",
                 arguments = listOf(navArgument("taskId") { defaultValue = "" }, navArgument("noteId") { defaultValue = "" }, navArgument("front") { defaultValue = "" },
@@ -319,6 +317,9 @@ fun AppRoot(activity: MainActivity) {
             }
         }
         if (aiOpen) AssistantSheet(vm, nav) { vm.assistantOpen.value = false }
+    }
+    LifeLayer(vm, lifeLayer, snackbar) { r -> vm.closeLife(); nav.navigate(r) { launchSingleTop = true } }
+    }
     }
 }
 

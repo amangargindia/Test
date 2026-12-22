@@ -33,11 +33,12 @@ class LifeStore(private val app: FocusApp) {
     /** A fresh read, for background work. */
     suspend fun worldNow(): World = World.observe(app).first()
 
-    suspend fun put(i: LifeItem): LifeItem = i.copy(updatedAt = System.currentTimeMillis()).also { dao.put(it); meet(Mentions.textOf(it)); changed() }
+    /** [typing]: the text is still being written, so half a name in it does not become a person yet. */
+    suspend fun put(i: LifeItem, typing: Boolean = false): LifeItem = i.copy(updatedAt = System.currentTimeMillis()).also { dao.put(it); if (!typing) meet(Mentions.textOf(it)); changed() }
     suspend fun putTx(t: MoneyTx): MoneyTx = t.copy(updatedAt = System.currentTimeMillis()).also { dao.putTx(it); meet(it.note); changed() }
 
     /** Anyone written with @ who is not in People yet is added, so a mention always leads to a page. */
-    private suspend fun meet(text: String) {
+    suspend fun meet(text: String) {
         if ('@' !in text) return
         Mentions.unknown(text, dao.ofKind(LifeKind.PERSON)).forEach { dao.put(LifeItem(kind = LifeKind.PERSON, title = it)) }
     }
