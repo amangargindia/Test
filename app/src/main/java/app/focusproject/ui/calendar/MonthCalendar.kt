@@ -1,5 +1,6 @@
 package app.focusproject.ui.calendar
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -70,7 +71,10 @@ private const val FIRST_YEAR = 1900
 private fun pageOf(m: YearMonth) = (m.year - FIRST_YEAR) * 12 + m.monthValue - 1
 private fun monthOf(p: Int): YearMonth = YearMonth.of(FIRST_YEAR + p / 12, p % 12 + 1)
 
-/** The 42 days shown for a month: always six weeks, so the page keeps its height from month to month. */
+/** How many weeks a month touches: four to six. */
+fun monthWeeks(m: YearMonth, first: DayOfWeek = LifeLogic.firstDay): Int = ((m.atDay(1).dayOfWeek.value - first.value + 7) % 7 + m.lengthOfMonth() + 6) / 7
+
+/** The days of a month with those before and after it that fill six weeks. A page shows [monthWeeks] of them. */
 fun monthDays(m: YearMonth, first: DayOfWeek = LifeLogic.firstDay): List<LocalDate> {
     val s = m.atDay(1).with(java.time.temporal.TemporalAdjusters.previousOrSame(first)); return (0L until 42L).map { s.plusDays(it) }
 }
@@ -79,7 +83,8 @@ fun monthDays(m: YearMonth, first: DayOfWeek = LifeLogic.firstDay): List<LocalDa
 fun MonthCalendar(month: YearMonth, onMonth: (YearMonth) -> Unit, modifier: Modifier = Modifier, look: DayLook = DayLook.ROUND, selected: LocalDate? = null, tall: Dp = 92.dp,
                   actions: @Composable RowScope.() -> Unit = {}, mark: (LocalDate) -> DayMark = { NONE }, onDay: (LocalDate) -> Unit) {
     val today = LocalDate.now(); val here = YearMonth.from(today)
-    var choosing by remember { mutableStateOf(false) }
+    // What is on the page: 0 the days, 1 the months of a year, 2 the years.
+    var level by remember { mutableIntStateOf(0) }; val choosing = level > 0
     var year by remember(month.year) { mutableIntStateOf(month.year) }
     val pager = rememberPagerState(pageOf(month)) { 2400 }
     val shown by rememberUpdatedState(month); val tell by rememberUpdatedState(onMonth)
@@ -88,31 +93,45 @@ fun MonthCalendar(month: YearMonth, onMonth: (YearMonth) -> Unit, modifier: Modi
     LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { if (monthOf(it) != shown && !pager.isScrollInProgress) tell(monthOf(it)) } }
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Choose a month") { year = month.year; choosing = !choosing }.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (choosing) "$year" else month.month.getDisplayName(TextStyle.FULL_STANDALONE, Locale.getDefault()) + if (month.year == today.year) "" else " ${month.year}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = when (level) { 0 -> "Choose a month"; 1 -> "Choose a year"; else -> "Back to the days" }) { if (level == 0) year = month.year; level = (level + 1) % 3 }.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (level == 2) "Years" else if (choosing) "$year" else month.month.getDisplayName(TextStyle.FULL_STANDALONE, Locale.getDefault()) + if (month.year == today.year) "" else " ${month.year}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Icon(Icons.Outlined.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.weight(1f))
             actions()
-            if (month != here) IconButton(onClick = { choosing = false; onMonth(here) }) { Icon(Icons.Outlined.Today, "This month") }
-            IconButton(onClick = { if (choosing) year-- else onMonth(month.minusMonths(1)) }) { Icon(Icons.Outlined.ChevronLeft, if (choosing) "Previous year" else "Previous month") }
-            IconButton(onClick = { if (choosing) year++ else onMonth(month.plusMonths(1)) }) { Icon(Icons.Outlined.ChevronRight, if (choosing) "Next year" else "Next month") }
+            if (month != here) IconButton(onClick = { level = 0; onMonth(here) }) { Icon(Icons.Outlined.Today, "This month") }
+            if (level < 2) {
+                IconButton(onClick = { if (choosing) year-- else onMonth(month.minusMonths(1)) }) { Icon(Icons.Outlined.ChevronLeft, if (choosing) "Previous year" else "Previous month") }
+                IconButton(onClick = { if (choosing) year++ else onMonth(month.plusMonths(1)) }) { Icon(Icons.Outlined.ChevronRight, if (choosing) "Next year" else "Next month") }
+            }
         }
         val ms = (LocalMotion.current * 440).toInt()
-        AnimatedContent(choosing, transitionSpec = { (fadeIn(tween(ms)) + scaleIn(tween(ms), if (targetState) 1.08f else 0.94f)) togetherWith (fadeOut(tween(ms / 2)) + scaleOut(tween(ms), if (targetState) 0.94f else 1.08f)) }, label = "months") { pick ->
-            if (pick) MonthGrid(year, month) { choosing = false; onMonth(it) }
+        AnimatedContent(level, transitionSpec = { val out = targetState > initialState; (fadeIn(tween(ms)) + scaleIn(tween(ms), if (out) 1.08f else 0.94f)) togetherWith (fadeOut(tween(ms / 2)) + scaleOut(tween(ms), if (out) 0.94f else 1.08f)) }, label = "months") { l ->
+            if (l == 2) YearGrid(year) { year = it; level = 1 }
+            else if (l == 1) MonthGrid(year, month) { level = 0; onMonth(it) }
             else Column {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
                     (0L..6L).forEach { i -> val d = LifeLogic.firstDay.plus(i); Text(d.getDisplayName(TextStyle.NARROW_STANDALONE, Locale.getDefault()), Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (d.value > 5) 0.7f else 1f)) }
                 }
-                HorizontalPager(pager, Modifier.fillMaxWidth(), beyondViewportPageCount = 0, key = { it }) { p ->
-                    val m = monthOf(p); val days = remember(p, LifeLogic.firstDay) { monthDays(m) }
+                HorizontalPager(pager, Modifier.fillMaxWidth().then(if (still) Modifier else Modifier.animateContentSize(tween(ms))), beyondViewportPageCount = 0, verticalAlignment = Alignment.Top, key = { it }) { p ->
+                    val m = monthOf(p); val days = remember(p, LifeLogic.firstDay) { monthDays(m).take(monthWeeks(m) * 7) }
                     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) { days.chunked(7).forEach { week -> Row(Modifier.fillMaxWidth()) { week.forEach { d ->
                         DayCell(d, YearMonth.from(d) == m, d == today, d == selected, look, mark(d), tall, Modifier.weight(1f)) { onDay(d) }
                     } } } }
                 }
             }
+        }
+    }
+}
+
+/** Years to choose from, for days long ago such as a birthday. */
+@Composable
+private fun YearGrid(year: Int, onPick: (Int) -> Unit) {
+    val first = FIRST_YEAR; val now = LocalDate.now().year; val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState(((year - first) / 4 * 4 - 8).coerceAtLeast(0))
+    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Fixed(4), Modifier.fillMaxWidth().height(264.dp).padding(8.dp), grid) {
+        items(now + 30 - first) { i -> val y = first + i
+            Box(Modifier.padding(4.dp).height(44.dp).clip(RoundedCornerShape(14.dp)).background(if (y == year) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh).clickable { onPick(y) }, contentAlignment = Alignment.Center) { Text("$y", style = MaterialTheme.typography.titleSmall, color = if (y == year) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) }
         }
     }
 }
@@ -190,6 +209,27 @@ private fun DayCell(d: LocalDate, inside: Boolean, today: Boolean, selected: Boo
             if (m.note.isNotBlank()) Text(m.note, fontSize = 9.sp, lineHeight = 10.sp, color = on, maxLines = 1)
             if (m.dots.isNotEmpty() && inside) Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) { m.dots.take(3).forEach { Box(Modifier.size(5.dp).background(if ((selected && round) || (m.fill != null && m.fill.alpha > 0.6f) || m.image != null) on else it, CircleShape)) } }
         }
+    }
+}
+
+private const val WEEKS = 12_000
+private val FIRST_DAY: LocalDate = LocalDate.of(1900, 1, 1) // a Monday
+
+/** One week in a row, for pages about a single day. Swipe for other weeks. */
+@Composable
+fun WeekStrip(day: LocalDate, modifier: Modifier = Modifier, mark: (LocalDate) -> DayMark = { NONE }, onDay: (LocalDate) -> Unit) {
+    val first = LifeLogic.firstDay; val today = LocalDate.now()
+    fun start(p: Int) = FIRST_DAY.with(java.time.temporal.TemporalAdjusters.previousOrSame(first)).plusWeeks(p.toLong())
+    fun page(d: LocalDate) = ChronoUnit.WEEKS.between(start(0), d).toInt()
+    val pager = rememberPagerState(page(day)) { WEEKS }; val still = LocalMotion.current == 0f
+    LaunchedEffect(day, first) { val p = page(day); if (pager.currentPage != p) { if (kotlin.math.abs(pager.currentPage - p) == 1 && !still) pager.animateScrollToPage(p) else pager.scrollToPage(p) } }
+    HorizontalPager(pager, modifier.fillMaxWidth(), beyondViewportPageCount = 0, key = { it }) { p ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) { (0L..6L).forEach { i -> val d = start(p).plusDays(i)
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(d.dayOfWeek.getDisplayName(TextStyle.NARROW_STANDALONE, Locale.getDefault()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                DayCell(d, true, d == today, d == day, DayLook.ROUND, mark(d), 0.dp, Modifier.widthIn(max = 52.dp)) { onDay(d) }
+            }
+        } }
     }
 }
 

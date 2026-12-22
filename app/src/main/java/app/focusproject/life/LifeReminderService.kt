@@ -18,6 +18,9 @@ import java.time.ZoneId
 /** Two daily notifications: a morning one (bills, birthdays, tasks) and an evening check-in (journal, trackers, war mode). */
 object LifeReminderService {
     const val CHANNEL = "life_reminders"
+    // Their own numbers: 4411 and 4412 belong to the bubble and the ball, whose notifications these would replace.
+    private const val MORNING_ID = 4415
+    private const val EVENING_ID = 4416
 
     /** Sets the next alarm: whichever of the morning and evening hours comes first. */
     fun schedule(context: Context) {
@@ -41,7 +44,7 @@ object LifeReminderService {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Life reminders", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "life"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        nm.notify(if (evening) 4412 else 4411, NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_stat_timer)
+        nm.notify(if (evening) EVENING_ID else MORNING_ID, NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_stat_timer)
             .setContentTitle(if (evening) "Evening check-in" else "Life today").setContentText(lines.first())
             .setStyle(NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n"))).setContentIntent(open).setAutoCancel(true).build())
     }

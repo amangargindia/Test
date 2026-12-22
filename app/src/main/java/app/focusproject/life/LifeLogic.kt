@@ -226,12 +226,24 @@ object LifeLogic {
         return if (t.tag == "SCALE" || t.tag == "YESNO") l.maxBy { it.createdAt }.amount else l.sumOf { if (t.tag == "TIME") timeMinutes(it, now) else it.amount }
     }
 
+    /** Whether a day counts for a tracker: its goal was reached, or without a goal, something was logged. */
+    fun trackerMet(t: LifeItem, v: Double?): Boolean = v != null && if (t.amount > 0 && t.tag != "SCALE" && t.tag != "YESNO") v >= t.amount else v > 0
+
+    /** How many days in a row up to today a tracker was met. A day that is not over yet does not break the run. */
+    fun trackerStreak(t: LifeItem, byDay: Map<Long, Double>, today: Long = today()): Int { var d = if (trackerMet(t, byDay[today])) today else today - 1; var n = 0; while (trackerMet(t, byDay[d])) { n++; d-- }; return n }
+
+    /** What a tracker has on every day it was logged, worked out in one go. */
+    fun trackerDays(t: LifeItem, logs: List<LifeItem>, now: Long = System.currentTimeMillis()): Map<Long, Double> = logs.filter { it.day != null && it.ref == t.id }.groupBy { it.day!! }
+        .mapValues { (_, l) -> if (t.tag == "SCALE" || t.tag == "YESNO") l.maxBy { it.createdAt }.amount else l.sumOf { if (t.tag == "TIME") timeMinutes(it, now) else it.amount } }
+
     fun trackerValue(tracker: LifeItem, v: Double): String = when (tracker.tag) {
         "YESNO" -> if (v > 0) "Yes" else "No"
         "DURATION", "TIME" -> minutes(Math.round(v))
         "SCALE" -> "${v.toInt()}/10"
         else -> money(v) + tracker.extra.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
     }
+
+    fun round2(v: Double): Double = Math.round(v * 100) / 100.0
 
     fun csvEscape(s: String): String = if (s.any { it == ',' || it == '"' || it == '\n' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
 }
@@ -284,6 +296,9 @@ object LifeDay {
 
 /** What the reminders should say. Pure, so it can be tested. */
 object LifeReminders {
+    /** How many days before a document runs out the morning message names it. */
+    private val RUNS_OUT = setOf(60L, 30L, 7L, 1L, 0L)
+
     fun compose(all: List<LifeItem>, today: Long, evening: Boolean, tx: List<MoneyTx> = emptyList()): List<String> {
         val items = LifePlan.expand(all, today, today + 1)
         val out = mutableListOf<String>()
@@ -298,6 +313,7 @@ object LifeReminders {
             items.filter { it.kind == LifeKind.EVENT && it.day == today }.sortedBy { it.at ?: 0 }.take(5).forEach { out += (it.at?.let { a -> TimeBlocks.at(a) + "  " } ?: "Today: ") + LifeText.plain(it.title) }
             items.filter { it.kind == LifeKind.TASK && !it.flag && it.day == today }.take(5).forEach { out += "Task: ${LifeText.plain(it.title)}" }
             items.filter { it.kind == LifeKind.SUBSCRIPTION && !it.flag && LifeLogic.trial(it) != null }.forEach { x -> (LifeLogic.trial(x)!! - today).let { d -> if (d in 0..2) out += "Free trial ends ${if (d == 0L) "today" else "in $d day${if (d == 1L) "" else "s"}"}: ${x.title}" } }
+            items.filter { it.kind == LifeKind.DOC && it.day != null }.forEach { x -> val d = x.day!! - today; if (d in RUNS_OUT) out += "${x.title} runs out " + if (d == 0L) "today" else "in $d day${if (d == 1L) "" else "s"}" }
             LifePeople.overdue(items, tx, today).take(3).forEach { (p, d) -> out += "Get in touch with ${p.title}: $d days since the last time" }
         } else {
             if (items.none { it.kind == LifeKind.JOURNAL && it.day == today }) out += "No journal entry yet today."

@@ -2,6 +2,7 @@ package app.focusproject.life
 
 import app.focusproject.FocusApp
 import app.focusproject.power.Changes
+import app.focusproject.notes.Recordings
 import app.focusproject.data.LifeItem
 import app.focusproject.data.LifeKind
 import app.focusproject.data.MoneyTx
@@ -98,6 +99,34 @@ class LifeStore(private val app: FocusApp) {
         if (e == null || text != now) put((e ?: LifeItem(kind = LifeKind.JOURNAL, day = day)).copy(body = text))
         text
     }
+
+    /**
+     * Moves the entry of one day to another, with that day's photos and recordings when [along]. When the other day has an
+     * entry of its own, that one stays and this one goes under it.
+     */
+    suspend fun moveEntry(from: Long, to: Long, along: Boolean = true) {
+        if (from == to) return
+        entryLock.withLock {
+            val e = journal(from); val there = journal(to)
+            // The recordings first: one that finds its name taken gets a new one, which the text must know.
+            val renamed = if (along) Recordings.move(app, "life-$from", "life-$to") else emptyMap()
+            if (e != null) {
+                val body = renamed.entries.fold(e.body) { t, (a, b) -> t.replace("(rec:$a.", "(rec:$b.") }
+                if (there == null) put(e.copy(day = to, body = body)) else {
+                    put(there.copy(body = listOf(there.body.trimEnd(), body.trim()).filter { it.isNotBlank() }.joinToString("\n\n"), title = there.title.ifBlank { e.title }, amount = if (there.amount > 0) there.amount else e.amount, flag = there.flag || e.flag))
+                    delete(e.id)
+                }
+            }
+            val inText = LifeText.pictures(e?.body.orEmpty()).toSet()
+            dao.ofKind(LifeKind.PHOTO).filter { it.day == from && (along || it.url in inText) }.map { it.copy(day = to, updatedAt = System.currentTimeMillis()) }.let { if (it.isNotEmpty()) { dao.insertItems(it); changed() } }
+        }
+    }
+
+    private suspend fun outOfText(p: LifeItem) = entryLock.withLock { val e = p.day?.let { journal(it) } ?: return@withLock; val t = LifeText.without(e.body, p.url); if (t != e.body) put(e.copy(body = t)) }
+    /** A photo goes to the recycle bin, and out of the entry it is in. */
+    suspend fun deletePhoto(p: LifeItem) { delete(p.id); outOfText(p) }
+    /** A photo belongs to another day. */
+    suspend fun movePhoto(p: LifeItem, day: Long) { if (day == p.day) return; outOfText(p); put(p.copy(day = day)) }
 
     /** Adds text to a day's entry (made if there is none), at the end or in the section named [section]. */
     suspend fun addToJournal(day: Long, text: String, section: String? = null, mood: Int? = null): LifeItem = editEntry(day) { e ->

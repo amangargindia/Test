@@ -38,10 +38,10 @@ class LifeAi(private val app: FocusApp) {
     // ---- journal ----
 
     /** Fixes dictation slips and punctuation without changing what was said. */
-    suspend fun tidy(text: String): String = chat.complete("Tidy this journal text, which was partly dictated: fix spelling, punctuation, false starts and paragraph breaks. Keep the user's words, voice, facts, order, language, # headings, @names and #tags exactly. Do not add or leave out anything they said. Return only the text. $rules", text, json = false).trim()
+    suspend fun tidy(text: String): String = chat.complete("Tidy this journal text, which was partly dictated: fix spelling, punctuation, false starts and paragraph breaks. Keep the user's words, voice, facts, order, language, # headings, @names and #tags exactly, and marks like [[1]] exactly where they are. Do not add or leave out anything they said. Return only the text. $rules", text, json = false).trim()
 
     /** Sorts one long entry into "# Section" parts. */
-    suspend fun sections(text: String, known: List<String>): String = chat.complete("Sort this journal entry into sections, each starting with a line \"# Name\" (one or two words, such as Job, Family, Health, Study). Reuse these names where they fit: ${known.take(12).joinToString()}. Move sentences to the section they belong to, but keep every sentence, word for word, with @names and #tags. Return only the entry. $rules", text, json = false).trim()
+    suspend fun sections(text: String, known: List<String>): String = chat.complete("Sort this journal entry into sections, each starting with a line \"# Name\" (one or two words, such as Job, Family, Health, Study). Reuse these names where they fit: ${known.take(12).joinToString()}. Move sentences to the section they belong to, but keep every sentence, word for word, with @names, #tags and marks like [[1]]. Return only the entry. $rules", text, json = false).trim()
 
     data class Reflection(val summary: String, val mood: Int, val tags: List<String>, val question: String, val people: List<String>)
     suspend fun reflect(facts: DayFacts): Reflection {
@@ -52,6 +52,11 @@ class LifeAi(private val app: FocusApp) {
 
     /** A first draft of the entry from what the app knows about the day. */
     suspend fun draft(facts: DayFacts): String = chat.complete("Write a short first draft of the user's journal entry for this day from the facts, in the first person, past tense. Use a \"# Name\" line for each part that has facts (Study, Money, People, Health and so on). State only what the facts say; where feelings or details are missing leave a line \"...\" for the user to fill in. $rules", facts.text(), json = false).trim()
+
+    // ---- saved things ----
+
+    /** What a saved page says, so it can be found and remembered without opening it. */
+    suspend fun page(title: String, text: String): String = chat.complete("Summarise this web page for the user's own collection: two or three plain sentences on what it says, then up to four short points starting with \"- \" that are worth remembering. Only what the text says. $rules", "$title\n\n$text", json = false).trim()
 
     // ---- money ----
 
@@ -109,12 +114,17 @@ class LifeAi(private val app: FocusApp) {
 
     // ---- reviews and quick add ----
 
-    /** A letter about a stretch of days. */
-    suspend fun review(facts: List<DayFacts>, items: List<LifeItem>, tx: List<MoneyTx>, label: String): String {
-        val days = facts.filter { !it.isEmpty }
-        val totals = LifeIndex.totals(LifeDates.Range(facts.first().day, facts.last().day, label), items, tx)
-        return chat.complete("Write the user a review of this stretch of their life, in short Markdown with these headings: What happened, What went well, What to watch, Patterns, Next. Look across areas (study, sleep and other trackers, mood, money, people). Name days. Say \"on days when\" rather than claiming one thing caused another. Take totals only from the ones given. Under 300 words. $rules",
-            "Totals:\n$totals\n\nFocus time: ${LifeLogic.minutes(facts.sumOf { it.focusMin })}. Flashcards: ${facts.sumOf { it.cards }}.\n\nDays:\n" + days.joinToString("\n\n") { it.text().take(if (days.size > 10) 700 else 1800) }.take(28_000), json = false).trim()
+    /** The written part of a report. [before] are the days of the period before it, to say what changed. */
+    suspend fun review(kind: String, label: String, facts: List<DayFacts>, before: List<DayFacts>, items: List<LifeItem>, tx: List<MoneyTx>, parts: LifeReport.Parts): ReportReview {
+        val days = facts.filter { !it.isEmpty }; val noun = LifeReport.KINDS.first { it.first == kind }.second.lowercase(); val each = 26_000 / days.size.coerceAtLeast(1)
+        fun sums(l: List<DayFacts>, name: String) = LifeIndex.totals(LifeDates.Range(l.first().day, l.last().day, name), items, if (parts.money) tx else emptyList()) +
+            "\nStudied ${LifeLogic.minutes(l.sumOf { it.focusMin })} on ${l.count { it.focusMin > 0 }} days, ${l.sumOf { it.cards }} flashcards, ${l.sumOf { x -> x.studyDone.size + x.life.tasks.count { it.kind == LifeKind.TASK && it.flag } }} tasks finished"
+        val o = json("Write the user a review of this $noun of their life. Keys: headline (one line under 70 characters that says what this $noun was; specific, not a slogan), summary (two or three sentences, the story of it, looking across study, habits, mood, money and people), " +
+            "wins (up to 4 short points on what went well, with the numbers), watch (up to 3 short points on what slipped or is drifting, said kindly), patterns (up to 3 things that went together, said as \"on days when\", only where the days show it), next (up to 3 small concrete things to do next), " +
+            "moment (one sentence on the most telling moment, from the journal, with its day; empty when there is none). All but headline, summary and moment are arrays of strings. Take totals only from the ones given. Never claim one thing caused another. " +
+            (if (kind == "DAY") "It is one day: keep it to half the length, and leave patterns empty. " else "Name days. ") + (if (parts.money) "" else "Do not mention money. ") + "Under 220 words in all. Today is ${LocalDate.now()}.",
+            "The $noun:\n${sums(facts, label)}" + (if (before.isEmpty() || kind == "DAY") "" else "\n\nThe $noun before, to compare:\n${sums(before, "the $noun before")}") + "\n\nDays:\n" + days.joinToString("\n\n") { it.text(parts.journal).take(each.coerceIn(250, 9000)) }.take(28_000))
+        return ReportReview.of(o).also { if (it.isEmpty) error("The AI sent an empty review. Try again.") }
     }
 
     /** Everything said in one go, as drafts to check. */

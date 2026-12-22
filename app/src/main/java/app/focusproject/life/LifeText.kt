@@ -30,6 +30,11 @@ object LifeText {
     fun pictures(text: String): List<String> = if ("att:" !in text) emptyList() else text.split('\n').mapNotNull { picture.find(it)?.groupValues?.get(2) }
     fun sounds(text: String): List<String> = if ("rec:" !in text) emptyList() else text.split('\n').mapNotNull { sound.find(it)?.groupValues?.get(1 + 1) }
 
+    /** The text without the photo or video at this address. */
+    fun without(text: String, address: String): String = if (address !in text) text else text.split('\n').filterNot { picture.find(it)?.groupValues?.get(2) == address }.joinToString("\n")
+    /** A recording's name without its folder and ending: it is the same recording before and after it was made smaller. */
+    fun stem(file: String) = file.substringAfterLast('/').substringBeforeLast('.')
+
     fun pictureLine(src: String, caption: String = "") = "![${caption.replace("[", "(").replace("]", ")").replace('\n', ' ')}]($src)"
     fun soundLine(file: String, name: String = "Recording") = "[$name](rec:$file)"
     fun linkTo(kind: String, id: String, name: String) = "[${name.replace("[", "(").replace("]", ")").replace('\n', ' ').trim()}](focus:$kind/$id)"
@@ -61,17 +66,15 @@ object LifeText {
         return out
     }
 
+    /** The lines each block puts into the text. */
+    fun lines(blocks: List<Block>): List<List<String>> = blocks.mapIndexed { i, b -> when (b) {
+        // An empty place to type between two attachments, before the first or after the last, is not part of the text.
+        is Block.Words -> if (b.text.isNotEmpty() || blocks.size == 1 || (i > 0 && i < blocks.size - 1 && blocks[i - 1] is Block.Pictures && blocks[i + 1] is Block.Pictures)) b.text.split('\n') else emptyList()
+        is Block.Pictures -> b.items.map { (src, cap) -> pictureLine(src, cap) }
+        is Block.Sound -> listOf(soundLine(b.file, b.name))
+    } }
     /** The opposite of [blocks]. */
-    fun join(blocks: List<Block>): String {
-        val lines = mutableListOf<String>()
-        blocks.forEachIndexed { i, b -> when (b) {
-            // An empty place to type between two attachments, before the first or after the last, is not part of the text.
-            is Block.Words -> if (b.text.isNotEmpty() || blocks.size == 1 || (i > 0 && i < blocks.size - 1 && blocks[i - 1] is Block.Pictures && blocks[i + 1] is Block.Pictures)) lines += b.text
-            is Block.Pictures -> b.items.forEach { (src, cap) -> lines += pictureLine(src, cap) }
-            is Block.Sound -> lines += soundLine(b.file, b.name)
-        } }
-        return lines.joinToString("\n")
-    }
+    fun join(blocks: List<Block>): String = lines(blocks).flatten().joinToString("\n")
 
     /** Attachments swapped for short marks before a text goes to the AI, and put back afterwards; one it lost goes to the end. */
     fun shield(text: String): Pair<String, List<String>> {

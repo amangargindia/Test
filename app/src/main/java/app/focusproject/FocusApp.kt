@@ -146,6 +146,8 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         appScope.launch {
             if (!healthy()) return@launch
             runCatching { repo.convertCardsToFsrs() }
+            if (prefs.shrinkFrom == 0L) prefs.shrinkFrom = System.currentTimeMillis()
+            runCatching { app.focusproject.notes.Shrink.run { if (working.value.isEmpty()) tidy(this@FocusApp); if (prefs.shrinkQueue.isNotBlank()) goOn(this@FocusApp) } }
             if (!prefs.reviewTimeRepaired) runCatching { repo.repairReviewTimeProjects(); prefs.reviewTimeRepaired = true }
         }
         // Voice-note recordings that could not be written out yet: try now, and again whenever a Whisper model arrives.

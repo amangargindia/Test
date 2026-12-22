@@ -88,7 +88,7 @@ fun DayRibbon(blocks: List<TimeBlocks.Block>, modifier: Modifier = Modifier) {
 
 fun clock(min: Int): String = "%02d:%02d".format((min / 60).coerceAtMost(24), min % 60)
 
-private val moodSteps = listOf(0xFFCCE3FD, 0xFF9DC8F7, 0xFF6AABF1, 0xFF338CED, 0xFF1757AC).map { Color(it) }
+internal val moodSteps = listOf(0xFFCCE3FD, 0xFF9DC8F7, 0xFF6AABF1, 0xFF338CED, 0xFF1757AC).map { Color(it) }
 
 /** The year in days, one square each, darker for a better mood. */
 @Composable

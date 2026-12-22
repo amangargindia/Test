@@ -23,12 +23,14 @@ data class DayFacts(
     val blocks: List<TimeBlocks.Block> = emptyList(),
     val cards: Int = 0, val cardsRight: Int = 0,
     val notes: List<Pair<String, String>> = emptyList(),
-    val studyDone: List<String> = emptyList(), val mistakes: List<String> = emptyList(), val kpis: List<String> = emptyList(),
+    val studyDone: List<Done> = emptyList(), val mistakes: List<String> = emptyList(), val kpis: List<String> = emptyList(),
     val quotes: List<LifeItem> = emptyList(), val books: List<LifeItem> = emptyList(), val finds: List<LifeItem> = emptyList(),
     val photos: List<LifeItem> = emptyList(), val warlogs: List<LifeItem> = emptyList(), val timeLogs: List<Slice> = emptyList(),
     val off: String? = null,
 ) {
     data class Slice(val name: String, val minutes: Long, val color: Int)
+    /** A study task finished on the day: where it belongs, when it was finished and the time that went into it that day. */
+    data class Done(val id: String, val title: String, val project: String, val habit: String, val color: Int, val at: Long, val minutes: Long)
 
     val isEmpty get() = focusMin == 0L && cards == 0 && notes.isEmpty() && studyDone.isEmpty() && mistakes.isEmpty() && kpis.isEmpty() && quotes.isEmpty() && books.isEmpty() && finds.isEmpty() &&
         photos.isEmpty() && warlogs.isEmpty() && timeLogs.isEmpty() && off == null && life.journal == null && life.tx.isEmpty() && life.tasks.isEmpty() && life.tracks.isEmpty() && life.slips.isEmpty() &&
@@ -41,7 +43,7 @@ data class DayFacts(
         off?.let { appendLine("Off day: $it") }
         if (focusMin > 0) appendLine("Studied ${LifeLogic.minutes(focusMin)} in $sessions session${if (sessions == 1) "" else "s"}: " + byTask.take(8).joinToString("; ") { "${it.name} ${LifeLogic.minutes(it.minutes)}" })
         if (cards > 0) appendLine("Flashcards: $cards answered, ${cardsRight * 100 / cards}% remembered")
-        if (studyDone.isNotEmpty()) appendLine("Study tasks finished: " + studyDone.joinToString("; "))
+        if (studyDone.isNotEmpty()) appendLine("Study tasks finished: " + studyDone.joinToString("; ") { it.title })
         if (notes.isNotEmpty()) appendLine("Notes written or changed: " + notes.take(12).joinToString("; ") { it.second })
         if (mistakes.isNotEmpty()) appendLine("Mistakes logged: " + mistakes.joinToString("; "))
         if (kpis.isNotEmpty()) appendLine("KPIs: " + kpis.joinToString("; "))
@@ -109,7 +111,10 @@ object LifeFacts {
                     TimeBlocks.life(li, d, now, ::eventColor, color)).sortedBy { it.start },
                 reviews[d].orEmpty().size, reviews[d].orEmpty().count { it.grade > 1 },
                 notes[d].orEmpty().map { it.id to it.title.ifBlank { "Untitled note" } },
-                done[d].orEmpty().map { it.title }, mistakes[d].orEmpty().map { it.title },
+                done[d].orEmpty().sortedBy { it.completedAt }.map { t ->
+                    val h = habits[t.habitId]; val p = h?.let { projects[it.projectId] }
+                    DayFacts.Done(t.id, t.title, p?.name.orEmpty(), h?.name.orEmpty(), (h?.color ?: p?.color ?: 0xFF3F6BD8).toInt(), t.completedAt ?: s, focus.filter { it.taskId == t.id }.sumOf(::ms) / 60_000)
+                }, mistakes[d].orEmpty().map { it.title },
                 kpiEntries[d].orEmpty().map { k -> val def = kpis.getValue(k.kpiId); "${def.name}: " + if (def.kind == "YES_NO") (if (k.value > 0) "yes" else "no") else LifeLogic.money(k.value) + (if (def.unit.isBlank()) "" else " ${def.unit}") },
                 made.filter { it.kind == LifeKind.QUOTE }, made.filter { it.kind == LifeKind.BOOK }, made.filter { it.kind == LifeKind.FIND },
                 here.filter { it.kind == LifeKind.PHOTO }, here.filter { it.kind == LifeKind.WARLOG },

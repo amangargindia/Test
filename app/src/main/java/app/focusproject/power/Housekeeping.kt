@@ -11,6 +11,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import app.focusproject.notes.Shrink
 import app.focusproject.FocusApp
 import app.focusproject.ai.NoteIndex
 import app.focusproject.backup.BackupManager
@@ -68,6 +69,8 @@ object Housekeeping {
         val ran = mutableListOf<String>()
         val c = app.changes; val log = app.workLog
         suspend fun part(name: String, vararg what: String, work: suspend () -> Boolean) { if (c.work(name, *what) { log.time(name) { runCatching { work() }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; false } } }) ran += name }
+        // Before the backup, so it carries the smaller files.
+        runCatching { val from = SystemClock.elapsedRealtime(); if (Shrink.goOn(app)) { log.add(WorkLog.SHRINK, SystemClock.elapsedRealtime() - from); ran += WorkLog.SHRINK } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         // The first name is the job, so a job that failed or was stopped has its news kept for the next time.
         part(WorkLog.BACKUP, Changes.STUDY, Changes.NOTES, Changes.LIFE) { val from = System.currentTimeMillis(); app.backup.backup(BackupManager.KIND_AUTO); app.prefs.lastBackupAt >= from }
         part(WorkLog.NOTES, Changes.NOTES) { NoteIndex(app).update(); true }

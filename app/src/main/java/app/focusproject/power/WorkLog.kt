@@ -36,6 +36,6 @@ class WorkLog(context: Context) {
         private const val KEEP = 30
         const val BACKUP = "Backup on this phone"; const val DRIVE = "Google Drive backup"; const val CLOUD = "Kindle sync"
         const val NOTES = "Search index of notes"; const val LIFE = "Search index of Life"; const val CALENDAR = "Google Calendar"
-        const val WIDGETS = "Widgets"; const val REMINDERS = "Reminders"; const val AI = "AI tasks"; const val TIMER = "Study timer"
+        const val SHRINK = "Making attachments smaller"; const val WIDGETS = "Widgets"; const val REMINDERS = "Reminders"; const val AI = "AI tasks"; const val TIMER = "Study timer"
     }
 }

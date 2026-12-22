@@ -110,20 +110,22 @@ private fun LifeRoot(vm: AppViewModel, nav: NavHostController, open: AppViewMode
                     NavHost(nav, "life", Modifier.padding(bottom = below).consumeWindowInsets(PaddingValues(bottom = below)),
                         enterTransition = { if (isArea(targetState.destination.route) && isArea(initialState.destination.route)) motion.tabIn() else motion.into() }, exitTransition = { if (isArea(targetState.destination.route) && isArea(initialState.destination.route)) motion.tabOut() else motion.under() },
                         popEnterTransition = { if (isArea(targetState.destination.route) && isArea(initialState.destination.route)) motion.tabIn() else motion.backInto() }, popExitTransition = { if (isArea(targetState.destination.route) && isArea(initialState.destination.route)) motion.tabOut() else motion.away() }) {
+                        // Each page in the colour of its part of Life; the home page in the app's own.
+                        fun page(route: String, area: LifeArea, args: List<androidx.navigation.NamedNavArgument> = emptyList(), content: @Composable (androidx.navigation.NavBackStackEntry) -> Unit) = composable(route, args) { e -> Tinted(area.color) { content(e) } }
                         fun text(vararg names: String) = names.map { n -> navArgument(n) { defaultValue = "" } }
                         composable("life") { LifeHomeScreen(vm, nav) }
-                        composable("life/journal?tab={tab}&add={add}&q={q}", text("tab", "add", "q")) { e -> JournalScreen(vm, nav, e.arg("tab"), e.arg("add") == "1", e.arg("q")) }
-                        composable("life/entry/{day}?tab={tab}&voice={voice}", text("tab", "voice")) { e -> EntryScreen(vm, nav, day(e.arg("day")), e.arg("tab"), e.arg("voice") == "1") }
-                        composable("life/day/{day}") { e -> EntryScreen(vm, nav, day(e.arg("day")), "overview", false) }
-                        composable("life/person/{id}") { e -> PersonScreen(vm, nav, e.arg("id")) }
-                        composable("life/item/{id}") { e -> ItemScreen(vm, nav, e.arg("id")) }
-                        composable("life/photos?at={at}&q={q}", text("at", "q")) { e -> PhotoViewer(vm, nav, e.arg("at"), e.arg("q")) }
-                        composable("life/money?tab={tab}&add={add}", text("tab", "add")) { e -> MoneyScreen(vm, nav, e.arg("tab"), e.arg("add") == "1") }
-                        composable("life/habits?tab={tab}&add={add}", text("tab", "add")) { e -> HabitsScreen(vm, nav, e.arg("tab"), e.arg("add") == "1") }
-                        composable("life/tracker/{id}") { e -> TrackerScreen(vm, nav, e.arg("id")) }
-                        composable("life/war/{id}") { e -> WarScreen(vm, nav, e.arg("id")) }
-                        composable("life/calendar?tab={tab}&add={add}&item={item}", text("tab", "add", "item")) { e -> LifeCalendarScreen(vm, nav, e.arg("tab"), e.arg("add") == "1", e.arg("item")) }
-                        composable("life/vault") { VaultScreen(vm, nav) }
+                        page("life/journal?tab={tab}&add={add}&q={q}", LifeArea.JOURNAL, text("tab", "add", "q")) { e -> JournalScreen(vm, nav, e.arg("tab"), e.arg("add") == "1", e.arg("q")) }
+                        page("life/entry/{day}?tab={tab}&voice={voice}", LifeArea.JOURNAL, text("tab", "voice")) { e -> EntryScreen(vm, nav, day(e.arg("day")), e.arg("tab"), e.arg("voice") == "1") }
+                        page("life/day/{day}", LifeArea.JOURNAL) { e -> EntryScreen(vm, nav, day(e.arg("day")), "overview", false) }
+                        page("life/person/{id}", LifeArea.JOURNAL) { e -> PersonScreen(vm, nav, e.arg("id")) }
+                        page("life/item/{id}", LifeArea.JOURNAL) { e -> ItemScreen(vm, nav, e.arg("id")) }
+                        page("life/photos?at={at}&q={q}", LifeArea.JOURNAL, text("at", "q")) { e -> PhotoViewer(vm, nav, e.arg("at"), e.arg("q")) }
+                        page("life/money?tab={tab}&add={add}", LifeArea.MONEY, text("tab", "add")) { e -> MoneyScreen(vm, nav, e.arg("tab"), e.arg("add") == "1") }
+                        page("life/habits?tab={tab}&add={add}", LifeArea.HABITS, text("tab", "add")) { e -> HabitsScreen(vm, nav, e.arg("tab"), e.arg("add") == "1") }
+                        page("life/tracker/{id}", LifeArea.HABITS) { e -> TrackerScreen(vm, nav, e.arg("id")) }
+                        page("life/war/{id}", LifeArea.HABITS) { e -> WarScreen(vm, nav, e.arg("id")) }
+                        page("life/calendar?tab={tab}&add={add}&item={item}", LifeArea.CALENDAR, text("tab", "add", "item")) { e -> LifeCalendarScreen(vm, nav, e.arg("tab"), e.arg("add") == "1", e.arg("item")) }
+                        page("life/vault?tab={tab}", LifeArea.VAULT, text("tab")) { e -> VaultScreen(vm, nav, e.arg("tab")) }
                         composable("life/report?day={day}&kind={kind}", listOf(navArgument("day") { defaultValue = "" }, navArgument("kind") { defaultValue = "DAY" })) { e -> ReportScreen(vm, nav, day(e.arg("day")), e.arg("kind")) }
                         composable("life/ask?q={q}", text("q")) { e -> AskScreen(vm, nav, e.arg("q")) }
                         composable("life/settings?area={area}", text("area")) { e -> LifeSettingsScreen(vm, nav, e.arg("area")) }

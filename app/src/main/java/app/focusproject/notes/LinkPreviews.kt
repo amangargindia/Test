@@ -72,6 +72,18 @@ class LinkPreviews(private val context: Context, private val dao: FocusDao) {
         error("Too many redirects")
     }
 
+    /** The words of a page, for a summary of it: its paragraphs without menus, scripts and markup. Null when there is little to read. */
+    suspend fun article(url: String, limit: Int = 12_000): String? = withContext(Dispatchers.IO) { runCatching {
+        val c = open(url); if (c.responseCode !in 200..299 || c.contentType?.contains("html") == false) return@runCatching null
+        words(c.inputStream.use { input -> java.io.ByteArrayOutputStream().also { copyLimited(input, it, 2_000_000) }.toByteArray() }.decodeToString(), limit)
+    }.getOrNull() }
+
+    internal fun words(html: String, limit: Int = 12_000): String? {
+        val bare = html.replace(Regex("(?is)<(script|style|nav|header|footer|aside|form|noscript|svg)\\b.*?</\\1>"), " ").replace(Regex("(?s)<!--.*?-->"), " ")
+        val parts = Regex("(?is)<(p|h[1-3]|li|blockquote)\\b[^>]*>(.*?)</\\1>").findAll(bare).map { decode(it.groupValues[2].replace(Regex("<[^>]+>"), " ")).replace(Regex("\\s+"), " ").trim() }.filter { it.length > 30 }.distinct()
+        return parts.joinToString("\n").take(limit).takeIf { it.length > 200 }
+    }
+
     private fun fetch(url: String): LinkPreview {
         val c = open(url)
         if (c.responseCode !in 200..299) error("HTTP ${c.responseCode}")

@@ -69,6 +69,7 @@ import app.focusproject.ui.calendar.DayLook
 import app.focusproject.ui.calendar.DayMark
 import app.focusproject.ui.calendar.MonthCalendar
 import app.focusproject.ui.calendar.monthDays
+import app.focusproject.ui.calendar.monthWeeks
 import app.focusproject.ui.rememberNow
 import app.focusproject.ui.rememberOffDays
 import java.time.LocalDate
@@ -132,8 +133,8 @@ fun LifeCalendarScreen(vm: AppViewModel, nav: NavHostController, startTab: Strin
                 3 -> TasksTab(vm, items, { editing = it }, { vm.openInApp(Routes.task(it)) })
                 2 -> BoxWithConstraints(Modifier.fillMaxSize()) {
                     val marks = monthMarks(shown, month)
-                    // Six weeks fill the page; a small screen scrolls instead of squeezing the days.
-                    val tall = ((maxHeight - 82.dp) / 6).coerceAtLeast(74.dp)
+                    // The weeks fill the page; a small screen scrolls instead of squeezing the days.
+                    val tall = ((maxHeight - 82.dp) / monthWeeks(month)).coerceAtLeast(74.dp)
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { MonthCalendar(month, { month = it }, look = DayLook.TALL, selected = null, tall = tall, mark = { marks(it) }) { go(it); mode = 0 } }
                 }
                 else -> {

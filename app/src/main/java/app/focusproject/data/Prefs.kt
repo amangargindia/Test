@@ -105,6 +105,10 @@ class Prefs(context: Context) {
 
     /** First day of the week in every calendar: 1 Monday to 7 Sunday. */
     var weekStart by Num("weekStart", 1)
+    /** The open ball's big icons at the left edge; they are at the right one unless asked for. */
+    var ballLeft by Yes("ballLeft", false)
+    /** The cards left out of the front page of Life, by their names in HomeCard, with commas. */
+    var homeHidden by Str("lifeHomeHidden", "")
     /** Longest side of an attached photo in pixels, 0 to keep it as it is; and the JPEG quality. */
     var photoSide by Num("photoSide", 1600)
     var photoQuality by Num("photoQuality", 82)
@@ -112,6 +116,13 @@ class Prefs(context: Context) {
     var videoSide by Num("videoSide", 720)
     /** Kilobits a second for a kept recording, 0 to keep the full WAV file. */
     var audioRate by Num("audioRate", 32)
+    /** Videos waiting to be made smaller; and recordings made after this moment are made smaller by themselves (older ones only when asked). */
+    var shrinkQueue: String
+        get() = sp.getString("shrinkQueue", "") ?: ""
+        set(v) { sp.edit { putString("shrinkQueue", v) } }
+    var shrinkFrom: Long
+        get() = sp.getLong("shrinkFrom", 0L)
+        set(v) { sp.edit { putLong("shrinkFrom", v) } }
     /** A new event: its length and its reminder, in minutes (-1 for none). */
     var eventMinutes by Num("eventMinutes", 60)
     var eventRemind by Num("eventRemind", 10)
@@ -129,6 +140,10 @@ class Prefs(context: Context) {
     var walletNotice by Str("walletNotice", "")
     /** Minutes the vault stays open once Focus is left; 0 locks it at once. */
     var vaultMinutes by Num("vaultMinutes", 5)
+    /** The vault's key, wrapped for this phone's fingerprint sensor. Of no use on any other phone, so never backed up. */
+    var vaultFinger by Str("vaultFinger", "")
+    /** The offer to open the vault with a fingerprint was turned down. */
+    var lifeFingerAsked by Yes("vaultFingerAsked", false)
     /** The report writes its review by itself when a finished week, month or year is opened. */
     var reportAuto by Yes("reportAuto", true)
     var reportPhotos by Yes("reportPhotos", true)
@@ -227,7 +242,7 @@ class Prefs(context: Context) {
         get() = sp.getLong("widgetsAt", 0)
         set(v) { sp.edit { putLong("widgetsAt", v) } }
 
-    private val deviceOnly = setOf("widgetsAt", "jobsVersion", "cloudQuiet", "timerBoot", "backupFolderUri", "calendarId", "lastVersionCode", "deviceId", "driveFolderId", "driveLastOk", "driveLastError", "driveApkName", "lastBackupAt", "lastBackupError", "cloudLastOk", "cloudLastError", "lifeBall", "lifeBallX", "lifeBallY", "walletNotice", "planAlarmAt")
+    private val deviceOnly = setOf("vaultFinger", "vaultFingerAsked", "widgetsAt", "jobsVersion", "cloudQuiet", "timerBoot", "backupFolderUri", "calendarId", "lastVersionCode", "deviceId", "driveFolderId", "driveLastOk", "driveLastError", "driveApkName", "lastBackupAt", "lastBackupError", "cloudLastOk", "cloudLastError", "lifeBall", "lifeBallX", "lifeBallY", "walletNotice", "planAlarmAt")
 
     var lastBackupAt: Long
         get() = sp.getLong("lastBackupAt", 0)

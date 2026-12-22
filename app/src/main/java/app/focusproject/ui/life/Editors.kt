@@ -1,5 +1,8 @@
 package app.focusproject.ui.life
 
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.Star
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -146,8 +149,36 @@ fun Segments(names: List<String>, at: Int, modifier: Modifier = Modifier, tint: 
 fun DoorRow(icon: ImageVector, label: String, sub: String = "", tint: Color, value: String = "", onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         AreaDot(icon, tint, 38); Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) { Text(label, style = MaterialTheme.typography.titleSmall); if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        if (value.isNotBlank()) Text(value, style = MaterialTheme.typography.titleSmall)
+        Column(Modifier.weight(1f)) { Text(label, style = MaterialTheme.typography.titleSmall); if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        if (value.isNotBlank()) Text(value, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleSmall)
         Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+/** Chooses one short name out of the ones used before, or takes a new one. "" is none. */
+@Composable
+fun NameSheet(title: String, hint: String, known: List<String>, value: String, onDismiss: () -> Unit, none: String? = "None", onPick: (String) -> Unit) = Sheet(onDismiss) {
+    var t by remember { mutableStateOf("") }; val fits = known.filter { it.isNotBlank() && it.contains(t.trim(), true) }; fun pick(n: String) { onDismiss(); onPick(n) }
+    Column(Modifier.padding(bottom = 12.dp)) {
+        Text(title, Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(t, { t = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), singleLine = true, label = { Text(hint) })
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            if (t.isNotBlank() && known.none { it.equals(t.trim(), true) }) EditRow(Icons.Outlined.Add, "Use \"${t.trim()}\"", onClick = { pick(t.trim()) })
+            fits.forEach { n -> EditRow(if (n == value) Icons.Outlined.Check else null, n, onClick = { pick(n) }) }
+            if (none != null && value.isNotBlank() && t.isBlank()) EditRow(Icons.Outlined.Close, none, onClick = { pick("") })
+        }
+    }
+}
+
+/** Notes on an editor, where @ offers people and links as it does in the journal. The offer is a row right above the words. */
+@Composable
+fun Noting(value: androidx.compose.ui.text.input.TextFieldValue, onChange: (androidx.compose.ui.text.input.TextFieldValue) -> Unit, hint: String, people: List<app.focusproject.data.LifeItem>, items: List<app.focusproject.data.LifeItem>, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.bodyLarge, minLines: Int = 3) = Column(modifier) {
+    app.focusproject.ui.mentionOffer(value, people, items, onChange)?.let { Box(Modifier.padding(horizontal = 16.dp)) { it() } }
+    Writing(value, { onChange(app.focusproject.ui.wholeLinks(value, it)) }, hint, style = style, minLines = minLines, look = app.focusproject.ui.WritingLook(people, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary))
+}
+
+/** One to five stars; the chosen one tapped again takes them off. */
+@Composable
+fun Stars(value: Int, modifier: Modifier = Modifier, size: Int = 30, onPick: ((Int) -> Unit)? = null) = Row(modifier) {
+    (1..5).forEach { n -> Icon(if (n <= value) Icons.Outlined.Star else Icons.Outlined.StarBorder, if (n == value) "$n of 5 stars" else if (onPick != null) "Give $n stars" else null, Modifier.size(size.dp).then(if (onPick != null) Modifier.clip(CircleShape).clickable { onPick(if (n == value) 0 else n) } else Modifier).padding(2.dp), tint = if (n <= value) Color(0xFFF4A100) else MaterialTheme.colorScheme.outlineVariant) }
 }

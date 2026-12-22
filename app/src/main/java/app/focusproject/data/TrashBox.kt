@@ -27,7 +27,7 @@ class TrashBox(private val app: FocusApp) {
         val rel = f.relativeTo(app.filesDir).path
         val hidden = File(f.path + DELETED)
         check(!f.exists() || f.renameTo(hidden)) { "The recording could not be moved to the recycle bin" }
-        keep(RECORDING, f.name.removeSuffix(".wav"), place, rel, "You")
+        keep(RECORDING, f.nameWithoutExtension, place, rel, "You")
     }
 
     suspend fun schedule(s: AiSchedule, by: String = "You") {

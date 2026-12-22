@@ -53,7 +53,7 @@ object LifeExport {
         "habits-to-break.csv" to habitsCsv(items), "collections.csv" to collectionsCsv(items), "tasks.csv" to tasksCsv(items),
     )
 
-    private fun exports(context: Context) = File(context.cacheDir, "exports").apply { mkdirs() }
+    fun exports(context: Context) = File(context.cacheDir, "exports").apply { mkdirs() }
 
     fun share(context: Context, name: String, text: String, mime: String = "text/csv") {
         val f = File(exports(context), name).also { it.writeText(text) }

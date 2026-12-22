@@ -174,7 +174,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun run(block: suspend () -> Unit) {
         viewModelScope.launch {
-            try { block() } catch (t: Throwable) { messages.tryEmit(t.message ?: "Something went wrong") }
+            try { block() } catch (t: kotlinx.coroutines.TimeoutCancellationException) { messages.tryEmit("That took too long. Try again.") } catch (c: kotlinx.coroutines.CancellationException) { throw c }
+            catch (t: Throwable) { android.util.Log.w("Focus", t); messages.tryEmit(t.message ?: "Something went wrong") }
         }
     }
 

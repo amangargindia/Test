@@ -26,6 +26,7 @@ import app.focusproject.life.LifePeople
 import app.focusproject.life.LifeQuick
 import app.focusproject.life.LifeReport
 import app.focusproject.life.LifeSections
+import app.focusproject.life.ReportReview
 import app.focusproject.life.TimeBlocks
 import app.focusproject.ui.life.repeating
 import kotlinx.coroutines.flow.first
@@ -308,8 +309,8 @@ class V130Test {
         assertTrue(f.quotes.any { it.title == "Rumi" }); assertTrue(f.life.spent >= 321.0); assertTrue(f.blocks.any { it.title == "Dentist" && it.minutes == 45 }); assertTrue(f.text().contains("Report test entry"))
         for ((k, _) in LifeReport.KINDS) for (dark in listOf(false, true)) {
             val (from, to) = LifeReport.range(k, d); assertTrue(d in from..to)
-            val html = LifeReport.html(k, LifeReport.label(k, d), LifeFacts.load(a, from, to, items, tx), emptyList(), items, tx, "Good **week**", dark = dark)
-            assertTrue(html.contains("321")); assertFalse("notes are escaped", html.contains("<b>dosa")); assertTrue(html.contains("Good ")); assertTrue(html.trimEnd().endsWith("</html>"))
+            val html = LifeReport.html(k, LifeReport.label(k, d), LifeFacts.load(a, from, to, items, tx), emptyList(), items, tx, ReportReview("A good week", "Good <week>", listOf("Slept well")), dark = dark)
+            assertTrue(html.contains("321")); assertFalse("notes are escaped", html.contains("<b>dosa")); assertTrue(html.contains("Good &lt;week&gt;")); assertTrue(html.contains("Slept well")); assertFalse("nothing to tap", html.contains("<script")); assertTrue(html.trimEnd().endsWith("</html>"))
         }
         // An empty stretch still makes a page.
         assertTrue(LifeReport.html("WEEK", "x", (0L..6L).map { DayFacts(d - 5000 + it, LifeDay.build(emptyList(), emptyList(), d - 5000 + it)) }, emptyList(), emptyList(), emptyList()).contains("</html>"))

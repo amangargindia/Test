@@ -4,16 +4,25 @@ import app.focusproject.data.LifeItem
 import app.focusproject.data.LifeKind
 import app.focusproject.data.MoneyTx
 import app.focusproject.data.Tx
+import app.focusproject.life.ReportArt.Piece
+import app.focusproject.life.ReportArt.esc
+import app.focusproject.life.ReportArt.f
+import app.focusproject.life.ReportArt.hex
+import app.focusproject.life.ReportArt.icon
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 
 /**
- * The report of a day, week, month or year as one self-contained page: everything that was done, in numbers, graphs and
- * calendar blocks. Colours follow the phone's light or dark mode; on paper it is always light.
+ * The report of a day, week, month or year as one self-contained page: what was done, in numbers, drawings and words. It is
+ * made to be printed: nothing on it waits for a tap, every drawing says its own values, and on paper it is always light.
  */
 object LifeReport {
     val KINDS = listOf("DAY" to "Day", "WEEK" to "Week", "MONTH" to "Month", "YEAR" to "Year")
+
+    /** What may be shown, from the settings. */
+    data class Parts(val photos: Boolean = true, val money: Boolean = true, val journal: Boolean = true)
 
     /** First and last day of the period of [kind] around [day]. */
     fun range(kind: String, day: Long): Pair<Long, Long> = if (kind == "DAY") day to day else LifeLogic.period(kind, LifeLogic.date(day))
@@ -31,294 +40,336 @@ object LifeReport {
         }
     }
 
-    private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
-    private fun f(v: Double) = String.format(Locale.US, "%.1f", v)
-    private fun hex(c: Int) = "#%06x".format(c and 0xFFFFFF)
-    private fun hm(min: Int) = "%02d:%02d".format((min / 60).coerceAtMost(24), min % 60)
-
-    /** The width charts are drawn at, about that of a phone, so that their text is as large as the text around them. */
-    private const val W = 360.0
-    private fun many(n: Int, what: String) = "$n $what${if (n == 1) "" else "s"}"
-    /** Short forms for an axis, where the whole value would not fit. */
-    private fun axisMin(v: Double) = if (v < 60) "${v.toInt()}m" else f(v / 60).removeSuffix(".0") + "h"
-    private fun axisMoney(v: Double) = when { v >= 1e7 -> f(v / 1e6).removeSuffix(".0") + "M"; v >= 10_000 -> f(v / 1000).removeSuffix(".0") + "k"; else -> LifeLogic.money(Math.round(v).toDouble()) }
-
-    /** A bar of a chart: its label, the parts it is stacked from (value to CSS colour), and what a tap shows. */
-    private class Col(val label: String, val parts: List<Pair<Double, String>>, val tip: String)
-
-    /** Vertical bars, stacked, with a 2 px gap between parts and three quiet grid lines. */
-    private fun bars(cols: List<Col>, unit: (Double) -> String, every: Int = 1): String {
-        val top = cols.maxOfOrNull { c -> c.parts.sumOf { it.first } }?.takeIf { it > 0 } ?: return ""
-        val w = W; val h = 120.0; val left = 38.0; val slot = (w - left) / cols.size; val bw = minOf(24.0, slot * 0.72)
-        return buildString {
-            append("<svg viewBox='0 0 $w ${h + 24}' role='img'>")
-            for (g in 1..2) { val y = h - h * g / 2 * 0.94; append("<line x1='$left' x2='$w' y1='${f(y)}' y2='${f(y)}' class='grid'/><text x='${left - 6}' y='${f(y + 4)}' class='ax' text-anchor='end'>${esc(unit(top * g / 2))}</text>") }
-            append("<line x1='$left' x2='$w' y1='$h' y2='$h' class='base'/>")
-            cols.forEachIndexed { i, c ->
-                val x = left + slot * i + (slot - bw) / 2; var y = h
-                val parts = c.parts.filter { it.first > 0 }
-                append("<g data-tip='${esc(c.tip)}'><rect x='${f(left + slot * i)}' y='0' width='${f(slot)}' height='$h' fill='transparent'/>")
-                parts.forEachIndexed { k, (v, color) ->
-                    val ph = maxOf(v / top * h * 0.94, 1.5); val last = k == parts.size - 1; val draw = if (last) ph else maxOf(ph - 2, 1.0)
-                    val yy = y - ph + (ph - draw)
-                    if (last) { val r = minOf(4.0, bw / 2, draw); append("<path d='M${f(x)} ${f(yy + draw)}V${f(yy + r)}Q${f(x)} ${f(yy)} ${f(x + r)} ${f(yy)}H${f(x + bw - r)}Q${f(x + bw)} ${f(yy)} ${f(x + bw)} ${f(yy + r)}V${f(yy + draw)}Z' style='fill:$color'/>") }
-                    else append("<rect x='${f(x)}' y='${f(yy)}' width='${f(bw)}' height='${f(draw)}' style='fill:$color'/>")
-                    y -= ph
-                }
-                append("</g>")
-                if (i % every == 0) append("<text x='${f(left + slot * i + slot / 2)}' y='${h + 16}' class='ax' text-anchor='middle'>${esc(c.label)}</text>")
-            }
-            append("</svg>")
-        }
-    }
-
-    /** Named rows with a bar and a value: the readable form for categories and tasks. */
-    private fun rows(l: List<Triple<String, Double, String>>, unit: (Double) -> String): String {
-        val top = l.maxOfOrNull { it.second }?.takeIf { it > 0 } ?: return ""; val sum = l.sumOf { it.second }
-        return l.joinToString("", "<table class='rows'>", "</table>") { (n, v, c) -> "<tr><td class='name'><i style='background:$c'></i>${esc(n)}</td><td class='bar'><b style='width:${f(maxOf(v / top * 100, 1.0))}%;background:$c'></b></td><td class='n'>${esc(unit(v))}</td><td class='n mute'>${(v / sum * 100).toInt()}%</td></tr>" }
-    }
-
-    private fun legend(l: List<Pair<String, String>>) = l.joinToString("", "<div class='legend'>", "</div>") { (n, c) -> "<span><i style='background:$c'></i>${esc(n)}</span>" }
-
-    /** One day from 0 to 24 on a strip, breaks shown as gaps in the colour. */
-    private fun ribbon(d: DayFacts): String {
-        val w = W; val b = d.blocks; if (b.isEmpty()) return ""
-        val lanes = TimeBlocks.lanes(b); val rows = (lanes.maxOfOrNull { it.second } ?: 1); val lh = if (rows == 1) 40.0 else 28.0; val h = rows * lh
-        return buildString {
-            append("<svg viewBox='0 0 $w ${h + 20}' role='img'><rect width='$w' height='$h' rx='8' class='track'/>")
-            for (t in 3..21 step 3) append("<line x1='${f(w * t / 24)}' x2='${f(w * t / 24)}' y1='0' y2='$h' class='grid'/>")
-            b.forEachIndexed { i, x ->
-                val px = w * x.start / 1440; val pw = maxOf(w * x.minutes / 1440, 3.0); val y = lanes[i].first * lh + 2
-                append("<g data-tip='${esc("${hm(x.start)} to ${hm(x.end)}  ${x.title}" + if (x.sub.isBlank()) "" else ", ${x.sub}")}'><rect x='${f(px)}' y='${f(y)}' width='${f(pw)}' height='${f(lh - 4)}' rx='4' fill='${hex(x.color)}'/>")
-                x.breaks.forEach { r -> append("<rect x='${f(w * r.first / 1440)}' y='${f(y)}' width='${f(w * (r.last - r.first) / 1440)}' height='${f(lh - 4)}' class='brk'/>") }
-                append("</g>")
-            }
-            for (t in 0..24 step 3) append("<text x='${f((w * t / 24).coerceIn(6.0, w - 8))}' y='${h + 15}' class='ax' text-anchor='middle'>$t</text>")
-            append("</svg>")
-        }
-    }
-
-    /** A week as a calendar: seven columns, blocks at their real time. */
-    private fun week(facts: List<DayFacts>): String {
-        val all = facts.flatMap { it.blocks }; if (all.isEmpty()) return ""
-        val from = all.minOf { it.start } / 60 * 60; val to = minOf(1440, (all.maxOf { it.end } + 59) / 60 * 60); val px = 0.42
-        val h = (to - from) * px; val left = 22.0; val w = W; val cw = (w - left) / 7
-        return buildString {
-            append("<svg viewBox='0 0 $w ${f(h + 26)}' role='img'>")
-            for (t in from..to step 120) append("<line x1='$left' x2='$w' y1='${f(22 + (t - from) * px)}' y2='${f(22 + (t - from) * px)}' class='grid'/><text x='${left - 5}' y='${f(26 + (t - from) * px)}' class='ax' text-anchor='end'>${t / 60}</text>")
-            facts.take(7).forEachIndexed { i, d ->
-                val x0 = left + cw * i; val date = LifeLogic.date(d.day)
-                if (d.off != null) append("<rect x='${f(x0 + 1)}' y='20' width='${f(cw - 2)}' height='${f(h + 4)}' rx='6' class='offday'/>")
-                append("<text x='${f(x0 + cw / 2)}' y='13' class='ax' text-anchor='middle'>${date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault())} ${date.dayOfMonth}</text>")
-                val lanes = TimeBlocks.lanes(d.blocks)
-                d.blocks.forEachIndexed { k, b ->
-                    val (lane, n) = lanes[k]; val bw = (cw - 4) / n
-                    append("<g data-tip='${esc("${hm(b.start)} to ${hm(b.end)}  ${b.title}")}'><rect x='${f(x0 + 2 + bw * lane)}' y='${f(22 + (b.start - from) * px)}' width='${f(bw - 1)}' height='${f(maxOf(b.minutes * px - 1, 2.0))}' rx='3' fill='${hex(b.color)}'/>")
-                    b.breaks.forEach { r -> append("<rect x='${f(x0 + 2 + bw * lane)}' y='${f(22 + (r.first - from) * px)}' width='${f(bw - 1)}' height='${f((r.last - r.first) * px)}' class='brk'/>") }
-                    append("</g>")
-                }
-            }
-            append("</svg>")
-        }
-    }
-
-    /** Squares for a run of days, weeks as columns, darker for more. */
-    private fun heat(facts: List<DayFacts>, value: (DayFacts) -> Double, tip: (DayFacts) -> String): String {
-        val top = facts.maxOf(value).takeIf { it > 0 } ?: return ""; val first = LifeLogic.date(facts.first().day).dayOfWeek.value - 1
-        val weeks = (facts.size + first + 6) / 7; val c = minOf(26.0, W / weeks); val gap = if (c < 12) 1.0 else 2.0
-        return buildString {
-            append("<svg viewBox='0 0 $W ${f(c * 7)}' role='img'>")
-            facts.forEachIndexed { i, d -> val k = i + first; val v = value(d) / top; val step = if (v <= 0) 0 else 1 + (v * 3.99).toInt().coerceAtMost(3)
-                append("<rect data-tip='${esc(tip(d))}' x='${f(k / 7 * c)}' y='${f(k % 7 * c)}' width='${f(c - gap)}' height='${f(c - gap)}' rx='${if (c < 12) 1 else 3}' class='h$step${if (d.off != null) " off" else ""}'/>") }
-            append("</svg>")
-        }
-    }
+    /**
+     * [facts] are the days of the period, [before] those of the one before it, for "+12%". [photo] turns a stored picture
+     * into something the page can show. [review] is the written part, when there is one. For [paper] the wide drawings are
+     * made twice as wide, so on an A4 page their words are as large as the text around them.
+     */
+    fun html(kind: String, label: String, facts: List<DayFacts>, before: List<DayFacts>, items: List<LifeItem>, tx: List<MoneyTx>, review: ReportReview? = null, photo: (String) -> String? = { null }, dark: Boolean = false, parts: Parts = Parts(), paper: Boolean = false): String =
+        ReportStyle.page("$label report", label.filter { it.isLetterOrDigit() || it in " ,." }, ReportPage(kind, label, facts, before, items, tx, review?.takeUnless { it.isEmpty }, photo, parts, paper).body(), dark)
 
     /** What goes with what: only said when there are enough days on both sides to mean anything. */
-    fun patterns(facts: List<DayFacts>, items: List<LifeItem>): List<String> {
+    fun patterns(facts: List<DayFacts>, items: List<LifeItem>, money: Boolean = true): List<String> {
         val mood = facts.mapNotNull { d -> d.life.journal?.amount?.takeIf { it > 0 }?.let { d to it } }
         val out = mutableListOf<String>()
-        fun compare(l: List<Pair<DayFacts, Double>>, what: String, high: String, low: String, by: (DayFacts) -> Double?) {
-            val have = l.mapNotNull { (d, m) -> by(d)?.let { it to m } }; if (have.size < 8) return
+        fun compare(high: String, low: String, by: (DayFacts) -> Double?) {
+            val have = mood.mapNotNull { (d, m) -> by(d)?.let { it to m } }; if (have.size < 8) return
             val mid = have.map { it.first }.sorted()[have.size / 2]
             val a = have.filter { it.first >= mid }; val b = have.filter { it.first < mid }; if (a.size < 4 || b.size < 4) return
             val x = a.map { it.second }.average(); val y = b.map { it.second }.average(); if (kotlin.math.abs(x - y) < 0.4) return
-            out += "Your $what was ${f(x)} on days with ${if (x > y) "" else "even "}$high, and ${f(y)} on days with $low (${a.size} and ${b.size} days)."
+            out += "Your mood was ${f(x)} on days with $high and ${f(y)} on days with $low (${a.size} and ${b.size} days)."
         }
-        compare(mood, "mood", "more study than usual", "less") { it.focusMin.toDouble() }
-        compare(mood, "mood", "more spending than usual", "less") { it.life.spent }
-        items.filter { it.kind == LifeKind.TRACKER && it.tag != "YESNO" }.take(8).forEach { t ->
-            val by = items.filter { it.kind == LifeKind.TRACK && it.ref == t.id }
-            compare(mood, "mood", "more ${t.title}", "less") { d -> LifeLogic.trackerDay(t, by, d.day) }
-        }
+        compare("more study than usual", "less") { it.focusMin.toDouble() }
+        if (money) compare("more spending than usual", "less") { it.life.spent }
+        val logs = items.filter { it.kind == LifeKind.TRACK }.groupBy { it.ref }
+        items.filter { it.kind == LifeKind.TRACKER && it.tag != "YESNO" }.take(8).forEach { t -> val by = LifeLogic.trackerDays(t, logs[t.id].orEmpty()); compare("more ${t.title.lowercase()}", "less") { d -> by[d.day] } }
         facts.filter { it.focusMin > 0 }.takeIf { it.size >= 10 }?.groupBy { LifeLogic.date(it.day).dayOfWeek }?.mapValues { e -> e.value.map { it.focusMin }.average() }?.let { m ->
             if (m.size >= 5) { val best = m.maxBy { it.value }; out += "You study most on ${best.key.getDisplayName(TextStyle.FULL, Locale.getDefault())}s: ${LifeLogic.minutes(best.value.toLong())} on average." }
         }
         return out
     }
+}
 
-    private fun delta(now: Double, before: Double?, less: Boolean = false): String {
-        if (before == null || before <= 0 || now == before) return ""
-        val p = ((now - before) / before * 100).toInt(); if (p == 0) return ""
-        return "<small class='${if ((p > 0) != less) "up" else "down"}'>${if (p > 0) "+" else ""}$p%</small>"
+/** One report being put together: its numbers first, then a function for each section. */
+private class ReportPage(
+    private val kind: String, private val label: String, private val facts: List<DayFacts>, before: List<DayFacts>, private val items: List<LifeItem>, private val tx: List<MoneyTx>,
+    private val review: ReportReview?, private val photo: (String) -> String?, private val parts: LifeReport.Parts, private val paper: Boolean,
+) {
+    private val from = facts.first().day; private val to = facts.last().day; private val first = facts.first()
+    private val one = facts.size == 1; private val week = kind == "WEEK"; private val month = kind == "MONTH"; private val year = kind == "YEAR"
+    private val noun = when (kind) { "WEEK" -> "week"; "MONTH" -> "month"; "YEAR" -> "year"; else -> "day" }
+    private val today = LifeLogic.today()
+    /** Days that are over or running. A period that is not over is held against as many days of the one before. */
+    private val gone = facts.count { it.day <= today }.coerceAtLeast(1)
+    private val running = gone < facts.size
+    private val prev = (if (running) before.take(gone) else before).takeIf { it.isNotEmpty() }
+    private val was = LifeLogic.date(from).let { when (kind) { "WEEK" -> "the week before"; "MONTH" -> it.minusMonths(1).month.getDisplayName(TextStyle.FULL, Locale.getDefault()); "YEAR" -> "${it.year - 1}"; else -> "the day before" } }
+    /** The columns of a chart: a month each in a year, otherwise a day each. */
+    private val groups: List<List<DayFacts>> = if (year) facts.groupBy { LifeLogic.date(it.day).monthValue }.values.toList() else facts.map { listOf(it) }
+    /** Every how many columns a name fits under a chart: one of the usual width, and one across the page. */
+    private val every = if (month) 5 else 1; private val everyWide = if (month && !paper) 5 else 1
+    /** The width of a drawing that has the whole page to itself. */
+    private val full = if (paper) ReportArt.W * 2 else ReportArt.W
+    private fun name(g: List<DayFacts>) = LifeLogic.date(g[0].day).let { if (year) mon(it) else if (week) ReportArt.day3(it) else "${it.dayOfMonth}" }
+    private fun mon(d: LocalDate) = d.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())
+    private fun date(day: Long) = LifeLogic.date(day).let { "${ReportArt.day3(it)} ${it.dayOfMonth} ${mon(it)}" }
+    private fun many(n: Int, what: String, more: String = what + "s") = "$n ${if (n == 1) what else more}"
+
+    private val people = LifePeople.people(items)
+    private val cats = items.filter { it.kind == LifeKind.CATEGORY }.associateBy { it.id }
+    private val logs = items.filter { it.kind == LifeKind.TRACK }.groupBy { it.ref }
+    private val trackers = items.filter { it.kind == LifeKind.TRACKER }.sortedBy { it.createdAt }.map { it to LifeLogic.trackerDays(it, logs[it.id].orEmpty()) }.filter { (_, m) -> m.keys.any { it in from..to } }
+    private val trackInk = LifeFacts.trackColor(items)
+    private fun ink(t: LifeItem) = hex(trackInk(t.copy(ref = t.id)))
+
+    private val focus = facts.sumOf { it.focusMin }; private val studied = facts.count { it.focusMin > 0 }
+    private val spent = facts.sumOf { it.life.spent }; private val earned = facts.sumOf { it.life.earned }
+    private fun done(l: List<DayFacts>) = l.sumOf { x -> x.life.tasks.count { it.kind == LifeKind.TASK && it.flag } + x.studyDone.size }
+    private val done = done(facts); private val cards = facts.sumOf { it.cards }; private val right = facts.sumOf { it.cardsRight }
+    private fun mood(d: DayFacts) = d.life.journal?.amount?.takeIf { it > 0 }
+    private val moods = facts.mapNotNull(::mood); private val entries = facts.mapNotNull { it.life.journal }.filter { it.body.isNotBlank() }
+    private val offs = facts.filter { it.off != null }
+
+    private val out = StringBuilder()
+    fun body(): String {
+        cover(); tiles(); written(); glance(); study(); plans(); if (parts.money) money(); habits(); journal(); saved()
+        out.append("<footer>Made with Focus on ${esc(LifeLogic.date(today).let { "${it.dayOfMonth} ${it.month.getDisplayName(TextStyle.FULL, Locale.getDefault())} ${it.year}" })}</footer>")
+        return out.toString()
     }
 
-    /** A little Markdown, for the AI's review. */
-    private fun md(s: String): String = s.lines().joinToString("\n") { l ->
-        val t = esc(l.trim()).replace(Regex("\\*\\*(.+?)\\*\\*"), "<b>$1</b>")
-        when { t.isEmpty() -> ""; t.startsWith("#") -> "<h3>${t.trimStart('#').trim()}</h3>"; t.startsWith("- ") || t.startsWith("* ") -> "<p class='li'>${t.drop(2)}</p>"; else -> "<p>$t</p>" }
+    private fun section(area: String, picture: String, title: String, say: String = "", whole: Boolean = false, body: StringBuilder.() -> Unit) {
+        val b = StringBuilder().apply(body); if (b.isBlank()) return
+        out.append("<section class='$area${if (whole) " glance" else ""}'><header><h2><span class='dot'>${icon(picture)}</span>${esc(title)}</h2>")
+        if (say.isNotBlank()) out.append("<p class='say'>${esc(say)}</p>")
+        out.append("</header><div class='grid'>").append(b).append("</div></section>")
+    }
+    private fun StringBuilder.box(title: String, html: String, cls: String = "") { if (html.isNotBlank()) append("<div class='box $cls'>${if (title.isBlank()) "" else "<h3>${esc(title)}</h3>"}$html</div>") }
+    private fun points(l: List<String>) = l.joinToString("") { "<p class='pt'>${esc(it)}</p>" }
+    private fun more(all: Int, shown: Int) = if (all > shown) "<p class='mute small'>and ${all - shown} more</p>" else ""
+
+    // ---- the top ----
+
+    private fun cover() {
+        val own = listOfNotNull(if (focus > 0) "${LifeLogic.minutes(focus)} of study" + (if (one) "" else " on ${many(studied, "day")}") else null, if (done > 0) many(done, "task") + " finished" else null,
+            if (entries.isNotEmpty() && !one) "${many(entries.size, "day")} written about" else null, if (parts.money && spent > 0) "${LifeLogic.cash(spent)} spent" else null)
+        val chips = listOfNotNull(if (one) first.off?.let { "Day off: $it" } else if (offs.isNotEmpty()) many(offs.size, "day") + " off" else null, if (running) "Day $gone of ${facts.size}" else null, if (prev != null && !one) "Compared with " + (if (running) "the same days of " else "") + was else null)
+        out.append("<div class='top'><p class='kick'>${when (kind) { "WEEK" -> "Weekly"; "MONTH" -> "Monthly"; "YEAR" -> "Yearly"; else -> "Daily" }} report</p><h1>${esc(label)}</h1>")
+        out.append("<p class='lead'>${esc(review?.headline?.ifBlank { null } ?: if (own.isEmpty()) "Nothing is recorded for this $noun yet." else own.joinToString(", ") + ".")}</p>")
+        review?.summary?.ifBlank { null }?.let { out.append("<p class='sum'>${esc(it)}</p>") }
+        if (chips.isNotEmpty()) out.append("<div class='chips'>" + chips.joinToString("") { "<span>${esc(it)}</span>" } + "</div>")
+        out.append("</div>")
     }
 
-    /**
-     * [facts] are the days of the period, [before] those of the one before it, for "+12%". [photo] turns a stored picture
-     * into something the page can show. [review] is the AI's text, if it was asked for.
-     */
-    fun html(kind: String, label: String, facts: List<DayFacts>, before: List<DayFacts>, items: List<LifeItem>, tx: List<MoneyTx>, review: String = "", photo: (String) -> String? = { null }, dark: Boolean = false): String {
-        val from = facts.first().day; val to = facts.last().day; val one = facts.size == 1; val d = facts.first()
-        val cats = items.filter { it.kind == LifeKind.CATEGORY }.associateBy { it.id }
-        val today = LifeLogic.today()
-        val sb = StringBuilder()
-        fun card(title: String, area: String, body: String, note: String = "") { if (body.isNotBlank()) sb.append("<section class='$area'><h2>${esc(title)}</h2>${if (note.isBlank()) "" else "<p class='mute'>${esc(note)}</p>"}$body</section>") }
-        val focus = facts.sumOf { it.focusMin }; val spent = facts.sumOf { it.life.spent }; val earned = facts.sumOf { it.life.earned }
-        val done = facts.sumOf { x -> x.life.tasks.count { it.kind == LifeKind.TASK && it.flag } + x.studyDone.size }
-        val cards = facts.sumOf { it.cards }; val right = facts.sumOf { it.cardsRight }
-        val moods = facts.mapNotNull { x -> x.life.journal?.amount?.takeIf { it > 0 } }; val words = facts.sumOf { x -> x.life.journal?.let { LifeDay.words(it.body) } ?: 0 }
-        val offs = facts.filter { it.off != null }
-        val gone = facts.count { it.day <= today }.coerceAtLeast(1)
-        // A period still running is held against as many days of the one before, not against all of it.
-        val b = (if (gone < facts.size) before.take(gone) else before).takeIf { it.isNotEmpty() }
+    /** "+12% on November", green or red by whether more is better. */
+    private fun change(now: Double, before: Double?, less: Boolean? = false): String {
+        if (one || before == null || before <= 0) return ""; val p = Math.round((now - before) / before * 100).toInt(); if (p == 0) return "same as ${esc(was)}"
+        val word = if (p >= 300) "${f(now / before)} times" else "${if (p > 0) "+" else "\u2212"}${kotlin.math.abs(p)}%"
+        return "<span class='${if (less == null) "" else if ((p > 0) != less) "up" else "down"}'>$word</span> ${if (p >= 300) "" else "on "}${esc(was)}"
+    }
 
-        // ---- the headline ----
-        val tiles = mutableListOf<Triple<String, String, String>>()
-        fun tile(v: String, l: String, area: String, extra: String = "") { tiles += Triple("$v$extra", l, area) }
-        tile(LifeLogic.minutes(focus), "studied", "cal", delta(focus.toDouble(), b?.sumOf { it.focusMin }?.toDouble()))
-        if (cards > 0) tile("$cards", "flashcards, ${right * 100 / cards}% right", "cal", delta(cards.toDouble(), b?.sumOf { it.cards }?.toDouble()))
-        tile("$done", "tasks finished", "cal", delta(done.toDouble(), b?.let { l -> l.sumOf { x -> x.life.tasks.count { it.kind == LifeKind.TASK && it.flag } + x.studyDone.size } }?.toDouble()))
-        tile(LifeLogic.money(spent), "spent", "mon", delta(spent, b?.sumOf { it.life.spent }, less = true))
-        if (earned > 0) tile(LifeLogic.money(earned), "received", "mon")
-        if (moods.isNotEmpty()) tile(if (one) LifeLogic.moodWords[moods[0].toInt().coerceIn(0, 5)] else f(moods.average()), if (one) "mood" else "mood, of 5", "jou")
-        if (words > 0) tile("$words", "words written", "jou")
-        facts.sumOf { it.photos.size }.let { if (it > 0) tile("$it", "photo${if (it == 1) "" else "s"}", "jou") }
-        if (!one) tile("${facts.count { it.focusMin > 0 }}", "study days of ${facts.count { it.day <= today }}", "cal")
-        if (offs.isNotEmpty() && !one) tile("${offs.size}", "day${if (offs.size == 1) "" else "s"} off", "off")
-        sb.append("<header><p>${KINDS.first { it.first == kind }.second} report</p><h1>${esc(label)}</h1>${if (one && d.off != null) "<span class='offchip'>Day off: ${esc(d.off)}</span>" else ""}</header>")
-        sb.append(tiles.joinToString("", "<div class='tiles'>", "</div>") { (v, l, a) -> "<div class='tile $a'><b>$v</b><span>${esc(l)}</span></div>" })
-        if (facts.all { it.isEmpty }) sb.append("<section><p>Nothing is recorded for this ${KINDS.first { it.first == kind }.second.lowercase()} yet.</p></section>")
-        if (review.isNotBlank()) card("Review", "jou", md(review))
+    private fun tiles() {
+        val l = ArrayList<String>()
+        fun tile(area: String, picture: String, name: String, value: String, under: String, run: List<Double> = emptyList(), color: String = "var(--a)") {
+            l += "<div class='tile $area'><div class='hd'>${icon(picture)}<span>${esc(name)}</span></div><b>$value</b>${if (under.isBlank()) "" else "<div class='d'>$under</div>"}${if (one || run.count { it > 0 } < 2) "" else ReportArt.spark(run.take(if (running) (if (year) LifeLogic.date(today).monthValue else gone) else run.size), color)}</div>"
+        }
+        if (focus > 0) tile("cal", "study", "Studied", esc(LifeLogic.minutes(focus)), if (one) many(facts.sumOf { it.sessions }, "session") else change(focus.toDouble(), prev?.sumOf { it.focusMin }?.toDouble()), groups.map { g -> g.sumOf { it.focusMin }.toDouble() })
+        if (cards > 0) tile("cal", "spark", "Flashcards", LifeLogic.money(cards.toDouble()), "${right * 100 / cards}% remembered", groups.map { g -> g.sumOf { it.cards }.toDouble() })
+        if (done > 0) tile("cal", "check", "Tasks finished", "$done", change(done.toDouble(), prev?.let { done(it) }?.toDouble()), groups.map { done(it).toDouble() })
+        if (parts.money && spent > 0) tile("mon", "money", "Spent", esc(LifeLogic.cash(spent)), if (one) many(first.life.tx.count { it.kind == Tx.EXPENSE }, "payment") else change(spent, prev?.sumOf { it.life.spent }, less = true), groups.map { g -> g.sumOf { it.life.spent } })
+        if (parts.money && earned > 0) tile("mon", "money", "Received", esc(LifeLogic.cash(earned)), if (one || spent <= 0) "" else if (earned >= spent) "${esc(LifeLogic.cash(earned - spent))} left over" else "${esc(LifeLogic.cash(spent - earned))} less than spent")
+        if (moods.isNotEmpty()) { val m = moods.average(); tile("jou", "journal", if (one) "Mood" else "Mood on average", "<span style='display:flex;align-items:center;gap:8px'>${ReportArt.face(Math.round(m).toInt())}${esc(LifeLogic.moodWords[Math.round(m).toInt().coerceIn(1, 5)])}</span>", if (one) "" else "${f(m)} of 5, from ${many(moods.size, "day")}") }
+        if (trackers.isNotEmpty() && !one) { val kept = trackers.filter { it.first.tag != "SCALE" }.map { (t, m) -> (from..minOf(to, today)).count { LifeLogic.trackerMet(t, m[it]) }.toDouble() / gone }
+            if (kept.isNotEmpty()) tile("hab", "habits", "Habits kept", "${Math.round(kept.average() * 100)}%", "of the days, over ${many(kept.size, "habit")}") }
+        if (entries.isNotEmpty()) tile("jou", "journal", if (one) "Written" else "Days written about", if (one) many(entries.sumOf { LifeDay.words(it.body) }, "word") else "${entries.size}", if (one) "" else "%,d words".format(Locale.US, entries.sumOf { LifeDay.words(it.body) }), if (year) groups.map { g -> g.count { it.life.journal?.body?.isNotBlank() == true }.toDouble() } else emptyList())
+        facts.sumOf { it.photos.size }.let { if (it > 0 && l.size < 8) tile("jou", "photo", "Photos", "$it", "") }
+        if (l.isNotEmpty()) out.append("<div class='tiles'>").append(l.take(8).joinToString("")).append("</div>")
+    }
 
-        // ---- time ----
-        val proj = facts.flatMap { it.byProject }.groupBy { it.name }.map { (n, l) -> Triple(n, l.sumOf { it.minutes }.toDouble(), hex(l.first().color)) }.sortedByDescending { it.second }
-        val min = { v: Double -> LifeLogic.minutes(v.toLong()) }
-        val time = buildString {
-            if (one) append(ribbon(d)) else if (kind == "WEEK") append(week(facts))
+    private fun written() {
+        val r = review ?: return
+        val three = listOf(Triple("Went well", "star", r.wins) to "cal", Triple("To watch", "eye", r.watch) to "hab", Triple("Next", "next", r.next) to "mon").filter { it.first.third.isNotEmpty() }
+        if (three.isEmpty() && r.moment.isBlank() && r.patterns.isEmpty()) return
+        out.append("<section class='home'><h2><span class='dot'>${icon("spark")}</span>The $noun in words</h2>")
+        if (three.isNotEmpty()) out.append("<div class='trio'>" + three.joinToString("") { (t, a) -> "<div class='$a'><h3>${icon(t.second)}${t.first}</h3>${points(t.third)}</div>" } + "</div>")
+        if (r.moment.isNotBlank()) out.append("<div class='moment'>${icon("flag")}<div><h3>The moment</h3><p>${esc(r.moment)}</p></div></div>")
+        if (r.patterns.isNotEmpty()) out.append("<div class='box'><h3>What went together</h3>${points(r.patterns)}</div>")
+        out.append("</section>")
+    }
+
+    /** The whole period in one picture: a day's strip, a week's calendar, a month's days, a year's months. */
+    private fun glance() {
+        if (facts.all { it.isEmpty }) return
+        when {
+            one -> section("cal", "clock", "The day from 0 to 24", whole = true) { box("", ReportArt.strip(first, full), "wide") }
+            week -> section("cal", "plans", "The week", whole = true) { box("", ReportArt.week(facts, full), "wide") }
+            month -> section("cal", "plans", "The month at a glance", "Darker means more study. The face is how the day felt" + (if (offs.isNotEmpty()) ", and an outline marks a day off." else "."), whole = true) { box("", ReportArt.month(facts, today, full), "wide") }
+            else -> {
+                val top = facts.maxOf { it.focusMin }.coerceAtLeast(1).toDouble(); val by = facts.associateBy { it.day }
+                fun months(cls: (DayFacts) -> String) = "<div class='months'>" + (1..12).joinToString("") { m -> val d = LifeLogic.date(from).withMonth(m); "<div><p>${esc(mon(d))}</p>${ReportArt.mini(d) { x -> by[x]?.takeIf { x <= today }?.let(cls) ?: "hx" }}</div>" } + "</div>"
+                fun key(a: String, cls: List<String>, b: String) = "<div class='key'>${esc(a)} " + cls.joinToString("") { "<svg viewBox='0 0 12 12'><rect width='11' height='11' rx='2.5' class='$it'/></svg>" } + " ${esc(b)}</div>"
+                section("cal", "plans", "The year in days") {
+                    if (focus > 0) box("Study", months { "h${ReportArt.shade(it.focusMin / top)}" } + key("none", (0..4).map { "h$it" }, LifeLogic.minutes(top.toLong())), "wide")
+                    if (moods.size > 6) box("Mood", months { mood(it)?.let { m -> "m${m.toInt().coerceIn(1, 5)}" } ?: "h0" } + key(LifeLogic.moodWords[1], (1..5).map { "m$it" }, LifeLogic.moodWords[5]), "wide")
+                }
+            }
+        }
+    }
+
+    // ---- study ----
+
+    /** The projects with their time, most first, each in its own colour; two of the same colour are told apart. */
+    private val projects: List<Piece> = run {
+        val all = facts.flatMap { it.byProject }.groupBy { it.name }.map { (n, l) -> Triple(n, l.sumOf { it.minutes }.toDouble(), hex(l.first().color)) }.filter { it.second > 0 }.sortedByDescending { it.second }
+        val used = HashSet<String>(); val free = (1..8).map { "var(--s$it)" }.toMutableList(); val keep = if (all.size <= 7) all else all.take(6)
+        val l = keep.map { (n, v, c) -> Piece(n, v, if (used.add(c)) c else free.removeAt(0)) }
+        if (keep.size == all.size) l else l + Piece("Other projects", all.drop(6).sumOf { it.second }, "var(--other)")
+    }
+    /** Long times without their minutes: "387 h". */
+    private fun min(v: Double) = if (v >= 6000) "${Math.round(v / 60)} h" else LifeLogic.minutes(Math.round(v))
+    private fun pie(parts: List<Piece>, big: String, small: String, unit: (Double) -> String) = "<div class='pie'>${ReportArt.donut(parts, big, small)}<div class='rest'><table class='list'>" + parts.joinToString("") { "<tr><td><i style='background:${it.color}'></i>${esc(it.name)}</td><td class='n'>${esc(unit(it.value))}</td></tr>" } + "</table></div></div>"
+
+    private fun study() {
+        val best = facts.maxBy { it.focusMin }
+        val say = if (focus <= 0) "" else listOfNotNull(many(facts.sumOf { it.sessions }, "session"), facts.sumOf { it.breakMin }.takeIf { it > 0 }?.let { "${LifeLogic.minutes(it)} of breaks" }, if (one) null else "${LifeLogic.minutes(focus / studied.coerceAtLeast(1))} on a study day", if (one || studied < 2) null else "longest day ${date(best.day)} with ${LifeLogic.minutes(best.focusMin)}", facts.flatMap { it.notes }.distinctBy { it.first }.size.takeIf { year && it > 0 }?.let { many(it, "note") + " written or changed" }).joinToString(", ") + "."
+        section("cal", "study", "Study", say) {
             if (!one) {
-                val groups = if (kind == "YEAR") facts.groupBy { LifeLogic.date(it.day).monthValue }.values.toList() else facts.map { listOf(it) }
-                append(bars(groups.map { g -> val x = LifeLogic.date(g[0].day); val sum = g.sumOf { it.focusMin }
-                    Col(if (kind == "YEAR") x.month.getDisplayName(TextStyle.SHORT, Locale.getDefault()) else if (kind == "WEEK") x.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()) else "${x.dayOfMonth}",
-                        proj.map { p -> g.flatMap { it.byProject }.filter { it.name == p.first }.sumOf { it.minutes }.toDouble() to p.third }, (if (kind == "YEAR") x.month.getDisplayName(TextStyle.FULL, Locale.getDefault()) else LifeLogic.dayLabel(g[0].day)) + ": " + LifeLogic.minutes(sum)) }, ::axisMin, if (kind == "MONTH") 5 else 1))
-                if (kind == "YEAR") append(heat(facts.filter { it.day <= today }.ifEmpty { facts }, { it.focusMin.toDouble() }) { "${LifeLogic.dayLabel(it.day)}: ${LifeLogic.minutes(it.focusMin)}" })
+                val named = projects.map { it.name }.toSet()
+                val cols = groups.map { g -> val by = g.flatMap { it.byProject }; ReportArt.Col(name(g), projects.map { p -> by.filter { if (p.name == "Other projects") it.name !in named else it.name == p.name }.sumOf { it.minutes }.toDouble() to p.color }) }
+                box(if (year) "Month by month" else "Day by day", ReportArt.bars(cols, ReportArt::axisMin, everyWide, tops = !month || paper, say = if (year) { v -> "${Math.round(v / 60)}h" } else ::clock, w = if (month) full else ReportArt.W) + if (projects.size > 1) ReportArt.legend(projects.map { it.name to it.color }) else "", if (month) "wide" else "")
             }
-            if (proj.isNotEmpty()) append("<h3>By project</h3>" + rows(proj, min))
-            val tasks = facts.flatMap { it.byTask }.groupBy { it.name }.map { (n, l) -> Triple(n, l.sumOf { it.minutes }.toDouble(), hex(l.first().color)) }.sortedByDescending { it.second }
-            if (tasks.isNotEmpty()) append("<h3>By task</h3>" + rows(tasks.take(12), min))
-            if (one && d.blocks.isNotEmpty()) append("<h3>Hour by hour</h3><table class='list'>" + d.blocks.joinToString("") { "<tr><td class='t'>${hm(it.start)} to ${hm(it.end)}</td><td><i style='background:${hex(it.color)}'></i>${esc(it.title)} <span class='mute'>${esc(it.sub)}</span></td><td class='n'>${LifeLogic.minutes(it.focus.toLong())}</td></tr>" } + "</table>")
-            val logs = facts.flatMap { it.timeLogs }.groupBy { it.name }.map { (n, l) -> Triple(n, l.sumOf { it.minutes }.toDouble(), hex(l.first().color)) }.sortedByDescending { it.second }
-            if (logs.isNotEmpty()) append("<h3>Tracked time</h3>" + rows(logs, min))
-        }
-        card("Time", "cal", time, if (focus > 0) "${many(facts.sumOf { it.sessions }, "session")}, ${LifeLogic.minutes(facts.sumOf { it.breakMin })} of breaks" + (if (!one) ", ${LifeLogic.minutes(focus / facts.count { it.focusMin > 0 }.coerceAtLeast(1))} on a study day" else "") else "")
-
-        // ---- study ----
-        fun list(l: List<String>) = l.joinToString("") { "<p class='li'>${esc(it)}</p>" }
-        val study = buildString {
-            if (cards > 0 && !one) append("<h3>Flashcards a day</h3>" + bars(facts.map { x -> Col("${LifeLogic.date(x.day).dayOfMonth}", listOf(x.cardsRight.toDouble() to "var(--s3)", (x.cards - x.cardsRight).toDouble() to "var(--s2)"), "${LifeLogic.dayLabel(x.day)}: ${x.cards} cards, ${x.cardsRight} right") }.takeIf { it.size <= 31 }.orEmpty(), { "${it.toInt()}" }, if (facts.size > 7) 5 else 1) + (if (facts.size <= 31) legend(listOf("Remembered" to "var(--s3)", "Forgotten" to "var(--s2)")) else ""))
-            facts.flatMap { it.studyDone }.let { if (it.isNotEmpty()) append("<h3>Finished, ${it.size}</h3>" + list(it.take(30))) }
-            facts.flatMap { it.notes }.distinctBy { it.first }.let { if (it.isNotEmpty()) append("<h3>Notes written or changed, ${it.size}</h3>" + list(it.take(20).map { n -> n.second })) }
-            facts.flatMap { it.kpis }.let { if (it.isNotEmpty()) append("<h3>Your measures</h3>" + list(it.take(30))) }
-            facts.flatMap { it.mistakes }.let { if (it.isNotEmpty()) append("<h3>Mistakes noted, ${it.size}</h3>" + list(it.take(20))) }
-        }
-        card("Study", "cal", study)
-
-        // ---- plans ----
-        val plans = facts.flatMap { it.life.tasks }
-        if (plans.isNotEmpty()) card("Plans", "cal", if (one || plans.size <= 25) plans.joinToString("", "<table class='list'>", "</table>") { p -> "<tr><td class='t'>${if (one) p.at?.let { TimeBlocks.at(it) } ?: "" else LifeLogic.date(p.day!!).let { "${it.dayOfMonth}/${it.monthValue}" }}</td><td class='${if (p.flag) "done" else ""}'>${esc(p.title)}</td><td class='n mute'>${if (p.kind == LifeKind.EVENT) "event" else if (p.flag) "done" else "open"}</td></tr>" }
-            else "<p>${plans.count { it.kind == LifeKind.TASK && it.flag }} of ${plans.count { it.kind == LifeKind.TASK }} tasks done, ${plans.count { it.kind == LifeKind.EVENT }} events.</p>")
-
-        // ---- money ----
-        val inTx = tx.filter { it.day in from..to }
-        val money = buildString {
-            if (inTx.isEmpty()) return@buildString
-            if (!one) { val groups = if (kind == "YEAR") facts.groupBy { LifeLogic.date(it.day).monthValue }.values.toList() else facts.map { listOf(it) }
-                append(bars(groups.map { g -> val x = LifeLogic.date(g[0].day); val v = g.sumOf { it.life.spent }; val waste = LifeLogic.wasted(tx, g.first().day, g.last().day).coerceAtMost(v)
-                    Col(if (kind == "YEAR") x.month.getDisplayName(TextStyle.SHORT, Locale.getDefault()) else if (kind == "WEEK") x.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()) else "${x.dayOfMonth}", listOf(v - waste to "var(--s1)", waste to "var(--s2)"),
-                        (if (kind == "YEAR") x.month.getDisplayName(TextStyle.FULL, Locale.getDefault()) else LifeLogic.dayLabel(g[0].day)) + ": spent ${LifeLogic.money(v)}" + if (waste > 0) ", ${LifeLogic.money(waste)} wasted" else "") }, ::axisMoney, if (kind == "MONTH") 5 else 1))
-                if (inTx.any { it.waste }) append(legend(listOf("Spent" to "var(--s1)", "Wasted" to "var(--s2)"))) }
-            val by = LifeLogic.byCategory(items, tx, from, to).map { it.first to it.third }.filter { it.second > 0 }.sortedByDescending { it.second }
-            val shown = if (by.size <= 8) by else by.take(7) + ("Other" to by.drop(7).sumOf { it.second })
-            if (shown.isNotEmpty()) append("<h3>Where it went</h3>" + rows(shown.mapIndexed { i, (n, v) -> Triple(n, v, if (n == "Other") "var(--other)" else "var(--s${i % 8 + 1})") }) { LifeLogic.money(it) })
-            val av = LifeLogic.avoidable(tx, from, to); val wa = LifeLogic.wasted(tx, from, to)
-            if (av > 0 || wa > 0) append("<p class='callout'>${listOfNotNull(if (av > 0) "${LifeLogic.money(av)} avoidable" else null, if (wa > 0) "${LifeLogic.money(wa)} wasted" else null).joinToString(", ")}. A year like this: ${LifeLogic.money(inTx.filter { it.kind == Tx.EXPENSE && !it.excluded && (it.avoidable || it.waste) }.sumOf { it.amount } / gone * 365)}.</p>")
-            val list = if (one) inTx else inTx.filter { it.kind == Tx.EXPENSE && !it.excluded }.sortedByDescending { it.amount }.take(8)
-            append((if (one) "<h3>Transactions</h3>" else "<h3>Biggest payments</h3>") + list.joinToString("", "<table class='list'>", "</table>") { t -> "<tr><td>${esc(listOf(if (t.kind == Tx.TRANSFER) "Transfer" else LifeLogic.categoryPath(cats, t.categoryId).ifBlank { "Uncategorised" }, t.note, t.person).filter { it.isNotBlank() }.joinToString(" · "))}</td><td class='n'>${if (t.kind == Tx.INCOME) "+" else if (t.kind == Tx.EXPENSE) "-" else ""}${LifeLogic.money(t.amount)}</td></tr>" })
-            if (kind == "MONTH") items.filter { it.kind == LifeKind.BUDGET && it.tag == "MONTH" }.let { bs -> if (bs.isNotEmpty()) append("<h3>Budgets</h3><table class='rows'>" + bs.joinToString("") { x -> val s = LifeLogic.spent(tx, x.ref?.let { r -> LifeLogic.childrenOf(cats.values.toList(), r) }, from, to); val p = if (x.amount > 0) s / x.amount * 100 else 0.0
-                "<tr><td class='name'>${esc(x.title.ifBlank { x.ref?.let { r -> cats[r]?.title } ?: "Overall" })}</td><td class='bar'><b style='width:${f(p.coerceIn(1.0, 100.0))}%;background:var(${if (p > 100) "--bad" else "--s1"})'></b></td><td class='n'>${LifeLogic.money(s)} of ${LifeLogic.money(x.amount)}${if (p > 100) ", over" else ""}</td></tr>" } + "</table>") }
-        }
-        card("Money", "mon", money, if (inTx.isNotEmpty()) "Balance now ${LifeLogic.money(LifeLogic.total(items, tx))}" else "")
-        facts.flatMap { it.life.bills }.filter { it.day != null && it.day > today }.let { if (it.isNotEmpty()) card("Still to pay", "mon", list(it.map { x -> "${x.title}, ${LifeLogic.money(x.amount)}, ${LifeLogic.dayLabel(x.day)}" })) }
-
-        // ---- habits ----
-        val habits = buildString {
-            val lines = items.filter { it.kind == LifeKind.TRACKER }.mapNotNull { t ->
-                val logs = items.filter { it.kind == LifeKind.TRACK && it.ref == t.id }; val v = facts.map { LifeLogic.trackerDay(t, logs, it.day) }; val have = v.filterNotNull(); if (have.isEmpty()) return@mapNotNull null
-                val top = have.max().takeIf { it > 0 } ?: 1.0
-                val spark = if (one || facts.size > 31) "" else "<svg class='spark' style='width:${if (facts.size <= 7) 56 else 100}px' viewBox='0 0 ${facts.size * 6} 20' preserveAspectRatio='none'>" + v.mapIndexed { i, x -> val h = maxOf((x ?: 0.0) / top * 19, 1.5); "<rect x='${i * 6}' y='${f(20 - h)}' width='4' height='${f(h)}' rx='1' class='${if (x == null || x == 0.0) "h0" else "hab1"}'/>" }.joinToString("") + "</svg>"
-                "<tr><td>${esc(t.title)}</td><td>$spark</td><td class='n'>${esc(if (one) LifeLogic.trackerValue(t, have[0]) + (if (t.amount > 0) " of ${LifeLogic.trackerValue(t, t.amount)}" else "") else if (t.tag == "YESNO") "${have.count { it > 0 }} yes" else if (t.tag == "SCALE" || t.tag == "AMOUNT") "avg ${LifeLogic.trackerValue(t, Math.round(have.average() * 10) / 10.0)}" else LifeLogic.trackerValue(t, have.sum()))}</td><td class='n mute'>${if (one) "" else many(have.size, "day")}</td></tr>"
+            if (projects.size > 1) box("Where the time went", pie(projects, if (focus >= 6000) "${Math.round(focus / 60.0)} h" else shortMin(focus.toDouble()), "studied", ::min))
+            if (month || year) { val h = hours(); box("When you study", ReportArt.hours(h) + strongest(h)) }
+            val tasks = facts.flatMap { it.byTask }.groupBy { it.name }.map { (n, l) -> Piece(LifeText.plain(n), l.sumOf { it.minutes }.toDouble(), "var(--s1)") }.filter { it.value > 0 }.sortedByDescending { it.value }
+            if (tasks.isNotEmpty() && !(one && tasks.size == 1)) box("Most time on", ReportArt.rows(tasks.take(8), unit = ::min))
+            if (one && first.blocks.isNotEmpty()) box("Hour by hour", first.blocks.joinToString("", "<table class='list'>", "</table>") { "<tr><td class='t'>${ReportArt.hm(it.start)} to ${ReportArt.hm(it.end)}</td><td><i style='background:${hex(it.color)}'></i>${esc(LifeText.plain(it.title))}</td><td class='n'>${LifeLogic.minutes(it.focus.toLong())}</td></tr>" }, "long")
+            val logged = facts.flatMap { it.timeLogs }.groupBy { it.name }.map { (n, l) -> Piece(n, l.sumOf { it.minutes }.toDouble(), hex(l.first().color)) }.filter { it.value > 0 }.sortedByDescending { it.value }
+            if (logged.isNotEmpty() && !one) box("Other time you tracked", ReportArt.rows(logged.take(8), unit = ::min))
+            if (cards > 0 && !one) box("Flashcards", ReportArt.bars(groups.map { g -> val r = g.sumOf { it.cardsRight }; ReportArt.Col(name(g), listOf(r.toDouble() to "var(--s3)", (g.sumOf { it.cards } - r).toDouble() to "var(--s2)")) }, { "${it.toInt()}" }, every, 90.0) + ReportArt.legend(listOf("Remembered" to "var(--s3)", "Forgotten" to "var(--s2)")))
+            val fin = facts.flatMap { it.studyDone }
+            if (fin.isNotEmpty()) {
+                val by = fin.groupBy { it.project.ifBlank { "No project" } }.entries.sortedByDescending { it.value.size }
+                if (year) box("Tasks finished", ReportArt.rows(by.take(8).map { (n, l) -> Piece(n, l.size.toDouble(), hex(l[0].color)) }) { "${it.toInt()}" })
+                else { var left = if (month) 30 else 40; box("Finished", by.joinToString("", "<div class='cols'>", "</div>") { (n, l) -> val shown = l.take(left); left -= shown.size; if (shown.isEmpty()) "" else "<div class='${if (shown.size <= 12) "grp" else ""}'><h4>${esc(n)}, ${l.size}</h4>" + shown.joinToString("") { "<p class='pt ok'>${icon("check")}${esc(LifeText.plain(it.title))}</p>" } + "</div>" } + more(fin.size, if (month) 30 else 40), "wide long") }
             }
-            if (lines.isNotEmpty()) append("<table class='list'>" + lines.joinToString("") + "</table>")
-            val wars = items.filter { it.kind == LifeKind.BADHABIT && it.tag == "ACTIVE" }
-            if (wars.isNotEmpty()) append("<h3>War mode</h3><table class='list'>" + wars.joinToString("") { h -> val l = facts.flatMap { it.warlogs }.filter { it.ref == h.id }; val s = facts.flatMap { it.life.slips }.count { it.ref == h.id }
-                "<tr><td>${esc(h.title)}</td><td class='n'>${LifeLogic.runDays(h)} clean days</td><td class='n mute'>${listOfNotNull(l.count { it.tag == "WIN" }.takeIf { it > 0 }?.let { "$it resisted" }, l.count { it.tag == "URGE" }.takeIf { it > 0 }?.let { many(it, "urge") }, s.takeIf { it > 0 }?.let { "$it slip${if (it == 1) "" else "s"}" }).joinToString(", ")}</td></tr>" } + "</table>")
+            val notes = facts.flatMap { it.notes }.distinctBy { it.first }.map { it.second }; val some = if (month) 10 else 14
+            if (notes.isNotEmpty() && !year) box("Notes written or changed, ${notes.size}", points(notes.take(some)) + more(notes.size, some))
+            val kpis = facts.flatMap { it.kpis }; if (kpis.isNotEmpty() && !year) box("Your measures", points(kpis.takeLast(16)))
+            val mistakes = facts.flatMap { it.mistakes }; if (mistakes.isNotEmpty()) box("Mistakes to learn from, ${mistakes.size}", points(mistakes.take(some)) + more(mistakes.size, some))
         }
-        card("Habits", "hab", habits)
-        if (!one) patterns(facts, items).let { if (it.isNotEmpty()) card("Patterns", "hab", list(it), "Things that went together. That does not say which caused which.") }
+    }
+    private fun shortMin(v: Double) = if (v < 60) "${v.toInt()} min" else clock(v)
+    private fun clock(v: Double) = "${(v / 60).toInt()}:%02d".format((v % 60).toInt())
 
-        // ---- journal ----
-        val journal = buildString {
-            if (moods.size > 1) append("<h3>Mood</h3>" + if (facts.size <= 31) bars(facts.map { x -> val m = x.life.journal?.amount ?: 0.0; Col("${LifeLogic.date(x.day).dayOfMonth}", listOf(m to "var(--s7)"), LifeLogic.dayLabel(x.day) + ": " + (if (m > 0) LifeLogic.moodWords[m.toInt().coerceIn(0, 5)] else "no mood")) }, { f(it).removeSuffix(".0") }, if (facts.size > 7) 5 else 1) else heat(facts.filter { it.day <= today }.ifEmpty { facts }, { it.life.journal?.amount ?: 0.0 }) { x -> LifeLogic.dayLabel(x.day) + ": " + (x.life.journal?.amount?.takeIf { it > 0 }?.let { LifeLogic.moodWords[it.toInt().coerceIn(0, 5)] } ?: "no mood") })
-            facts.mapNotNull { it.life.journal }.filter { it.body.isNotBlank() }.let { l -> if (l.isNotEmpty() && kind != "YEAR") l.forEach { e ->
-                if (!one) append("<h3>${esc(LifeLogic.dayLabel(e.day))}</h3>")
-                LifeSections.of(e.body).ifEmpty { listOf(null) }.forEach { s -> val t = s?.let { LifeSections.text(e.body, it) } ?: e.body; if (s != null && s.title.isNotBlank()) append("<h4>${esc(s.title)}</h4>"); append("<p>${esc(if (one || kind == "WEEK") t else t.take(500)).replace("\n", "<br>")}</p>") }
-            } else if (l.isNotEmpty()) append("<p>${l.size} ${if (l.size == 1) "entry" else "entries"}.</p>") }
-            facts.flatMap { it.photos }.take(if (one) 12 else 9).mapNotNull { p -> photo(p.url)?.let { "<figure><img src='$it' alt=''><figcaption>${esc(p.title)}</figcaption></figure>" } }.let { if (it.isNotEmpty()) append("<div class='photos'>" + it.joinToString("") + "</div>") }
-        }
-        card("Journal", "jou", journal)
-        val folk = LifePeople.people(items).map { p -> p to facts.count { x -> (listOfNotNull(x.life.journal?.body) + x.life.tasks.map { it.title } + x.photos.map { it.title }).any { LifePeople.isAbout(it, p, LifePeople.people(items)) } || x.life.tx.any { LifePeople.isAbout(it, p, LifePeople.people(items)) } } }.filter { it.second > 0 }.sortedByDescending { it.second }
-        if (folk.isNotEmpty()) card("People", "jou", "<p>" + folk.take(20).joinToString(", ") { (p, n) -> esc(p.title) + if (one) "" else " (${n} day${if (n == 1) "" else "s"})" } + "</p>")
-        facts.flatMap { it.life.birthdays }.let { if (it.isNotEmpty()) card("Birthdays", "jou", list(it.map { p -> p.title })) }
-        val saved = facts.flatMap { it.quotes }.map { "<blockquote>${esc(it.body)}${if (it.title.isBlank()) "" else "<cite>${esc(it.title)}</cite>"}</blockquote>" } + facts.flatMap { it.books }.map { "<p class='li'>Book: ${esc(it.title)}</p>" } + facts.flatMap { it.finds }.map { "<p class='li'>${esc(it.title.ifBlank { it.url })}</p>" }
-        if (saved.isNotEmpty()) card("Saved", "jou", saved.take(30).joinToString(""))
-        if (offs.isNotEmpty() && !one) card("Days off", "off", list(offs.map { "${LifeLogic.dayLabel(it.day)}: ${it.off}" }))
-        return page(sb.toString(), dark)
+    /** Minutes of study for every weekday (from Monday) and hour. */
+    private fun hours(): Array<LongArray> {
+        val a = Array(7) { LongArray(24) }
+        facts.forEach { d -> val w = LifeLogic.date(d.day).dayOfWeek.value - 1
+            d.blocks.filter { it.kind == "focus" }.forEach { b -> for (h in b.start / 60..((b.end - 1) / 60).coerceAtMost(23)) { val s = maxOf(b.start, h * 60); val e = minOf(b.end, h * 60 + 60); a[w][h] += (e - s - b.breaks.sumOf { r -> (minOf(r.last, e) - maxOf(r.first, s)).coerceAtLeast(0) }).coerceAtLeast(0).toLong() } } }
+        return a
+    }
+    private fun strongest(a: Array<LongArray>): String {
+        val sum = LongArray(24) { h -> a.sumOf { it[h] } }; val all = sum.sum(); if (all < 120) return ""
+        val at = (0..21).maxBy { h -> sum[h] + sum[h + 1] + sum[h + 2] }; val part = (sum[at] + sum[at + 1] + sum[at + 2]) * 100 / all
+        return "<p class='mute small'>Darker means more. $part% of it was between $at:00 and ${at + 3}:00.</p>"
     }
 
-    private const val LIGHT = "--bg:#f4f4f2;--card:#ffffff;--ink:#191919;--mute:#666666;--line:#e4e4e0;--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--s8:#ec4647;--h0:#e9e9e5;--h1:#cce3fd;--h2:#7fb6f3;--h3:#257de0;--h4:#0e3d7e;--other:#9aa0a6;--bad:#c62828;--good:#1b7a34;--brk:rgba(255,255,255,.55)"
-    private const val DARK = "--bg:#101010;--card:#191919;--ink:#efefef;--mute:#9c9c9c;--line:#333333;--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--s8:#eb6263;--h0:#2a2a2a;--h1:#0e3d7e;--h2:#1f63b4;--h3:#338ced;--h4:#a9d0fb;--other:#7d8288;--bad:#ff8a80;--good:#7bd88f;--brk:rgba(0,0,0,.5)"
+    // ---- plans ----
 
-    private fun page(body: String, dark: Boolean) = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
-:root{${if (dark) DARK else LIGHT};--jou:#7e57c2;--mon:#0b8043;--hab:#e8590c;--cal:#1e6fd9;--off:#00a3a3}
-@media print{:root{$LIGHT}body{background:#fff!important}section,.tile{break-inside:avoid;border:1px solid var(--line)}}
-*{box-sizing:border-box}body{margin:0;padding:14px;background:var(--bg);color:var(--ink);font:15px/1.5 sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;max-width:820px;margin:auto}
-header{background:linear-gradient(120deg,#1e6fd9,#7e57c2 60%,#c2477f);color:#fff;border-radius:20px;padding:20px 18px;margin-bottom:12px}header p{margin:0;opacity:.9}h1{font-size:25px;line-height:1.2;margin:2px 0 0}
-.offchip{display:inline-block;margin-top:10px;background:#fff;color:#006b6b;border-radius:99px;padding:4px 12px;font-weight:600}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:10px;margin-bottom:12px}.tile{background:var(--card);border-radius:16px;padding:12px 14px;border-top:4px solid var(--a)}.tile b{display:block;font-size:21px;line-height:1.25}.tile span{color:var(--mute);font-size:13px}.tile small{font-size:12px;margin-left:6px;font-weight:600}.up{color:var(--good)}.down{color:var(--bad)}
-.jou{--a:var(--jou)}.mon{--a:var(--mon)}.hab{--a:var(--hab)}.cal{--a:var(--cal)}.off{--a:var(--off)}
-section{background:var(--card);border-radius:20px;padding:16px;margin-bottom:12px}h2{font-size:18px;margin:0 0 6px;padding-left:12px;border-left:5px solid var(--a,var(--line));line-height:1.2}h3{font-size:14px;margin:16px 0 6px}h4{font-size:13px;margin:10px 0 2px;color:var(--mute)}p{margin:4px 0}.mute{color:var(--mute);font-size:13px}
-svg{width:100%;max-width:560px;height:auto;display:block;margin:8px 0}svg.spark{height:20px;margin:0}.grid{stroke:var(--line);stroke-width:1}.base{stroke:var(--mute);stroke-width:1}.ax{fill:var(--mute);font-size:10.5px}.track{fill:var(--h0)}.brk{fill:var(--brk)}.offday{fill:#00a3a3;opacity:.16}
-.h0{fill:var(--h0)}.h1{fill:var(--h1)}.h2{fill:var(--h2)}.h3{fill:var(--h3)}.h4{fill:var(--h4)}.hab1{fill:var(--s2)}rect.off{stroke:#00a3a3;stroke-width:2}
-table{border-collapse:collapse;width:100%}td{padding:5px 4px;vertical-align:middle}.list td{border-bottom:1px solid var(--line)}.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.t{white-space:nowrap;color:var(--mute);width:1%;padding-right:10px}.rows .name{width:36%}.rows .bar{width:32%}.bar b{display:block;height:12px;border-radius:0 4px 4px 0}td i,.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px}.done{text-decoration:line-through;color:var(--mute)}
-.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;margin-top:6px}.li{padding-left:14px;position:relative}.li:before{content:"";position:absolute;left:2px;top:.6em;width:5px;height:5px;border-radius:3px;background:var(--mute)}.callout{background:var(--h0);border-radius:12px;padding:10px 12px;margin-top:12px}
-blockquote{margin:8px 0;padding:6px 12px;border-left:3px solid var(--jou);font-style:italic}cite{display:block;font-size:13px;color:var(--mute);font-style:normal}.photos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}figure{margin:0}img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px}figcaption{font-size:12px;color:var(--mute)}
-#tip{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--card);padding:8px 14px;border-radius:12px;font-size:14px;max-width:92%;display:none}@media print{#tip{display:none!important}}
-</style></head><body>$body<div id="tip"></div><script>
-var tip=document.getElementById('tip');function show(e){var g=e.target.closest?e.target.closest('[data-tip]'):null;if(!g){tip.style.display='none';return}tip.textContent=g.getAttribute('data-tip');tip.style.display='block'}
-document.addEventListener('click',show);document.addEventListener('mousemove',show);</script></body></html>"""
+    private fun plans() {
+        val all = facts.flatMap { it.life.tasks }; val tasks = all.filter { it.kind == LifeKind.TASK }; val events = all.filter { it.kind == LifeKind.EVENT }
+        val due = if (parts.money) facts.flatMap { it.life.bills }.filter { it.day != null && it.day > today } else emptyList(); val births = facts.flatMap { f -> f.life.birthdays.map { it to f.day } }
+        section("cal", "plans", "Plans", if (tasks.isEmpty()) "" else "${tasks.count { it.flag }} of ${many(tasks.size, "task")} done.") {
+            val timed = all.any { it.at != null }
+            fun line(p: LifeItem) = "<tr>${if (one && !timed) "" else "<td class='t'>${if (one) p.at?.let { TimeBlocks.at(it) } ?: "" else esc(date(p.day!!))}</td>"}<td class='${if (p.flag) "done" else ""}'>${esc(LifeText.plain(p.title))}</td><td class='n state'>${if (p.kind == LifeKind.EVENT) (if (one) "event" else p.at?.let { TimeBlocks.at(it) } ?: "") else if (p.flag) "done" else if (p.day!! < today) "not done" else "to do"}</td></tr>"
+            val max = if (one) 40 else if (year) 24 else 18; val seen = if (year) events.filter { it.at == null }.distinctBy { it.id } else events
+            if (seen.isNotEmpty()) box(if (year) "Whole days" else "Events", seen.take(max).joinToString("", "<table class='list'>", "</table>") { line(it) } + more(seen.size, max), "long")
+            if (tasks.isNotEmpty() && !year) box("Tasks", tasks.sortedWith(compareBy<LifeItem> { it.flag }.thenBy { it.day }).take(max).joinToString("", "<table class='list'>", "</table>") { line(it) } + more(tasks.size, max), "long")
+            if (year && events.isNotEmpty()) box("Events", ReportArt.bars(groups.map { g -> ReportArt.Col(name(g), listOf(g.sumOf { x -> x.life.tasks.count { it.kind == LifeKind.EVENT } }.toDouble() to "var(--s7)")) }, { "${it.toInt()}" }, height = 90.0))
+            if (year && tasks.isNotEmpty()) box("Tasks done", ReportArt.bars(groups.map { g -> ReportArt.Col(name(g), listOf(g.sumOf { x -> x.life.tasks.count { it.kind == LifeKind.TASK && it.flag } }.toDouble() to "var(--s1)")) }, { "${it.toInt()}" }, height = 90.0))
+            if (due.isNotEmpty()) box("Still to pay", due.take(12).joinToString("", "<table class='list'>", "</table>") { "<tr><td class='t'>${esc(date(it.day!!))}</td><td>${esc(it.title)}</td><td class='n'>${esc(LifeLogic.cash(it.amount))}</td></tr>" })
+            if (births.isNotEmpty()) box("Birthdays", births.take(20).joinToString("", "<table class='list'>", "</table>") { (p, d) -> "<tr><td class='t'>${if (one) icon("cake") else esc(date(d))}</td><td>${esc(p.title)}</td></tr>" })
+            if (offs.isNotEmpty() && !one) box("Days off", if (offs.size <= 6) points(offs.map { "${date(it.day)}: ${it.off}" }) else points(offs.groupBy { it.off!! }.entries.sortedByDescending { it.value.size }.take(10).map { (r, l) -> if (l.size == 1) "${date(l[0].day)}: $r" else "$r: ${many(l.size, "day")}, first on ${date(l[0].day)}" }))
+        }
+    }
+
+    // ---- money ----
+
+    private fun money() {
+        val here = tx.filter { it.day in from..to }; if (here.isEmpty()) return
+        val out = here.filter { it.kind == Tx.EXPENSE && !it.excluded }
+        section("mon", "money", "Money", "Balance now ${LifeLogic.cash(LifeLogic.total(items, tx))}.") {
+            if (earned > 0) box("", "<div class='nums'>" + listOfNotNull(LifeLogic.cash(earned) to "came in", LifeLogic.cash(spent) to "went out", LifeLogic.cash(kotlin.math.abs(earned - spent)) to if (earned >= spent) "left over" else "more out than in").joinToString("") { (v, n) -> "<div><b>${esc(v)}</b><span>$n</span></div>" } + "</div>", "wide")
+            if (month) { val m = YearMonth.from(LifeLogic.date(from)); box("Spent so far, day by day", ReportArt.running(MoneyMath.running(tx, m, today), MoneyMath.running(tx, m.minusMonths(1)), label.substringBefore(' ') to was, "var(--out)", ReportArt::axisMoney, LifeLogic::cash)) }
+            if (week) box("Day by day", ReportArt.bars(groups.map { g -> ReportArt.Col(name(g), listOf(g.sumOf { it.life.spent } to "var(--out)")) }, ReportArt::axisMoney, say = LifeLogic::money))
+            if (year) box("In and out", ReportArt.pairs(groups.map { g -> Triple(name(g), g.sumOf { it.life.earned }, g.sumOf { it.life.spent }) }, "var(--in)", "var(--out)", ReportArt::axisMoney) + ReportArt.legend(listOf("Came in" to "var(--in)", "Went out" to "var(--out)")))
+            val shares = shares(if (year) 8 else 6); if (shares.size > 1) box("Where it went", pie(shares, short(spent), "spent", LifeLogic::cash))
+            val list = if (one) here else out.sortedByDescending { it.amount }.take(8)
+            if (list.isNotEmpty()) box(if (one) "Payments" else "Biggest payments", list.joinToString("", "<table class='list'>", "</table>") { t -> val what = listOf(LifeText.plain(t.note), if (t.kind == Tx.TRANSFER) "Transfer" else LifeLogic.categoryPath(cats, t.categoryId), t.person).filter { it.isNotBlank() }
+                "<tr>${if (one) "" else "<td class='t'>${esc(date(t.day))}</td>"}<td>${esc(what.firstOrNull() ?: "No note")}${if (what.size > 1) " <span class='mute small'>${esc(what.drop(1).joinToString(", "))}</span>" else ""}</td><td class='n'>${if (t.kind == Tx.INCOME) "+" else ""}${esc(LifeLogic.cash(t.amount))}</td></tr>" })
+            if (month) { val b = MoneyMath.budgets(items, tx, minOf(to, today)).filter { it.item.tag == "MONTH" }
+                if (b.isNotEmpty()) box("Budgets", b.take(8).joinToString("", "<table class='rows'>", "</table>") { "<tr><td class='name'>${esc(it.name)}</td><td class='bar'><b style='width:${f((it.used * 100.0).coerceIn(1.5, 100.0))}%;background:var(${if (it.used > 1) "--bad" else "--in"})'></b></td><td class='n'>${esc(LifeLogic.cash(it.spent))} of ${esc(LifeLogic.cash(it.limit))}${if (it.used > 1) " <span class='over'>over</span>" else ""}</td></tr>" }) }
+            val with = here.filter { it.person.isNotBlank() && it.kind != Tx.TRANSFER }.groupBy { it.person.trim().removePrefix("@") }.map { (n, l) -> Triple(n, l.filter { it.kind == Tx.EXPENSE }.sumOf { it.amount }, l.filter { it.kind == Tx.INCOME }.sumOf { it.amount }) }.sortedByDescending { it.second + it.third }
+            if (with.isNotEmpty() && !one) box("With people", with.take(6).joinToString("", "<table class='list'>", "</table>") { (n, a, b) -> "<tr><td>${esc(n)}</td><td class='n'>${listOfNotNull(if (a > 0) esc(LifeLogic.cash(a)) + " paid" else null, if (b > 0) esc(LifeLogic.cash(b)) + " received" else null).joinToString(", ")}</td></tr>" })
+            val av = LifeLogic.avoidable(tx, from, to); val wa = LifeLogic.wasted(tx, from, to); val both = out.filter { it.avoidable || it.waste }.sumOf { it.amount }
+            if (both > 0) box("", "<div class='call'>${esc(listOfNotNull(if (av > 0) "${LifeLogic.cash(av)} could have been avoided" else null, if (wa > 0) "${LifeLogic.cash(wa)} was wasted" else null).joinToString(" and "))}.${if (gone >= 7) " Over a year that would be ${esc(LifeLogic.cash(Math.round(both / gone * 365).toDouble()))}." else ""}</div>", "wide")
+        }
+    }
+    private fun short(v: Double) = if (v < 10_000) LifeLogic.cash(Math.round(v).toDouble()) else LifeLogic.sign + ReportArt.axisMoney(v)
+
+    /** Spending by main category: the biggest [n] in their own colours, the rest together in grey. */
+    private fun shares(n: Int): List<Piece> {
+        val rows = LifeLogic.byCategory(items, tx, from, to).filter { it.third > 0 }; val keep = if (rows.size <= n + 1) rows else rows.take(n); val used = HashSet<Int>()
+        val l = keep.map { (name, id, v) -> var c = MoneyLook.of(cats[id], cats).color; if (c >= 0 && !used.add(c)) { c = (0..7).firstOrNull { it !in used } ?: c; used += c }; Piece(name, v, if (c < 0) "var(--other)" else "var(--s${c % 8 + 1})") }
+        return if (keep.size == rows.size) l else l + Piece("Everything else", rows.drop(n).sumOf { it.third }, "var(--other)")
+    }
+
+    // ---- habits ----
+
+    private fun habits() {
+        val end = minOf(to, today); val days = facts.map { it.day }
+        /** How far a value goes towards what the day should have. */
+        fun part(t: LifeItem, v: Double?, top: Double): Double? = when { v == null -> null; t.tag == "YESNO" -> if (v > 0) 1.0 else 0.0; t.tag == "SCALE" -> (v / 10).coerceIn(0.05, 1.0); t.amount > 0 -> (v / t.amount).coerceIn(0.0, 1.0); else -> v / top }
+        val kept = if (one) null else trackers.filter { it.first.tag != "SCALE" }.map { (t, m) -> t to days.count { it <= today && LifeLogic.trackerMet(t, m[it]) } }.maxByOrNull { it.second }?.takeIf { it.second > 0 }
+        section("hab", "habits", "Habits", kept?.let { (t, n) -> "Best kept: ${t.title}, on $n of ${many(gone, "day")}." }.orEmpty()) {
+            if (one) box("", trackers.joinToString("", "<div class='rings'>", "</div>") { (t, m) -> val v = m[from]; val p = part(t, v, v ?: 1.0) ?: 0.0
+                "<div>${ReportArt.ring(p, ink(t), if (t.tag == "YESNO") (if ((v ?: 0.0) > 0) "Yes" else "No") else if (t.tag == "SCALE") "${v?.toInt() ?: 0}" else "${Math.round(p * 100)}%")}<div><b>${esc(t.title)}</b><span class='mute small'>${esc(if (t.tag == "YESNO" || t.tag == "SCALE" || t.amount <= 0) LifeLogic.trackerValue(t, v ?: 0.0) else (if (t.tag == "COUNT" || t.tag == "AMOUNT") LifeLogic.money(v ?: 0.0) else LifeLogic.trackerValue(t, v ?: 0.0)) + " of " + LifeLogic.trackerValue(t, t.amount))}</span></div></div>" }.takeIf { trackers.isNotEmpty() }.orEmpty(), "wide")
+            else if (trackers.isNotEmpty()) {
+                val rows = trackers.take(12).map { (t, m) -> val top = m.filterKeys { it in from..to }.values.maxOrNull()?.takeIf { it > 0 } ?: 1.0; val met = days.count { it <= today && LifeLogic.trackerMet(t, m[it]) }
+                    val cells = if (year) groups.map { g -> val l = g.filter { it.day <= today }; if (l.isEmpty()) null else if (t.tag == "SCALE") l.mapNotNull { m[it.day] }.takeIf { it.isNotEmpty() }?.average()?.div(10) else l.count { LifeLogic.trackerMet(t, m[it.day]) }.toDouble() / l.size } else days.map { part(t, m[it], top) }
+                    ReportArt.HabitRow(t.title, ink(t), cells, if (t.tag == "SCALE") f(days.mapNotNull { m[it] }.average()) else if (year) "${met * 100 / gone}%" else "$met/$gone") }
+                box("Day by day".takeIf { !year } ?: "Month by month", ReportArt.habitGrid(rows, if (year) groups.map { name(it).take(1) } else if (week) groups.map(::name) else days.indices.map { if (it % everyWide == 0) "${it + 1}" else "" }, full) + "<p class='mute small'>${if (year) "The fuller the colour, the more days of the month reached their goal." else "A full square is a day that reached its goal."} At the end: ${if (year) "the share of days" else "days"} reached, or the average of a scale.</p>", "wide")
+                box("In numbers", trackers.take(12).filter { it.first.tag != "YESNO" }.joinToString("", "<table class='list'>", "</table>") { (t, m) -> val v = days.mapNotNull { m[it] }
+                    "<tr><td>${esc(t.title)}</td><td class='n'>${if (t.tag == "SCALE") "" else esc(LifeLogic.trackerValue(t, LifeLogic.round2(v.sum())))}</td><td class='n mute small'>${esc(LifeLogic.trackerValue(t, Math.round(v.average() * 10) / 10.0).let { if (t.tag == "SCALE") f(v.average()) + " of 10" else it })} on a day</td></tr>" }.takeIf { it.contains("<tr>") }.orEmpty())
+            }
+            val wars = items.filter { it.kind == LifeKind.BADHABIT && it.tag == "ACTIVE" }.mapNotNull { h ->
+                val l = facts.flatMap { it.warlogs }.filter { it.ref == h.id }; val slips = facts.sumOf { x -> x.life.slips.count { it.ref == h.id } }; val run = h.day?.let { end - it }?.takeIf { it >= 0 }; if (run == null && l.isEmpty() && slips == 0) return@mapNotNull null
+                val next = LifeLogic.nextMilestone(run ?: 0); val said = listOfNotNull(l.count { it.tag == "WIN" }.takeIf { it > 0 }?.let { "$it resisted" }, l.count { it.tag == "URGE" }.takeIf { it > 0 }?.let { many(it, "urge") }, slips.takeIf { it > 0 }?.let { many(it, "slip") })
+                "<div>${if (run == null) "" else ReportArt.ring(run.toDouble() / next.coerceAtLeast(1), "var(--hab)", "$run")}<div><b>${esc(h.title)}</b><span class='mute small'>${esc((listOfNotNull(run?.let { "clean days, ${next - it} more to $next" }) + said).joinToString(", "))}</span></div></div>" }
+            if (wars.isNotEmpty()) box("War mode", wars.joinToString("", "<div class='rings'>", "</div>"))
+            val goals = if (one || week) emptyList() else items.filter { it.kind == LifeKind.GOAL && it.amount > 0 && (!it.flag || LifeLogic.dayOf(it.updatedAt) in from..to) && (parts.money || it.ref == null) }
+            if (goals.isNotEmpty()) box("Goals", goals.take(6).joinToString("", "<div class='rings'>", "</div>") { g -> val w = g.ref?.let { r -> items.firstOrNull { it.id == r && it.kind == LifeKind.WALLET } }; val have = if (w != null) LifeLogic.balance(w, tx) else g.amount2; val p = if (g.flag) 1.0 else have / g.amount
+                fun say(v: Double) = if (w != null) LifeLogic.cash(v) else LifeLogic.money(v)
+                "<div>${ReportArt.ring(p, "var(--mon)", "${Math.round(p.coerceIn(0.0, 1.0) * 100)}%")}<div><b>${esc(g.title)}</b><span class='mute small'>${esc(say(have))} of ${esc(say(g.amount) + if (w == null && g.extra.isNotBlank()) " ${g.extra}" else "")}${g.day?.let { if (g.flag) ", reached" else ", by ${esc(date(it))}" }.orEmpty()}</span></div></div>" })
+            if (patterns.isNotEmpty()) box("Patterns in the numbers", points(patterns) + "<p class='mute small'>These went together. That does not say which caused which.</p>", "wide")
+        }
+    }
+    private val patterns by lazy { if (one) emptyList() else LifeReport.patterns(facts, items, parts.money) }
+
+    // ---- the journal ----
+
+    private fun prose(t: String): String = LifeText.plain(t).trim().split(Regex("\n\\s*\n")).filter { it.isNotBlank() }.joinToString("") { p -> "<p>${named(p.trim()).replace("\n", "<br>")}</p>" }
+    /** The names of people stand out; everything else is as it was written. */
+    private fun named(s: String): String { val b = StringBuilder(); var at = 0; LifePeople.find(s, people).forEach { m -> if (m.person != null) { b.append(esc(s.substring(at, m.start))).append("<b>").append(esc(m.name)).append("</b>"); at = m.end } }; return b.append(esc(s.substring(at))).toString() }
+    private fun shortened(t: String, n: Int): String = LifeText.plain(t).replace(Regex("(?m)^#+\\s*"), "").replace(Regex("\\s+"), " ").trim().let { if (it.length <= n) it else it.take(n).substringBeforeLast(' ') + "\u2026" }
+
+    private fun journal() {
+        val shots = if (parts.photos) facts.flatMap { it.photos } else emptyList()
+        section("jou", "journal", "Journal", if (one || entries.isEmpty()) "" else "${many(entries.size, "day")} written about, %,d words.".format(Locale.US, entries.sumOf { LifeDay.words(it.body) })) {
+            if (!one && !year && moods.size > 1) box("How the days felt", ReportArt.moods(facts.map(::mood), from, if (week) ReportArt.W else full), if (week) "" else "wide")
+            val said = if (year) entries.filter { it.flag }.ifEmpty { entries.sortedByDescending { it.body.length }.take(6).sortedBy { it.day } }.take(12) else entries
+            if (parts.journal && said.isNotEmpty()) box(if (year) (if (entries.any { it.flag }) "Days you marked" else "Some of the days") else "", said.joinToString("", "<div class='words${if (said.size < 3) " one" else ""}'>", "</div>") { e ->
+                val head = if (one) "" else "<div class='day'>${e.amount.takeIf { it > 0 }?.let { ReportArt.face(it.toInt()) }.orEmpty()}${esc(date(e.day!!))}</div>"
+                "<div class='entry${if (one || e.body.length > 900) " long" else ""}'>" + head + (if (one) LifeSections.of(e.body).let { l -> if (l.isEmpty()) prose(e.body) else l.joinToString("") { s -> (if (s.title.isBlank()) "" else "<h4>${esc(s.title)}</h4>") + prose(LifeSections.text(e.body, s)) } } else if (week) prose(if (e.body.length <= 1200) e.body.replace(Regex("(?m)^#+\\s*"), "") else shortened(e.body, 1200)) else "<p>${named(shortened(e.body, if (year) 360 else 260))}</p>") + "</div>" }, "wide long")
+            if (shots.isNotEmpty()) { val n = if (one || month) 12 else if (!year) (if (paper) 8 else 9) else if (paper) 16 else 15; val pics = spread(shots, n).mapNotNull { p -> photo(p.url)?.let { "<figure><img src='$it' alt=''><figcaption>${esc(listOf(if (one) "" else date(p.day!!), LifeText.plain(p.title)).filter { it.isNotBlank() }.joinToString(", "))}</figcaption></figure>" } }
+                if (pics.isNotEmpty()) box("", "<div class='photos${if (pics.size in 1..2 || pics.size == 4) " few" else ""}'>${pics.joinToString("")}</div>" + more(shots.size, pics.size), "wide long") }
+            val tags = entries.flatMap { LifeDay.tags(it.body) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(12)
+            if (tags.isNotEmpty() && !one) box("What you wrote about", ReportArt.rows(tags.take(8).map { Piece("#" + it.key, it.value.toDouble(), "var(--jou)") }, false) { many(it.toInt(), "day") })
+            val folk = HashMap<String, Int>(); facts.forEach { x -> val t = (listOfNotNull(x.life.journal?.body) + x.life.tasks.map { it.title } + x.photos.map { it.title } + x.life.tx.map { it.note }).filter { '@' in it }.flatMap { LifePeople.find(it, people) }.mapNotNull { it.person?.title?.trim() }.toMutableSet()
+                x.life.tx.forEach { p -> if (p.person.isNotBlank()) people.filter { LifePeople.isAbout(p, it, people) }.forEach { t += it.title.trim() } }; t.forEach { folk.merge(it, 1, Int::plus) } }
+            if (folk.isNotEmpty()) box("People", if (one) "<p>${esc(folk.keys.sorted().joinToString(", "))}</p>" else ReportArt.rows(folk.entries.sortedByDescending { it.value }.take(8).map { Piece(it.key, it.value.toDouble(), "var(--jou)") }, false) { many(it.toInt(), "day") })
+        }
+    }
+    /** [n] of the photos, from as many different days as there are. */
+    private fun spread(l: List<LifeItem>, n: Int): List<LifeItem> { if (l.size <= n) return l; val by = l.groupBy { it.day }.values.map { it.sortedByDescending { p -> p.flag } }; val out = ArrayList<LifeItem>(); var k = 0; while (out.size < n) { by.forEach { d -> d.getOrNull(k)?.let { out += it } }; k++ }; return out.take(n).sortedWith(compareBy({ it.day }, { it.createdAt })) }
+
+    private fun saved() {
+        val read = items.filter { it.kind == LifeKind.BOOK && it.tag == "DONE" && it.day != null && it.day in from..to }; val quotes = facts.flatMap { it.quotes }.filter { it.body.isNotBlank() }; val finds = facts.flatMap { it.finds }
+        val books = facts.flatMap { it.books }.filter { b -> read.none { it.id == b.id } }
+        section("home", "save", "Read and kept") {
+            if (read.isNotEmpty()) box("Books finished, ${read.size}", read.take(20).joinToString("", "<table class='list'>", "</table>") { "<tr><td>${esc(it.title)}${if (it.extra.isBlank()) "" else " <span class='mute small'>${esc(it.extra)}</span>"}</td><td class='n state'>${if (it.amount > 0) "${f(it.amount)} of 5" else ""}</td></tr>" })
+            if (books.isNotEmpty()) box("Books added", points(books.take(12).map { it.title }))
+            if (quotes.isNotEmpty()) box("Quotes", quotes.take(if (year) 8 else 6).joinToString("") { "<blockquote>${esc(it.body.take(400))}${if (it.title.isBlank()) "" else "<cite>${esc(it.title)}</cite>"}</blockquote>" } + more(quotes.size, if (year) 8 else 6), "long")
+            if (finds.isNotEmpty()) box("Saved, ${finds.size}", points(finds.take(12).map { it.title.ifBlank { it.url } }) + more(finds.size, 12))
+        }
+    }
 }

@@ -385,10 +385,10 @@ internal fun AiButton(vm: AppViewModel, modifier: Modifier, edge: Boolean) {
         onClick = { vm.assistantOpen.value = true },
         modifier = modifier.then(drag).size(width = 14.dp, height = 56.dp),
         shape = androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp),
-        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.9f), shadowElevation = 3.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f),
     ) {
         androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.AutoAwesome, "Assistant", Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer)
+            Icon(Icons.Outlined.AutoAwesome, "Assistant", Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     } else androidx.compose.material3.SmallFloatingActionButton(
         onClick = { vm.assistantOpen.value = true },

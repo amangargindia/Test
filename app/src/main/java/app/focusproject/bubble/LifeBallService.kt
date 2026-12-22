@@ -1,5 +1,14 @@
 package app.focusproject.bubble
 
+import app.focusproject.ui.LocalMotion
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -108,7 +117,7 @@ class LifeBallService : LifecycleService(), SavedStateRegistryOwner {
             override fun dispatchKeyEvent(e: KeyEvent): Boolean = if (open && e.keyCode == KeyEvent.KEYCODE_BACK) { if (e.action == KeyEvent.ACTION_UP) toggle(false); true } else super.dispatchKeyEvent(e)
         }
         v.setViewTreeLifecycleOwner(this); v.setViewTreeSavedStateRegistryOwner(this)
-        v.addView(ComposeView(this).apply { setContent { FocusTheme { if (open) Balls(::go) { toggle(false) } else Ball() } } })
+        v.addView(ComposeView(this).apply { setContent { FocusTheme { if (open) Balls(::go, prefs.ballLeft) { toggle(false) } else Ball() } } })
         wm.addView(v, params); view = v
     }
 
@@ -169,30 +178,44 @@ class LifeBallService : LifecycleService(), SavedStateRegistryOwner {
     }
 }
 
-/** The open balls: one row for each part of Life. */
+/**
+ * The open balls. The big one of each part of Life is at the edge, where the thumb is, and its pages are beside it in
+ * rows that begin next to it, so the first ones are the nearest. Everything is in sight: nothing scrolls sideways.
+ * [left] puts the big ones at the left edge instead.
+ */
 @Composable
-internal fun Balls(onGo: (String) -> Unit, onClose: () -> Unit) {
-    val grow = remember { Animatable(0.6f) }
-    LaunchedEffect(Unit) { grow.animateTo(1f, tween(160)) }
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close", onClick = onClose), contentAlignment = Alignment.Center) {
-        Column(Modifier.systemBarsPadding().verticalScroll(rememberScrollState()).padding(vertical = 16.dp).scale(grow.value), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            LifeArea.entries.forEach { a ->
-                Row(verticalAlignment = Alignment.Top) {
-                    BallItem(a.label, a.icon, a.color, 62, Modifier.padding(start = 12.dp)) { onGo(a.route) }
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        a.minis.forEach { m -> BallItem(m.label, m.icon, a.color.copy(alpha = 0.85f), 48) { onGo(m.route) } }
+internal fun Balls(onGo: (String) -> Unit, left: Boolean = false, onClose: () -> Unit) {
+    val pace = LocalMotion.current; val grow = remember { Animatable(if (pace == 0f) 1f else 0f) }
+    LaunchedEffect(Unit) { grow.animateTo(1f, tween((pace * 520).toInt().coerceAtLeast(1), easing = LinearOutSlowInEasing)) }
+    // On its own dark ground: what is under it must not show through the names.
+    Box(Modifier.fillMaxSize().background(Color(0xFF0E0F13).copy(alpha = 0.94f * grow.value.coerceIn(0f, 1f))).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close", onClick = onClose), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(Modifier.systemBarsPadding().fillMaxWidth()) {
+            val room = maxWidth - 80.dp - 26.dp; val per = (room / 56.dp).toInt().coerceIn(3, 6); val wide = (room / per).coerceAtMost(74.dp); val n = LifeArea.entries.size
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LifeArea.entries.forEachIndexed { i, a ->
+                    val rows = a.minis.chunked(per)
+                    // Each part comes in from the edge a moment after the one before it.
+                    val part = { ((grow.value * (1f + 0.5f) - 0.5f * i / n)).coerceIn(0f, 1f) }
+                    val big: @Composable () -> Unit = { BallItem(a.label, a.icon, a.color, 62, 80.dp) { onGo(a.route) } }
+                    Row(Modifier.fillMaxWidth().graphicsLayer { val p = part(); alpha = p; translationX = (1f - p) * 56.dp.toPx() * if (left) -1 else 1 }.background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(30.dp)).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (left) big()
+                        Column(Modifier.weight(1f).padding(horizontal = 3.dp), verticalArrangement = Arrangement.spacedBy(7.dp), horizontalAlignment = if (left) Alignment.Start else Alignment.End) {
+                            rows.forEach { row -> Row { (if (left) row else row.reversed()).forEach { m -> BallItem(m.label, m.icon, a.color, 44, wide, soft = true) { onGo(m.route) } } } }
+                        }
+                        if (!left) big()
                     }
                 }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (left) Arrangement.Start else Arrangement.End) { Surface(onClick = onClose, shape = CircleShape, color = Color.White, modifier = Modifier.padding(horizontal = 16.dp).size(50.dp)) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Close, "Close", tint = Color.Black) } } }
             }
-            Surface(onClick = onClose, shape = CircleShape, color = Color.White, modifier = Modifier.align(Alignment.CenterHorizontally).size(48.dp)) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Close, "Close", tint = Color.Black) } }
         }
     }
 }
 
+/** A ball with its name under it, always on one line. */
 @Composable
-private fun BallItem(label: String, icon: ImageVector, color: Color, size: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier.width((size + 20).dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface(onClick = onClick, shape = CircleShape, color = color, modifier = Modifier.size(size.dp)) { Box(contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size((size * 0.46f).dp), tint = Color.White) } }
-        Text(label, Modifier.padding(top = 3.dp), color = Color.White, fontSize = if (size > 50) 12.sp else 11.sp, lineHeight = 13.sp, textAlign = TextAlign.Center, maxLines = 2, style = MaterialTheme.typography.labelMedium)
+private fun BallItem(label: String, icon: ImageVector, color: Color, size: Int, width: androidx.compose.ui.unit.Dp, soft: Boolean = false, onClick: () -> Unit) {
+    Column(Modifier.width(width), horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface(onClick = onClick, shape = CircleShape, color = if (soft) color.copy(alpha = 0.34f).compositeOver(Color(0xFF23252D)) else color, modifier = Modifier.size(size.dp)) { Box(contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size((size * 0.46f).dp), tint = Color.White) } }
+        Text(label, Modifier.padding(top = 4.dp), color = Color.White, fontSize = if (soft) 11.sp else 12.sp, lineHeight = 13.sp, fontWeight = if (soft) FontWeight.Normal else FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
     }
 }

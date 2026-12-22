@@ -71,6 +71,8 @@ android {
             // Run it on its own: ./gradlew testDebugUnitTest -PlifeFlow -PtestForks=3 --tests "app.focusproject.LifeFlow*"
             // Each walk starts a fresh app, so each has a process of its own.
             if (project.hasProperty("lifeFlow")) it.setForkEvery(1) else it.exclude("**/LifeFlow*")
+            // -PspeedTest fills a database with three years of made-up data and prints how long the heavy readers take (SpeedTest).
+            if (project.hasProperty("speedTest")) it.systemProperty("speedTest", "1")
             // Robolectric downloads Android jars; use Google's Maven Central mirror.
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
             // Optional real Whisper check: -PwhisperDir=<folder with a host libfocuswhisper.so, models and jfk.wav>
@@ -121,6 +123,9 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.9.5")
     implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("androidx.webkit:webkit:1.14.0")
+    // Makes attached videos smaller (notes/Shrink.kt).
+    implementation("androidx.media3:media3-transformer:1.8.0")
+    implementation("androidx.media3:media3-effect:1.8.0")
     implementation("ru.noties:jlatexmath-android:0.2.0")
     implementation("ru.noties:jlatexmath-android-font-greek:0.2.0")
     implementation("ru.noties:jlatexmath-android-font-cyrillic:0.2.0")

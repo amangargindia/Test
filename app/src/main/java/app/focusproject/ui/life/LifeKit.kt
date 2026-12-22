@@ -1,5 +1,6 @@
 package app.focusproject.ui.life
 
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.Settings
@@ -143,8 +145,29 @@ enum class LifeArea(val route: String, val label: String, val icon: ImageVector,
     VAULT("life/vault", "Vault", Icons.Outlined.Lock, Color(0xFF546E7A)),
 }
 
-/** The colour of a part of Life for words: lighter in the dark, where the plain one is hard to read. */
-val LifeArea.ink: Color @Composable get() = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) color else lerp(color, Color.White, 0.4f)
+/** This colour, moved towards black or white just far enough to be read as words on [ground]. */
+fun Color.readableOn(ground: Color): Color {
+    val a = ground.luminance(); val to = if (a > 0.4f) Color.Black else Color.White; var c = this; var n = 0
+    while (n < 12 && c.luminance().let { l -> (maxOf(l, a) + 0.05f) / (minOf(l, a) + 0.05f) } < 4.6f) { n++; c = lerp(this, to, n * 0.07f) }
+    return c
+}
+
+/** The colour of a part of Life for words. */
+val LifeArea.ink: Color @Composable get() = MaterialTheme.colorScheme.surface.let { g -> remember(this, g) { color.readableOn(g) } }
+
+/**
+ * A page, its editors and its sheets in the colour of its part of Life: buttons, links, switches and whatever is chosen.
+ * One accent to a page, so that a colour that is not the accent means something.
+ */
+@Composable
+fun Tinted(tint: Color, content: @Composable () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val scheme = remember(tint, c) {
+        val light = c.surface.luminance() > 0.5f; val ink = tint.readableOn(c.surfaceContainer); val soft = tint.copy(alpha = if (light) 0.16f else 0.32f).compositeOver(c.surfaceContainerLow)
+        c.copy(primary = ink, onPrimary = if (ink.luminance() > 0.3f) Color(0xFF16161A) else Color.White, primaryContainer = soft, onPrimaryContainer = c.onSurface, secondaryContainer = soft, onSecondaryContainer = c.onSurface, secondary = ink, surfaceTint = ink, inversePrimary = tint)
+    }
+    MaterialTheme(scheme, MaterialTheme.shapes, MaterialTheme.typography, content)
+}
 
 /** A page inside a part of Life, for the round ball. */
 data class MiniPage(val label: String, val route: String, val icon: ImageVector)
@@ -164,10 +187,13 @@ val LifeArea.minis: List<MiniPage> get() = when (this) {
 /** Every Life page: a title bar with Back where there is somewhere to go back to, and a cross that closes Life. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LifeScaffold(title: String, nav: NavHostController, root: Boolean = false, settings: LifeArea? = null, actions: @Composable RowScope.() -> Unit = {}, fab: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
+fun LifeScaffold(title: String, nav: NavHostController, root: Boolean = false, settings: LifeArea? = null, onTitle: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}, fab: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
     val close = LocalCloseLife.current
     Scaffold(topBar = {
-        TopAppBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, navigationIcon = {
+        TopAppBar(title = {
+            if (onTitle == null) Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            else Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onTitle).padding(end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) { Text(title, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis); Icon(Icons.Outlined.ArrowDropDown, null) }
+        }, navigationIcon = {
             if (root) IconButton(onClick = close) { Icon(Icons.Outlined.KeyboardArrowDown, "Close Life") }
             else IconButton(onClick = { if (!nav.popBackStack()) close() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
         }, actions = { actions(); settings?.let { a -> IconButton(onClick = { nav.navigate("life/settings?area=${a.name}") }) { Icon(Icons.Outlined.Settings, "${a.label} settings") } }; if (!root) IconButton(onClick = close) { Icon(Icons.Outlined.Close, "Close Life") } })
