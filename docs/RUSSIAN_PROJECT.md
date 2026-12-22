@@ -67,6 +67,7 @@ The fonts and their licence are in `assets/russian/FONTS-OFL.txt`.
 - `LuaParityTest` replays 2,400 card answers and changes recorded from the Kindle plugin's own code
   (`src/test/lua/make_scenarios.lua`) and compares every result. Record them again when the plugin's rules change.
 - `V132Test` in the app checks the connection: switcher, Back, notifications, timer, backup.
+- On an emulator (`HANDOFF.md`, section 3) the optimised release build was walked through with invented words and stories.
 - The test data is invented. Never put real words or stories in this repository.
 
 ## Taking it out
