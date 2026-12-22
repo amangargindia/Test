@@ -112,8 +112,8 @@ object LifeKind {
     const val FIND = "find"              // title, url, body = summary, tag = category
     const val LISTITEM = "listitem"      // tag = list name, title, flag = done
     const val LISTNAME = "listname"      // title = list name
-    const val TASK = "task"              // title, day, at = start, amount = minutes, flag = done, tag = repeat NONE|DAILY|WEEKLY|MONTHLY
-    const val EVENT = "event"            // title, day, at = start, amount = minutes, tag = colour index
+    const val TASK = "task"              // title, day, at = start, amount = minutes, flag = done, tag = repeat rule (see LifePlan), extra = LifePlan as JSON
+    const val EVENT = "event"            // title, day, at = start, amount = minutes, tag = colour index, extra = LifePlan as JSON (place, reminders, repeat, last day)
     const val TRACKER = "tracker"        // title, tag = COUNT|AMOUNT|YESNO|SCALE|DURATION|TIME, extra = unit, amount = daily goal, amount2 = colour index
     const val TRACK = "track"            // ref = tracker, day, amount = value, body = note; TIME: at = start, amount = minutes, flag = still running
     const val BADHABIT = "badhabit"      // title, day = start of the current run, tag = ACTIVE|WON, amount = best run (days), body = why
@@ -127,8 +127,9 @@ object LifeKind {
     const val SUBSCRIPTION = "subscription" // title, amount, day = next charge, tag = WEEKLY|MONTHLY|QUARTERLY|YEARLY, flag = cancelled, ref = wallet, extra = category id, url = link, body = note, at = trial ends
     const val DEBT = "debt"              // title = person, amount = total, tag = OWE|OWED, flag = closed, body = note
     const val PHOTO = "photo"            // url = att: address, title = caption (with @people), day, ref = journal entry id (or none)
-    const val DOC = "doc"                // title, extra = stored file name, tag = mime
-    const val PASSWORD = "password"      // title, url, extra = encrypted {user, password, note}
+    const val DOC = "doc"                // title, extra = stored file name, tag = mime, day = valid until, body = note, url = folder
+    const val REVIEW = "review"          // a report's review: title = its headline, tag = DAY|WEEK|MONTH|YEAR, day = first day, body = JSON
+    const val PASSWORD = "password"      // title, url, tag = LOGIN|CARD|WIFI|NOTE, flag = favourite, extra = encrypted {user, password, note}
 
     val searchable = listOf(JOURNAL, PERSON, BOOK, QUOTE, FIND, LISTITEM, TASK, EVENT, TRACKER, BADHABIT, GOAL, DOC, PASSWORD, BILL, DEBT, SUBSCRIPTION, PHOTO, WARLOG, TRACK, SLIP)
 
@@ -137,7 +138,7 @@ object LifeKind {
         JOURNAL -> "Journal entry"; PERSON -> "Person"; BOOK -> "Book"; QUOTE -> "Quote"; FIND -> "Find"; LISTITEM -> "List item"; LISTNAME -> "List"
         TASK -> "Life task"; EVENT -> "Event"; TRACKER -> "Tracker"; TRACK -> "Tracker log"; BADHABIT -> "War mode"; SLIP -> "Slip"; WARLOG -> "War log"
         GOAL -> "Goal"; WALLET -> "Wallet"; CATEGORY -> "Category"; BUDGET -> "Budget"; BILL -> "Bill"; SUBSCRIPTION -> "Subscription"; DEBT -> "Debt"
-        PHOTO -> "Photo"; DOC -> "Document"; PASSWORD -> "Password"; else -> kind.replaceFirstChar { it.uppercase() }
+        PHOTO -> "Photo"; DOC -> "Document"; PASSWORD -> "Password"; REVIEW -> "Report review"; else -> kind.replaceFirstChar { it.uppercase() }
     }
 }
 

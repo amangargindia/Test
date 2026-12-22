@@ -1,5 +1,6 @@
 package app.focusproject.ui
 
+import app.focusproject.life.LifeLinks
 import app.focusproject.ai.AssistantSession
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
@@ -123,12 +124,33 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Life is drawn on top of whatever screen is open while this is set. Closing it shows that screen as it was. */
     val life = kotlinx.coroutines.flow.MutableStateFlow<LifeOpen?>(null)
-    fun openLife(route: String = "life") { life.value = LifeOpen(route) }
+    /** Opens Life at [route], or with no route where it was left. */
+    fun openLife(route: String = "") { life.value = LifeOpen(route) }
     fun closeLife() { life.value = null }
 
     /** Goes from Life to a screen of the study side: Life closes and the screen opens. */
     val appRoutes = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    fun openInApp(route: String) { closeLife(); appRoutes.tryEmit(route) }
+    fun openInApp(route: String) { cameFromLife = life.value != null; closeLife(); appRoutes.tryEmit(route) }
+    /** The next page opened on the study side was opened from Life, so Back from it leads there again. */
+    var cameFromLife = false
+    /** The page that was under Life then: coming back down to it opens Life again. */
+    var underLife: String? = null
+
+    /** Opens a link written in a text (`focus:task/...`). False when it is not one of the app's own. */
+    fun openLink(uri: String): Boolean {
+        val to = when { uri.startsWith("person:") -> "person" to uri.removePrefix("person:"); uri.startsWith("focus:") -> uri.removePrefix("focus:").let { it.substringBefore('/') to it.substringAfter('/', "") }; else -> return false }
+        val route = LifeLinks.route(to.first, to.second)
+        if (route == null) { toast("This link leads nowhere any more"); return true }
+        viewModelScope.launch {
+            val dao = repo.dao
+            val there = when (to.first) { "task" -> dao.task(to.second)?.deletedAt == null && dao.task(to.second) != null; "habit" -> habitById.value[to.second].let { it == null || it.deletedAt == null }; "project" -> dao.project(to.second)?.let { it.deletedAt == null } ?: false
+                "day" -> true; else -> app.life.items.value.any { it.id == to.second } }
+            if (!there) { toast("That was deleted. It may still be in the recycle bin."); return@launch }
+            if (to.first == "project") repo.activateProject(to.second)
+            if (route.startsWith("life")) openLife(route) else openInApp(route)
+        }
+        return true
+    }
 
     /** Search text of the Notes tab, kept here so a #tag tapped in a note can set it. */
     /** The assistant pop-up, open over any screen. */

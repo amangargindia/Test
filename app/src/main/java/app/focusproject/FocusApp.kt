@@ -52,6 +52,13 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
+        fun shared(items: List<app.focusproject.data.LifeItem>) {
+            app.focusproject.life.LifeLogic.firstDay = java.time.DayOfWeek.of(prefs.weekStart.coerceIn(1, 7))
+            // Not chosen: the sign of the first wallet's currency.
+            val sign = prefs.moneySign.ifBlank { app.focusproject.life.MoneyLook.sign(items.firstOrNull { it.kind == app.focusproject.data.LifeKind.WALLET }?.extra.orEmpty()) }
+            app.focusproject.life.LifeLogic.sign = if (sign == "none") "" else sign; app.focusproject.life.LifeLogic.lakhs = sign == "\u20B9"
+        }
+        shared(emptyList())
         app.focusproject.data.BreakReasons.init(prefs)
         BackupManager.preUpdateCopy(this, prefs)
         db = AppDatabase.build(this)
@@ -74,6 +81,9 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         cloud.schedule()
         app.focusproject.reminders.DueReminders.schedule(this)
         app.focusproject.life.LifeReminderService.schedule(this)
+        appScope.launch { kotlinx.coroutines.flow.combine(life.items, prefs.changes) { i, _ -> i }.collect { shared(it) } }
+        app.focusproject.life.PlanAlarms.start(this)
+        app.focusproject.life.WalletNotice.start(this)
         appScope.launch { runCatching { app.focusproject.ai.AiScheduler.ensureAdvice(this@FocusApp); app.focusproject.ai.AiScheduler.sync(this@FocusApp) } }
 
         appScope.launch {

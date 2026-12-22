@@ -157,7 +157,7 @@ fun DayOverview(vm: AppViewModel, nav: NavHostController, f: DayFacts?, items: L
         }
     }
     if (newTx || editTx != null) TxDialog(vm, editTx, items.filter { it.kind == LifeKind.WALLET }, items.filter { it.kind == LifeKind.CATEGORY }, defaultDay = day) { newTx = false; editTx = null }
-    editTask?.let { TaskDialog(vm, it, items) { editTask = null } }
+    editTask?.let { PlanDialog(vm, it, items) { editTask = null } }
     photo?.let { PhotoDialog(vm, it) { photo = null } }
     if (markOff) OffDayDialog(vm.app.prefs, LifeLogic.date(day)) { markOff = false }
 }

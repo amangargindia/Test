@@ -12,12 +12,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.ui.text.style.TextOverflow
+import app.focusproject.life.LifeLinks
 import androidx.compose.ui.unit.dp
 import app.focusproject.FocusApp
 import app.focusproject.data.LifeItem
@@ -70,7 +68,7 @@ private fun wantsVoice(voice: Boolean, enabled: Boolean, readOnly: Boolean, keyb
 
 /** The microphone: costs nothing until tapped; the first tap starts listening at once. */
 @Composable
-private fun FieldMic(onPhrase: (String) -> Unit) {
+fun FieldMic(onPhrase: (String) -> Unit) {
     var active by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val phrase by rememberUpdatedState(onPhrase)
@@ -85,48 +83,53 @@ private fun FieldMic(onPhrase: (String) -> Unit) {
 private fun withMic(show: Boolean, trailing: (@Composable () -> Unit)?, onPhrase: (String) -> Unit): (@Composable () -> Unit)? =
     if (!show) trailing else ({ Row(verticalAlignment = Alignment.CenterVertically) { FieldMic(onPhrase); trailing?.invoke() } })
 
-/** Draws @names in colour: known people strongly, names nobody has yet faintly. Changes no text. */
-private class MentionColours(private val people: List<LifeItem>, private val known: Color, private val unknown: Color) : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
-        val out = AnnotatedString.Builder(text)
-        LifePeople.find(text.text, people).forEach { m ->
-            out.addStyle(SpanStyle(color = if (m.person != null) known else unknown, fontWeight = if (m.person != null) FontWeight.SemiBold else null), m.start, m.end)
-        }
-        return TransformedText(out.toAnnotatedString(), OffsetMapping.Identity)
-    }
-    override fun equals(other: Any?) = other is MentionColours && other.people == people && other.known == known
-    override fun hashCode() = people.hashCode()
-}
-
 /** What a text box needs to offer and colour @people. */
 private class Mentions(val transform: VisualTransformation, val supporting: (@Composable () -> Unit)?)
 
 @Composable
 private fun mentions(value: TextFieldValue, active: Boolean, transform: VisualTransformation, supporting: (@Composable () -> Unit)?, onChange: (TextFieldValue) -> Unit): Mentions {
-    if (!active || '@' !in value.text) return Mentions(transform, supporting)
+    if (!active || ('@' !in value.text && "](focus:" !in value.text)) return Mentions(transform, supporting)
     val app = LocalContext.current.applicationContext as? FocusApp ?: return Mentions(transform, supporting)
     val items by app.life.items.collectAsState()
     val people = remember(items) { LifePeople.people(items) }
-    val colours = MentionColours(people, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary)
-    val typing = if (value.selection.collapsed) LifePeople.typing(value.text, value.selection.end, people) else null
-    val done = typing != null && typing.query.isNotBlank() && people.any { it.title.trim().equals(typing.query.trim(), true) } && people.none { it.title.length > typing.query.length && it.title.startsWith(typing.query, true) }
-    if (typing == null || done) return Mentions(colours, supporting)
+    val colours = WritingLook(people, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary)
+    val offer = mentionOffer(value, people, items, onChange) ?: return Mentions(colours, supporting)
+    return Mentions(colours) { Column { offer(); supporting?.invoke() } }
+}
+
+/**
+ * The names offered while "@..." is being typed: people first, then projects, habits, tasks and what is kept in Life,
+ * which go in as links. Null when nothing is being typed after an @, or nothing fits.
+ */
+@Composable
+fun mentionOffer(value: TextFieldValue, people: List<LifeItem>, items: List<LifeItem>, onChange: (TextFieldValue) -> Unit): (@Composable () -> Unit)? {
+    val app = LocalContext.current.applicationContext as? FocusApp ?: return null
+    // Tasks have long names, so an unknown name may go on over a space.
+    val typing = if (value.selection.collapsed) LifePeople.typing(value.text, value.selection.end, people) ?: LifePeople.typingLong(value.text, value.selection.end) else null
+    val q = typing?.query?.trim().orEmpty()
+    val things by androidx.compose.runtime.produceState(emptyList<LifeLinks.Target>(), q, typing == null) { this.value = if (typing == null || q.isEmpty()) emptyList() else LifeLinks.find(app, q, items) }
+    if (typing == null) return null
+    val done = q.isNotBlank() && people.any { it.title.trim().equals(q, true) } && people.none { it.title.length > typing.query.length && it.title.startsWith(typing.query, true) }
+    if (done) return null
     val found = LifePeople.suggest(typing, people)
-    val fresh = typing.query.trim().takeIf { q -> q.length >= 2 && people.none { it.title.equals(q, true) } }
-    if (found.isEmpty() && fresh == null) return Mentions(colours, supporting)
+    val fresh = q.takeIf { it.length >= 2 && ' ' !in it && people.none { p -> p.title.equals(it, true) } }
+    if (found.isEmpty() && fresh == null && things.isEmpty()) return null
     fun pick(name: String) { val (t, c) = LifePeople.complete(value.text, typing, value.selection.end, name); onChange(TextFieldValue(t, TextRange(c))) }
-    return Mentions(colours) {
-        Column {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                found.forEach { p -> SuggestionChip(onClick = { pick(p.title) }, label = { Text(p.title) }, icon = { Icon(Icons.Outlined.Person, null, Modifier.size(16.dp)) }) }
-                fresh?.let { q ->
-                    val name = q.replaceFirstChar { it.uppercase() }
-                    SuggestionChip(onClick = { pick(name); app.appScope.launch { runCatching { app.life.personNamed(name) } } }, label = { Text("New person: $name") }, icon = { Icon(Icons.Outlined.PersonAdd, null, Modifier.size(16.dp)) })
-                }
+    return {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            found.forEach { p -> SuggestionChip(onClick = { pick(p.title) }, label = { Text(p.title) }, icon = { Icon(Icons.Outlined.Person, null, Modifier.size(16.dp)) }) }
+            things.forEach { t -> SuggestionChip(onClick = { onChange(putLink(value, typing, t)) }, label = { Text(t.name, Modifier.widthIn(max = 180.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) }, icon = { Icon(linkIcon(t.kind), LifeLinks.KINDS[t.kind], Modifier.size(16.dp)) }) }
+            fresh?.let { f ->
+                val name = f.replaceFirstChar { it.uppercase() }
+                SuggestionChip(onClick = { pick(name); app.appScope.launch { runCatching { app.life.personNamed(name) } } }, label = { Text("New person: $name") }, icon = { Icon(Icons.Outlined.PersonAdd, null, Modifier.size(16.dp)) })
             }
-            supporting?.invoke()
         }
     }
+}
+
+fun linkIcon(kind: String) = when (kind) {
+    "task", "todo" -> Icons.Outlined.TaskAlt; "habit" -> Icons.Outlined.Repeat; "project" -> Icons.Outlined.Folder; "event" -> Icons.Outlined.Event; "book" -> Icons.Outlined.MenuBook
+    "goal" -> Icons.Outlined.Flag; "tracker" -> Icons.Outlined.Timer; "list" -> Icons.Outlined.Checklist; "person" -> Icons.Outlined.Person; else -> Icons.Outlined.Bookmark
 }
 
 private fun wantsPeople(enabled: Boolean, readOnly: Boolean, keyboard: KeyboardOptions, transform: VisualTransformation) =
@@ -139,7 +142,7 @@ private fun cursorFor(value: String, onValueChange: (String) -> Unit): Pair<Text
     var state by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     // Text put in from outside (a template, dictation) leaves the cursor at its end.
     val shown = if (state.text == value) state else TextFieldValue(value, TextRange(value.length))
-    return shown to { v -> val changed = v.text != value; state = v; if (changed) onValueChange(v.text) }
+    return shown to { x -> val v = wholeLinks(shown, x); val changed = v.text != value; state = v; if (changed) onValueChange(v.text) }
 }
 
 @Composable
@@ -178,7 +181,7 @@ fun OutlinedTextField(
     val current by rememberUpdatedState(value)
     val change by rememberUpdatedState(onValueChange)
     val m = mentions(value, wantsPeople(enabled, readOnly, keyboardOptions, visualTransformation), visualTransformation, supportingText, onValueChange)
-    androidx.compose.material3.OutlinedTextField(value, onValueChange, modifier, enabled, readOnly, textStyle, label, placeholder, leadingIcon,
+    androidx.compose.material3.OutlinedTextField(value, { onValueChange(wholeLinks(value, it)) }, modifier, enabled, readOnly, textStyle, label, placeholder, leadingIcon,
         withMic(wantsVoice(voice, enabled, readOnly, keyboardOptions, visualTransformation), trailingIcon) { p ->
             val (t, c) = insertPhrase(current.text, current.selection.end.coerceIn(0, current.text.length), p); change(TextFieldValue(t, TextRange(c)))
         },
@@ -221,7 +224,7 @@ fun TextField(
     val current by rememberUpdatedState(value)
     val change by rememberUpdatedState(onValueChange)
     val m = mentions(value, wantsPeople(enabled, readOnly, keyboardOptions, visualTransformation), visualTransformation, supportingText, onValueChange)
-    androidx.compose.material3.TextField(value, onValueChange, modifier, enabled, readOnly, textStyle, label, placeholder, leadingIcon,
+    androidx.compose.material3.TextField(value, { onValueChange(wholeLinks(value, it)) }, modifier, enabled, readOnly, textStyle, label, placeholder, leadingIcon,
         withMic(wantsVoice(voice, enabled, readOnly, keyboardOptions, visualTransformation), trailingIcon) { p ->
             val (t, c) = insertPhrase(current.text, current.selection.end.coerceIn(0, current.text.length), p); change(TextFieldValue(t, TextRange(c)))
         },

@@ -136,6 +136,32 @@ class LifeStore(private val app: FocusApp) {
     suspend fun categoryNamed(name: String?, type: String): LifeItem? =
         dao.liveItems().filter { it.tag == type }.let { l -> l.named(LifeKind.CATEGORY, name) }
 
+    /** Moves everything of category [from] (payments, categories inside it, budgets, bills) to [to], then puts [from] in the bin. */
+    suspend fun mergeCategory(from: String, to: String) {
+        if (from == to) return
+        val now = System.currentTimeMillis(); val live = dao.liveItems()
+        // What was inside goes into the main category that [to] belongs to.
+        val main = live.firstOrNull { it.id == to }?.ref ?: to
+        dao.insertTxs(dao.liveTx().filter { it.categoryId == from }.map { it.copy(categoryId = to, updatedAt = now) })
+        dao.insertItems(live.mapNotNull { x -> when {
+            x.kind == LifeKind.CATEGORY && x.ref == from -> x.copy(ref = main.takeIf { m -> m != x.id }, updatedAt = now)
+            x.kind == LifeKind.BUDGET && x.ref == from -> x.copy(ref = main, updatedAt = now)
+            (x.kind == LifeKind.BILL || x.kind == LifeKind.SUBSCRIPTION) && x.extra == from -> x.copy(extra = to, updatedAt = now)
+            else -> null
+        } })
+        delete(from)
+    }
+    /** Deletes a category; what was inside it becomes a main category of its own. */
+    suspend fun dropCategory(id: String) {
+        dao.insertItems(dao.liveItems().filter { it.kind == LifeKind.CATEGORY && it.ref == id }.map { it.copy(ref = null, updatedAt = System.currentTimeMillis()) })
+        delete(id)
+    }
+    /** Makes a wallet hold [balance] by writing the difference down as a payment that no report counts. */
+    suspend fun adjustWallet(w: LifeItem, balance: Double) {
+        val gap = Math.round((balance - LifeLogic.balance(w, dao.liveTx())) * 100) / 100.0
+        if (gap != 0.0) putTx(MoneyTx(kind = if (gap > 0) Tx.INCOME else Tx.EXPENSE, walletId = w.id, amount = Math.abs(gap), day = LifeLogic.today(), note = "Balance corrected", excluded = true))
+    }
+
     /** Logs money moving. Returns a one-line summary. */
     suspend fun logMoney(kind: String, amount: Double, category: String?, wallet: String?, note: String, day: Long, person: String = "", event: String = "", avoidable: Boolean = false, waste: Boolean = false): String {
         require(amount > 0) { "The amount must be more than zero" }
@@ -149,12 +175,11 @@ class LifeStore(private val app: FocusApp) {
     suspend fun payBill(bill: LifeItem) {
         val w = items.value.firstOrNull { it.id == bill.ref && it.kind == LifeKind.WALLET } ?: walletNamed(null) ?: error("No wallet")
         putTx(MoneyTx(kind = if (LifeLogic.isIncome(bill)) Tx.INCOME else Tx.EXPENSE, walletId = w.id, categoryId = bill.extra.ifBlank { null }, amount = bill.amount, day = LifeLogic.today(), note = bill.title, billId = bill.id))
-        val next = LifeLogic.nextDue(bill)
-        if (next != null) put(bill.copy(day = next)) else put(bill.copy(tag = "DONE"))
+        put(LifeLogic.moved(bill) ?: bill.copy(tag = "DONE"))
     }
 
     /** A subscription charge or bill that is skipped this time: only the date moves on. */
-    suspend fun skipDue(bill: LifeItem) { LifeLogic.nextDue(bill)?.let { put(bill.copy(day = it)) } }
+    suspend fun skipDue(bill: LifeItem) { LifeLogic.moved(bill)?.let { put(it) } }
 
     /** The most recently deleted rows, so they can be brought back. Nothing here is ever erased for good. */
     suspend fun deletedRecent(n: Int = 40): Pair<List<LifeItem>, List<MoneyTx>> =

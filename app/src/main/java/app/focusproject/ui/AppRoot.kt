@@ -1,5 +1,6 @@
 package app.focusproject.ui
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import app.focusproject.data.Repository.EarnedReward
 import app.focusproject.ui.life.LifeLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -189,6 +190,9 @@ fun AppRoot(activity: MainActivity) {
             // A review that opens by itself waits underneath; it does not shut what is being written in Life.
             if (!first && d.route?.startsWith("review") != true) vm.closeLife()
             first = false
+            // A page opened from Life (a study task on its calendar, a link in the journal): Back from it leads to Life again.
+            val here = nav.currentBackStackEntry?.id
+            if (vm.cameFromLife) { vm.cameFromLife = false; vm.underLife = nav.previousBackStackEntry?.id } else if (vm.underLife != null && here == vm.underLife) { vm.underLife = null; vm.openLife() }
         }
         nav.addOnDestinationChangedListener(l)
         onDispose { nav.removeOnDestinationChangedListener(l) }
@@ -210,6 +214,10 @@ fun AppRoot(activity: MainActivity) {
     val startDestination = if (app.prefs.onboardingDone) Routes.HOME else Routes.ONBOARDING
     val showBar = route in tabs.map { it.route }
 
+    val overlay = remember { OverlayHost() }
+    val prefsTick by app.prefs.changes.collectAsStateWithLifecycle()
+    val pace = remember(prefsTick) { app.prefs.animationScale }
+    androidx.compose.runtime.CompositionLocalProvider(LocalMotion provides pace, LocalOverlay provides overlay) { AppLinks(vm) {
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     // While Life covers it, the screen underneath stays alive but is hidden from screen readers.
     Scaffold(
@@ -223,6 +231,7 @@ fun AppRoot(activity: MainActivity) {
                         NavigationBarItem(
                             selected = route == t.route,
                             onClick = {
+                                vm.underLife = null
                                 if (t.route == "life") vm.openLife()
                                 else if (t.route == Routes.HOME) {
                                     // Home is the bottom of the back stack: go back down to it. Navigating to it with
@@ -243,15 +252,14 @@ fun AppRoot(activity: MainActivity) {
             }
         },
     ) { pad ->
-        // Screen changes: a short fade, its length set in Settings (Navigation's own default is 700 ms).
-        val ms = (vm.app.prefs.animationScale * 400).toInt()
+        val motion = Motion(LocalMotion.current)
+        val main = tabs.map { it.route }
+        fun flat(a: androidx.navigation.NavBackStackEntry, b: androidx.navigation.NavBackStackEntry) = a.destination.route in main && b.destination.route in main
         val aiOpen by vm.assistantOpen.collectAsStateWithLifecycle()
         androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
         NavHost(nav, startDestination = startDestination, modifier = Modifier.padding(bottom = if (showBar) pad.calculateBottomPadding() else 0.dp),
-            enterTransition = { if (ms == 0) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(ms)) },
-            exitTransition = { if (ms == 0) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(ms / 2)) },
-            popEnterTransition = { if (ms == 0) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(ms)) },
-            popExitTransition = { if (ms == 0) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(ms / 2)) },
+            enterTransition = { if (flat(initialState, targetState)) motion.tabIn() else motion.into() }, exitTransition = { if (flat(initialState, targetState)) motion.tabOut() else motion.under() },
+            popEnterTransition = { if (flat(initialState, targetState)) motion.tabIn() else motion.backInto() }, popExitTransition = { if (flat(initialState, targetState)) motion.tabOut() else motion.away() },
         ) {
             composable(Routes.ONBOARDING) { OnboardingScreen(vm) { nav.navigate(Routes.HOME) { popUpTo(0) } } }
             composable(Routes.HOME) { HomeScreen(vm, nav) }
@@ -328,8 +336,12 @@ fun AppRoot(activity: MainActivity) {
         }
         if (aiOpen) AssistantSheet(vm, nav) { vm.assistantOpen.value = false }
     }
-    LifeLayer(vm, lifeOpen, snackbar) { running?.let { s -> RunningBar(s.state == SessionState.BREAK, vm) { vm.openInApp(Routes.TIMER) } } }
+    LifeLayer(vm, lifeOpen) { running?.let { s -> RunningBar(s.state == SessionState.BREAK, vm) { vm.openInApp(Routes.TIMER) } } }
+    // Messages show over Life too; a full-screen editor has its own place for them.
+    if (lifeOpen != null && !overlay.covered) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 80.dp))
+    OverlayPages(overlay, snackbar)
     }
+    } }
 }
 
 /**

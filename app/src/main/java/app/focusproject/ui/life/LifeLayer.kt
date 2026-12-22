@@ -1,5 +1,12 @@
 package app.focusproject.ui.life
 
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.map
+import androidx.compose.ui.graphics.graphicsLayer
+import app.focusproject.ui.Motion
+import app.focusproject.ui.LocalMotion
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -49,39 +56,50 @@ import app.focusproject.ui.AppViewModel
 
 /**
  * Life as a layer: it slides up over whatever screen is open and has its own screens and bottom bar. The screen
- * underneath is not closed, so closing Life brings it back exactly as it was. [running] is the focus timer's bar.
+ * underneath is not closed, so closing Life brings it back exactly as it was. And Life keeps its own place: its pages,
+ * how far they were scrolled and what was being looked at are all still there when it is opened again, whatever
+ * happened on the study side meanwhile. [running] is the focus timer's bar.
  */
 @Composable
-fun LifeLayer(vm: AppViewModel, open: AppViewModel.LifeOpen?, snackbar: SnackbarHostState, running: @Composable () -> Unit) {
-    val ms = (vm.app.prefs.animationScale * 380).toInt()
+fun LifeLayer(vm: AppViewModel, open: AppViewModel.LifeOpen?, running: @Composable () -> Unit) {
+    val ms = (LocalMotion.current * 700).toInt()
+    // Above the visibility, so neither is lost while the layer is away.
+    val nav = rememberNavController()
+    val kept = rememberSaveableStateHolder()
     // The last request is kept while the layer slides away.
     var last by remember { mutableStateOf(open) }
     if (open != null) last = open
     AnimatedVisibility(open != null,
-        enter = if (ms == 0) EnterTransition.None else slideInVertically(tween(ms)) { it / 3 } + fadeIn(tween(ms / 2)),
-        exit = if (ms == 0) ExitTransition.None else slideOutVertically(tween(ms)) { it } + fadeOut(tween(ms))) {
-        last?.let { LifeRoot(vm, it, snackbar, ms, running) }
+        enter = if (ms == 0) EnterTransition.None else slideInVertically(tween(ms, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(ms / 2)),
+        exit = if (ms == 0) ExitTransition.None else slideOutVertically(tween(ms, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(ms))) {
+        last?.let { o -> kept.SaveableStateProvider("life") { LifeRoot(vm, nav, o, running) } }
     }
 }
 
+private val areaRoutes = LifeArea.entries.map { it.route }
+private fun isArea(r: String?) = r?.substringBefore('?') in areaRoutes
+
 @Composable
-private fun LifeRoot(vm: AppViewModel, open: AppViewModel.LifeOpen, snackbar: SnackbarHostState, ms: Int, running: @Composable () -> Unit) {
-    val nav = rememberNavController()
+private fun LifeRoot(vm: AppViewModel, nav: NavHostController, open: AppViewModel.LifeOpen, running: @Composable () -> Unit) {
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val bar = listOf(LifeArea.HOME, LifeArea.JOURNAL, LifeArea.MONEY, LifeArea.HABITS, LifeArea.CALENDAR)
     val current = bar.firstOrNull { it.route == route?.substringBefore('?') }
+    val motion = Motion(LocalMotion.current)
     // Written after the first composition; a rotation must not open the page again.
     var done by rememberSaveable { mutableLongStateOf(0L) }
-    CompositionLocalProvider(LocalCloseLife provides { vm.closeLife() }) {
+    val prefs = vm.app.prefs
+    val hidden by remember { prefs.changes.map { prefs.moneyHidden } }.collectAsState(prefs.moneyHidden)
+    CompositionLocalProvider(LocalCloseLife provides { vm.closeLife() }, LocalHideMoney provides hidden) {
         Surface(Modifier.fillMaxSize()) {
             BackHandler { vm.closeLife() }
-            Scaffold(snackbarHost = { SnackbarHost(snackbar) }, contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0), bottomBar = {
+            Scaffold(contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0), bottomBar = {
                 if (current != null) Column {
                     running()
                     NavigationBar {
                         bar.forEach { a ->
-                            NavigationBarItem(selected = a == current, onClick = { if (a != current) nav.toArea(a.route) }, icon = { Icon(a.icon, a.label) }, label = { Text(a.label) },
+                            val lift by androidx.compose.animation.core.animateFloatAsState(if (a == current) 1.12f else 1f, androidx.compose.animation.core.spring(0.45f, 380f), label = "tab")
+                            NavigationBarItem(selected = a == current, onClick = { if (a != current) nav.toArea(a.route) }, icon = { Icon(a.icon, a.label, Modifier.graphicsLayer { scaleX = lift; scaleY = lift }) }, label = { Text(a.label, maxLines = 1) },
                                 colors = NavigationBarItemDefaults.colors(selectedIconColor = a.color, indicatorColor = a.color.copy(alpha = 0.18f)))
                         }
                     }
@@ -90,37 +108,42 @@ private fun LifeRoot(vm: AppViewModel, open: AppViewModel.LifeOpen, snackbar: Sn
                 val below = if (current != null) pad.calculateBottomPadding() else 0.dp
                 Box(Modifier.fillMaxSize()) {
                     NavHost(nav, "life", Modifier.padding(bottom = below).consumeWindowInsets(PaddingValues(bottom = below)),
-                        enterTransition = { if (ms == 0) EnterTransition.None else fadeIn(tween(ms)) }, exitTransition = { if (ms == 0) ExitTransition.None else fadeOut(tween(ms / 2)) },
-                        popEnterTransition = { if (ms == 0) EnterTransition.None else fadeIn(tween(ms)) }, popExitTransition = { if (ms == 0) ExitTransition.None else fadeOut(tween(ms / 2)) }) {
+                        enterTransition = { if (isArea(targetState.destination.route) && isArea(initialState.destination.route)) motion.tabIn() else motion.into() }, exitTransition = { if (isArea(targetState.destination.route) && isArea(initialState.destination.route)) motion.tabOut() else motion.under() },
+                        popEnterTransition = { if (isArea(targetState.destination.route) && isArea(initialState.destination.route)) motion.tabIn() else motion.backInto() }, popExitTransition = { if (isArea(targetState.destination.route) && isArea(initialState.destination.route)) motion.tabOut() else motion.away() }) {
+                        fun text(vararg names: String) = names.map { n -> navArgument(n) { defaultValue = "" } }
                         composable("life") { LifeHomeScreen(vm, nav) }
-                        composable("life/journal?tab={tab}&add={add}&q={q}", listOf(navArgument("tab") { defaultValue = "" }, navArgument("add") { defaultValue = "" }, navArgument("q") { defaultValue = "" })) { e -> JournalScreen(vm, nav, e.arguments?.getString("tab").orEmpty(), e.arguments?.getString("add") == "1", e.arguments?.getString("q").orEmpty()) }
-                        composable("life/entry/{day}?tab={tab}&voice={voice}", listOf(navArgument("tab") { defaultValue = "" }, navArgument("voice") { defaultValue = "" })) { e ->
-                            EntryScreen(vm, nav, day(e.arguments?.getString("day")), e.arguments?.getString("tab").orEmpty(), e.arguments?.getString("voice") == "1")
-                        }
-                        composable("life/day/{day}") { e -> EntryScreen(vm, nav, day(e.arguments?.getString("day")), "overview", false) }
-                        composable("life/person/{id}") { e -> PersonScreen(vm, nav, e.arguments?.getString("id").orEmpty()) }
-                        composable("life/money?tab={tab}&add={add}", listOf(navArgument("tab") { defaultValue = "" }, navArgument("add") { defaultValue = "" })) { e -> MoneyScreen(vm, nav, e.arguments?.getString("tab").orEmpty(), e.arguments?.getString("add") == "1") }
-                        composable("life/habits?tab={tab}&add={add}", listOf(navArgument("tab") { defaultValue = "" }, navArgument("add") { defaultValue = "" })) { e -> HabitsScreen(vm, nav, e.arguments?.getString("tab").orEmpty(), e.arguments?.getString("add") == "1") }
-                        composable("life/tracker/{id}") { e -> TrackerScreen(vm, nav, e.arguments?.getString("id").orEmpty()) }
-                        composable("life/war/{id}") { e -> WarScreen(vm, nav, e.arguments?.getString("id").orEmpty()) }
-                        composable("life/calendar?tab={tab}&add={add}", listOf(navArgument("tab") { defaultValue = "" }, navArgument("add") { defaultValue = "" })) { e -> LifeCalendarScreen(vm, nav, e.arguments?.getString("tab").orEmpty(), e.arguments?.getString("add") == "1") }
+                        composable("life/journal?tab={tab}&add={add}&q={q}", text("tab", "add", "q")) { e -> JournalScreen(vm, nav, e.arg("tab"), e.arg("add") == "1", e.arg("q")) }
+                        composable("life/entry/{day}?tab={tab}&voice={voice}", text("tab", "voice")) { e -> EntryScreen(vm, nav, day(e.arg("day")), e.arg("tab"), e.arg("voice") == "1") }
+                        composable("life/day/{day}") { e -> EntryScreen(vm, nav, day(e.arg("day")), "overview", false) }
+                        composable("life/person/{id}") { e -> PersonScreen(vm, nav, e.arg("id")) }
+                        composable("life/item/{id}") { e -> ItemScreen(vm, nav, e.arg("id")) }
+                        composable("life/photos?at={at}&q={q}", text("at", "q")) { e -> PhotoViewer(vm, nav, e.arg("at"), e.arg("q")) }
+                        composable("life/money?tab={tab}&add={add}", text("tab", "add")) { e -> MoneyScreen(vm, nav, e.arg("tab"), e.arg("add") == "1") }
+                        composable("life/habits?tab={tab}&add={add}", text("tab", "add")) { e -> HabitsScreen(vm, nav, e.arg("tab"), e.arg("add") == "1") }
+                        composable("life/tracker/{id}") { e -> TrackerScreen(vm, nav, e.arg("id")) }
+                        composable("life/war/{id}") { e -> WarScreen(vm, nav, e.arg("id")) }
+                        composable("life/calendar?tab={tab}&add={add}&item={item}", text("tab", "add", "item")) { e -> LifeCalendarScreen(vm, nav, e.arg("tab"), e.arg("add") == "1", e.arg("item")) }
                         composable("life/vault") { VaultScreen(vm, nav) }
-                        composable("life/report?day={day}&kind={kind}", listOf(navArgument("day") { defaultValue = "" }, navArgument("kind") { defaultValue = "DAY" })) { e -> ReportScreen(vm, nav, day(e.arguments?.getString("day")), e.arguments?.getString("kind") ?: "DAY") }
-                        composable("life/ask?q={q}", listOf(navArgument("q") { defaultValue = "" })) { e -> AskScreen(vm, nav, e.arguments?.getString("q").orEmpty()) }
-                        composable("life/settings") { LifeSettingsScreen(vm, nav) }
+                        composable("life/report?day={day}&kind={kind}", listOf(navArgument("day") { defaultValue = "" }, navArgument("kind") { defaultValue = "DAY" })) { e -> ReportScreen(vm, nav, day(e.arg("day")), e.arg("kind")) }
+                        composable("life/ask?q={q}", text("q")) { e -> AskScreen(vm, nav, e.arg("q")) }
+                        composable("life/settings?area={area}", text("area")) { e -> LifeSettingsScreen(vm, nav, e.arg("area")) }
                     }
                     LaunchedEffect(open.nonce) {
                         if (done == open.nonce) return@LaunchedEffect
                         done = open.nonce
-                        if (open.route != "life") { if (bar.any { it.route == open.route.substringBefore('?') }) nav.toArea(open.route) else nav.navigate(open.route) { launchSingleTop = true } }
+                        // No address: just come back to where it was.
+                        if (open.route.isBlank()) return@LaunchedEffect
+                        if (bar.any { it.route == open.route.substringBefore('?') }) nav.toArea(open.route) else nav.navigate(open.route) { launchSingleTop = true }
                     }
-                    // Not on the calendar, where it would sit on the hours and the dates.
-                    if (route != null && route != "life/ask?q={q}" && !route.startsWith("life/calendar")) AiButton(vm, Modifier.align(Alignment.CenterStart), edge = true)
+                    // Not where writing or the hours of a day fill the page from edge to edge: it would sit on the words.
+                    if (route != null && listOf("life/ask", "life/calendar", "life/entry", "life/day", "life/photos").none { route.startsWith(it) }) AiButton(vm, Modifier.align(Alignment.CenterStart), edge = true)
                 }
             }
         }
     }
 }
+
+private fun androidx.navigation.NavBackStackEntry.arg(name: String): String = arguments?.getString(name).orEmpty()
 
 private fun day(s: String?): Long = s?.toLongOrNull() ?: LifeLogic.today()
 

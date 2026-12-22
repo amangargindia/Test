@@ -90,6 +90,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import app.focusproject.life.LifeText
+import app.focusproject.ui.calendar.DayPicker
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -162,13 +164,13 @@ val LifeArea.minis: List<MiniPage> get() = when (this) {
 /** Every Life page: a title bar with Back where there is somewhere to go back to, and a cross that closes Life. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LifeScaffold(title: String, nav: NavHostController, root: Boolean = false, actions: @Composable RowScope.() -> Unit = {}, fab: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
+fun LifeScaffold(title: String, nav: NavHostController, root: Boolean = false, settings: LifeArea? = null, actions: @Composable RowScope.() -> Unit = {}, fab: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
     val close = LocalCloseLife.current
     Scaffold(topBar = {
         TopAppBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, navigationIcon = {
             if (root) IconButton(onClick = close) { Icon(Icons.Outlined.KeyboardArrowDown, "Close Life") }
             else IconButton(onClick = { if (!nav.popBackStack()) close() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-        }, actions = { actions(); if (!root) IconButton(onClick = close) { Icon(Icons.Outlined.Close, "Close Life") } })
+        }, actions = { actions(); settings?.let { a -> IconButton(onClick = { nav.navigate("life/settings?area=${a.name}") }) { Icon(Icons.Outlined.Settings, "${a.label} settings") } }; if (!root) IconButton(onClick = close) { Icon(Icons.Outlined.Close, "Close Life") } })
     }, floatingActionButton = fab, content = content)
 }
 
@@ -211,19 +213,24 @@ fun DeleteButton(what: String, detail: String? = null, onDelete: () -> Unit) {
     if (ask) ConfirmDelete(what, detail, onDismiss = { ask = false }) { onDelete() }
 }
 
-/** Text where @people and #tags stand out and can be tapped. */
+/** Text where @people, #tags and links to things in the app stand out and can be tapped. */
 @Composable
 fun MentionText(text: String, people: List<LifeItem>, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.bodyMedium, maxLines: Int = Int.MAX_VALUE, onPerson: (LifeItem) -> Unit = {}, onTag: (String) -> Unit = {}) {
-    val scheme = MaterialTheme.colorScheme
+    val scheme = MaterialTheme.colorScheme; val uri = LocalUriHandler.current
     val shown = remember(text, people, scheme) {
         buildAnnotatedString {
-            append(text)
-            LifePeople.find(text, people).forEach { m ->
-                val st = SpanStyle(color = if (m.person != null) scheme.primary else scheme.tertiary, fontWeight = FontWeight.SemiBold)
-                if (m.person != null) addLink(LinkAnnotation.Clickable("person", TextLinkStyles(st)) { onPerson(m.person) }, m.start, m.end) else addStyle(st, m.start, m.end)
+            // Links first: only their names are shown.
+            val links = mutableListOf<Triple<Int, Int, String>>(); val plain = StringBuilder(); var i = 0
+            if ("](focus:" in text) LifeText.link.findAll(text).forEach { m -> plain.append(text, i, m.range.first); links += Triple(plain.length, plain.length + m.groupValues[1].length, m.groupValues[2]); plain.append(m.groupValues[1]); i = m.range.last + 1 }
+            plain.append(text, i, text.length); val t = plain.toString()
+            append(t)
+            val strong = SpanStyle(color = scheme.primary, fontWeight = FontWeight.SemiBold)
+            links.forEach { (a, b, to) -> addLink(LinkAnnotation.Clickable("link", TextLinkStyles(strong)) { runCatching { uri.openUri(to) } }, a, b) }
+            LifePeople.find(t, people).filter { m -> links.none { m.start < it.second && m.end > it.first } }.forEach { m ->
+                if (m.person != null) addLink(LinkAnnotation.Clickable("person", TextLinkStyles(strong)) { onPerson(m.person) }, m.start, m.end) else addStyle(SpanStyle(color = scheme.tertiary, fontWeight = FontWeight.SemiBold), m.start, m.end)
             }
-            Regex("(?<![\\p{L}\\p{N}&])#([\\p{L}][\\p{L}\\p{N}_-]*)").findAll(text).forEach { t ->
-                addLink(LinkAnnotation.Clickable("tag", TextLinkStyles(SpanStyle(color = scheme.secondary))) { onTag(t.groupValues[1].lowercase()) }, t.range.first, t.range.last + 1)
+            Regex("(?<![\\p{L}\\p{N}&])#([\\p{L}][\\p{L}\\p{N}_-]*)").findAll(t).forEach { x ->
+                addLink(LinkAnnotation.Clickable("tag", TextLinkStyles(SpanStyle(color = scheme.secondary))) { onTag(x.groupValues[1].lowercase()) }, x.range.first, x.range.last + 1)
             }
         }
     }
@@ -245,28 +252,6 @@ fun PeopleLinks(nav: NavHostController, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalUriHandler provides own, content = content)
 }
 
-/** A round picture: the person's photo, or their first letter on a colour of their own. */
-@Composable
-fun Avatar(p: LifeItem, size: Int = 40) {
-    val context = LocalContext.current
-    val pic by produceState<android.graphics.Bitmap?>(null, p.url) { value = if (p.url.isBlank()) null else withContext(Dispatchers.IO) { Attachments.load(context, p.url, 320) } }
-    val c = Color(CalendarSync.taskColor(p.id))
-    Box(Modifier.size(size.dp).clip(CircleShape).background(c.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
-        pic?.let { Image(it.asImageBitmap(), p.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-            ?: Text(p.title.trim().take(1).uppercase(), style = if (size > 60) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium, color = c)
-    }
-}
-
-/** A square picture from the app's own files. */
-@Composable
-fun Thumb(src: String, label: String, modifier: Modifier = Modifier, maxSide: Int = 480, onClick: () -> Unit = {}) {
-    val context = LocalContext.current
-    val pic by produceState<android.graphics.Bitmap?>(null, src) { value = withContext(Dispatchers.IO) { Attachments.load(context, src, maxSide) } }
-    Box(modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onClick)) {
-        pic?.let { Image(it.asImageBitmap(), label.ifBlank { "Photo" }, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-    }
-}
-
 /** Runs one AI request at a time and shows that it is working. */
 class AiJob(private val vm: AppViewModel) {
     var busy by mutableStateOf(false); private set
@@ -279,18 +264,6 @@ class AiJob(private val vm: AppViewModel) {
     }
 }
 @Composable fun rememberAiJob(vm: AppViewModel): AiJob = remember { AiJob(vm) }
-
-/** A dialog with a form in it. [onSave] runs when Save is tapped and the form can be saved. */
-@Composable
-fun FormDialog(title: String, canSave: Boolean = true, confirm: String = "Save", onDismiss: () -> Unit, extra: @Composable (() -> Unit)? = null, onSave: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp), content = content) },
-        confirmButton = { TextButton(enabled = canSave, onClick = { onSave() }) { Text(confirm) } },
-        dismissButton = { Row { extra?.invoke(); TextButton(onClick = onDismiss) { Text("Cancel") } } },
-    )
-}
 
 @Composable
 fun Field(value: String, onChange: (String) -> Unit, label: String, singleLine: Boolean = true, minLines: Int = 1) {
@@ -316,32 +289,17 @@ fun Chips(options: List<Pair<String, String>>, selected: String, onSelect: (Stri
 @Composable
 fun PickItem(label: String, items: List<LifeItem>, selectedId: String?, onSelect: (String?) -> Unit, none: String? = null, name: (LifeItem) -> String = { it.title }) {
     var open by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-            Text("$label: " + (items.firstOrNull { it.id == selectedId }?.let(name) ?: none ?: "choose"), maxLines = 1)
-        }
-        DropdownMenu(open, { open = false }) {
-            if (none != null) DropdownMenuItem(text = { Text(none) }, onClick = { open = false; onSelect(null) })
-            items.forEach { i -> DropdownMenuItem(text = { Text(name(i)) }, onClick = { open = false; onSelect(i.id) }) }
-        }
+    OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+        Text("$label: " + (items.firstOrNull { it.id == selectedId }?.let(name) ?: none ?: "choose"), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis); Icon(Icons.Outlined.KeyboardArrowDown, null)
     }
+    if (open) ChoiceSheet(label, listOfNotNull(none?.let { Choice("", it) }) + items.map { Choice(it.id, name(it)) }, selectedId ?: "", { open = false }) { onSelect(it.ifEmpty { null }) }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DayButton(day: Long, onChange: (Long) -> Unit, label: String = "Date") {
     var open by remember { mutableStateOf(false) }
     OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) { Text("$label: ${LifeLogic.dayLabel(day)}") }
-    if (open) DayPicker(day, { open = false }, onChange)
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun DayPicker(day: Long, onDismiss: () -> Unit, onPick: (Long) -> Unit) {
-    val st = rememberDatePickerState(initialSelectedDateMillis = LocalDate.ofEpochDay(day).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-    DatePickerDialog(onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = { onDismiss(); st.selectedDateMillis?.let { onPick(java.time.Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toEpochDay()) } }) { Text("OK") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }) { DatePicker(st) }
+    if (open) DayPicker(day, { open = false }, title = label, onPick = onChange)
 }
 
 /** A time of day typed as "18:30" (or dictated). Empty means no time. */

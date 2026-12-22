@@ -215,7 +215,7 @@ object LifeActions {
                 val i = life.items.value.firstOrNull { it.kind == LifeKind.LISTITEM && !it.flag && it.title.contains(a.str("item"), true) } ?: throw IllegalArgumentException("No such item")
                 life.put(i.copy(flag = true)); ok("Ticked ${i.title}")
             },
-            Action("add_life_task", "Add a life task or reminder to the calendar. Not a study task.", listOf(s("title", "Task", true), s("date", "YYYY-MM-DD; default today"), s("time", "HH:MM start time"), Param("minutes", "integer", "Length in minutes"), s("repeat", "NONE, DAILY, WEEKLY, MONTHLY or YEARLY", false, LifeLogic.repeats)), true) { a ->
+            Action("add_life_task", "Add a life task or reminder to the calendar. Not a study task.", listOf(s("title", "Task", true), s("date", "YYYY-MM-DD; default today"), s("time", "HH:MM start time"), Param("minutes", "integer", "Length in minutes"), s("repeat", "NONE, DAILY, WEEKLY, MONTHLY or YEARLY", false, listOf("NONE", "DAILY", "WEEKDAYS", "WEEKLY", "BIWEEKLY", "MONTHLY", "YEARLY"))), true) { a ->
                 val d = day(a)
                 life.put(LifeItem(kind = LifeKind.TASK, title = a.str("title"), day = d, at = at(d, a.strOrNull("time")), amount = (a.intOrNull("minutes") ?: 0).toDouble(), tag = a.strOrNull("repeat") ?: "NONE")); ok("Task added")
             },

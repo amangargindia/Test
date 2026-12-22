@@ -147,23 +147,7 @@ fun LogPastScreen(vm: AppViewModel, nav: NavHostController, taskId: String, subt
     }
 
     when (picking) {
-        "date" -> {
-            val state = rememberDatePickerState(
-                initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-                selectableDates = object : SelectableDates {
-                    override fun isSelectableDate(utcTimeMillis: Long) =
-                        !Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate().isAfter(LocalDate.now())
-                },
-            )
-            DatePickerDialog(onDismissRequest = { picking = null },
-                confirmButton = {
-                    TextButton(onClick = {
-                        state.selectedDateMillis?.let { date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
-                        picking = null
-                    }) { Text("Set") }
-                },
-                dismissButton = { TextButton(onClick = { picking = null }) { Text("Cancel") } }) { DatePicker(state) }
-        }
+        "date" -> app.focusproject.ui.calendar.DayPicker(date.toEpochDay(), { picking = null }, latest = LocalDate.now().toEpochDay()) { date = LocalDate.ofEpochDay(it) }
         "start", "end" -> {
             val initial = if (picking == "start") start else end
             val ctx = LocalContext.current

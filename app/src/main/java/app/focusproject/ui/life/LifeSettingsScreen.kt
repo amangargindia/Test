@@ -39,7 +39,7 @@ import java.time.LocalDate
 
 /** Reminders, the round ball, the journal's recordings and days off. */
 @Composable
-fun LifeSettingsScreen(vm: AppViewModel, nav: NavHostController) {
+fun LifeSettingsScreen(vm: AppViewModel, nav: NavHostController, area: String = "") {
     val context = LocalContext.current; val prefs = vm.app.prefs
     var morning by remember { mutableStateOf(prefs.lifeReminderHour) }
     var evening by remember { mutableStateOf(prefs.lifeEveningHour) }

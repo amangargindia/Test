@@ -1,0 +1,60 @@
+package app.focusproject.life
+
+import app.focusproject.FocusApp
+import app.focusproject.data.LifeItem
+import app.focusproject.data.LifeKind
+import app.focusproject.data.Repository
+import app.focusproject.data.TaskStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Links from one thing in the app to another, written into any text as `[name](focus:kind/id)` (see [LifeText]).
+ * Typing @ offers people first, then projects, habits, tasks and the things kept in Life.
+ */
+object LifeLinks {
+    data class Target(val kind: String, val id: String, val name: String, val sub: String)
+
+    /** What each kind is called. The study side's own three, then Life's. */
+    val KINDS = linkedMapOf("task" to "Study task", "habit" to "Study habit", "project" to "Project", "event" to "Event", "todo" to "Life task", "book" to "Book", "goal" to "Goal", "tracker" to "Tracker", "find" to "Saved", "list" to "List", "person" to "Person")
+    private val LIFE = mapOf(LifeKind.EVENT to "event", LifeKind.TASK to "todo", LifeKind.BOOK to "book", LifeKind.GOAL to "goal", LifeKind.TRACKER to "tracker", LifeKind.FIND to "find", LifeKind.LISTNAME to "list")
+
+    @Volatile private var study: List<Target> = emptyList()
+    @Volatile private var loadedAt = 0L
+
+    /** Everything that can be linked to from the study side. Kept for half a minute, so typing a name does not read the database at every letter. */
+    private suspend fun studySide(app: FocusApp): List<Target> {
+        val now = System.currentTimeMillis()
+        if (now - loadedAt < 30_000) return study
+        val dao = app.repo.dao
+        val projects = dao.allProjects().filter { it.deletedAt == null }.associateBy { it.id }
+        val habits = dao.allHabits().filter { it.deletedAt == null && it.projectId in projects && !Repository.isReviewHabit(it.id) }.associateBy { it.id }
+        val tasks = dao.allTasks().filter { it.deletedAt == null && it.habitId in habits }.sortedByDescending { it.updatedAt }.sortedBy { it.status == TaskStatus.DONE }
+        study = projects.values.map { Target("project", it.id, it.name, "Project") } + habits.values.map { Target("habit", it.id, it.name, "Habit in ${projects[it.projectId]?.name.orEmpty()}") } +
+            tasks.map { Target("task", it.id, it.title, (if (it.status == TaskStatus.DONE) "Finished, " else "") + habits[it.habitId]?.name.orEmpty()) }
+        loadedAt = now
+        return study
+    }
+
+    fun rank(name: String, q: String): Int? = when { name.startsWith(q, true) -> 0; name.split(' ', '-', '(').any { it.startsWith(q, true) } -> 1; q.length > 2 && name.contains(q, true) -> 2; else -> null }
+
+    /** What matches [query], the closest first. Nothing before a letter is typed: a bare @ is for people. */
+    suspend fun find(app: FocusApp, query: String, items: List<LifeItem>, limit: Int = 8): List<Target> = withContext(Dispatchers.Default) {
+        val q = query.trim(); if (q.isEmpty()) return@withContext emptyList()
+        val own = items.asSequence().filter { it.kind in LIFE && it.title.isNotBlank() && !(it.kind == LifeKind.TASK && it.flag) }.map { Target(LIFE.getValue(it.kind), it.id, LifeText.plain(it.title), LifeKind.label(it.kind) + (it.day?.takeIf { _ -> it.kind == LifeKind.EVENT || it.kind == LifeKind.TASK }?.let { d -> ", " + LifeLogic.dayLabel(d) } ?: "")) }
+        (runCatching { studySide(app) }.getOrDefault(emptyList()).asSequence() + own).mapNotNull { t -> rank(t.name, q)?.let { it to t } }.sortedBy { it.first }.map { it.second }.distinctBy { it.kind to it.id }.take(limit).toList()
+    }
+
+    /** The first thing in a text that is linked to, of a kind. */
+    fun ids(text: String, kind: String? = null): List<Pair<String, String>> = if ("focus:" !in text) emptyList() else LifeText.link.findAll(text).map { it.groupValues[3] to it.groupValues[4] }.filter { kind == null || it.first == kind }.toList()
+
+    /** Everything in Life that links to this. */
+    fun backlinks(items: List<LifeItem>, kind: String, id: String): List<LifeItem> { val key = "focus:$kind/$id)"; return items.filter { it.kind != LifeKind.PASSWORD && (key in it.body || key in it.title) }.sortedByDescending { it.day ?: LifeLogic.dayOf(it.createdAt) } }
+
+    /** The route a link leads to: on the study side, or starting with "life" for Life. */
+    fun route(kind: String, id: String): String? = when (kind) {
+        "task" -> "task/$id?tab=notes"; "habit" -> "habit/$id"; "project" -> "home"
+        "person" -> "life/person/$id"; "event", "todo" -> "life/calendar?tab=Day&item=$id"; "book", "find" -> "life/item/$id"
+        "goal" -> "life/habits?tab=Goals"; "tracker" -> "life/tracker/$id"; "list" -> "life/journal?tab=Lists"; "day" -> "life/day/$id"; else -> null
+    }
+}

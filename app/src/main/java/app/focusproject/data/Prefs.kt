@@ -98,6 +98,50 @@ class Prefs(context: Context) {
         get() = sp.getInt("lifeBallY", 700)
         set(v) { sp.edit { putInt("lifeBallY", v) } }
 
+    // ---- settings written the short way: a named value that tells the screens when it changes ----
+    private inner class Num(val key: String, val def: Int) { operator fun getValue(o: Any?, p: kotlin.reflect.KProperty<*>) = sp.getInt(key, def); operator fun setValue(o: Any?, p: kotlin.reflect.KProperty<*>, v: Int) { sp.edit { putInt(key, v) }; bump() } }
+    private inner class Yes(val key: String, val def: Boolean) { operator fun getValue(o: Any?, p: kotlin.reflect.KProperty<*>) = sp.getBoolean(key, def); operator fun setValue(o: Any?, p: kotlin.reflect.KProperty<*>, v: Boolean) { sp.edit { putBoolean(key, v) }; bump() } }
+    private inner class Str(val key: String, val def: String) { operator fun getValue(o: Any?, p: kotlin.reflect.KProperty<*>) = sp.getString(key, def) ?: def; operator fun setValue(o: Any?, p: kotlin.reflect.KProperty<*>, v: String) { sp.edit { putString(key, v) }; bump() } }
+
+    /** First day of the week in every calendar: 1 Monday to 7 Sunday. */
+    var weekStart by Num("weekStart", 1)
+    /** Longest side of an attached photo in pixels, 0 to keep it as it is; and the JPEG quality. */
+    var photoSide by Num("photoSide", 1600)
+    var photoQuality by Num("photoQuality", 82)
+    /** Shorter side of an attached video in pixels, 0 to keep it as it is. */
+    var videoSide by Num("videoSide", 720)
+    /** Kilobits a second for a kept recording, 0 to keep the full WAV file. */
+    var audioRate by Num("audioRate", 32)
+    /** A new event: its length and its reminder, in minutes (-1 for none). */
+    var eventMinutes by Num("eventMinutes", 60)
+    var eventRemind by Num("eventRemind", 10)
+    /** Which way the Life calendar opens: 0 day, 1 week, 2 month, 3 tasks. */
+    var calendarView by Num("calendarView", 0)
+    /** Calendar layers that are switched off, by name. */
+    var calendarHidden by Str("calendarHidden", "")
+    /** The wallet a new transaction starts with. */
+    var moneyWallet by Str("moneyWallet", "")
+    /** Written before every amount: "Rs ", a currency sign, or nothing. */
+    var moneySign by Str("moneySign", "")
+    /** Balances shown as dots until the eye is tapped. */
+    var moneyHidden by Yes("moneyHidden", false)
+    /** The balance kept in the notification shade: empty for off, "total", or a wallet's id. */
+    var walletNotice by Str("walletNotice", "")
+    /** Minutes the vault stays open once Focus is left; 0 locks it at once. */
+    var vaultMinutes by Num("vaultMinutes", 5)
+    /** The report writes its review by itself when a finished week, month or year is opened. */
+    var reportAuto by Yes("reportAuto", true)
+    var reportPhotos by Yes("reportPhotos", true)
+    var reportMoney by Yes("reportMoney", true)
+    var reportJournal by Yes("reportJournal", true)
+    /** The mood row and the day's facts above the journal text. */
+    var journalMood by Yes("journalMood", true)
+    var journalFacts by Yes("journalFacts", true)
+    /** When event reminders were last looked at. */
+    var planAlarmAt: Long
+        get() = sp.getLong("planAlarmAt", 0L)
+        set(v) { sp.edit { putLong("planAlarmAt", v) } }
+
     /** "Ask your life" also looks in the study notes. */
     var lifeAskNotes: Boolean
         get() = sp.getBoolean("lifeAskNotes", true)
@@ -161,7 +205,7 @@ class Prefs(context: Context) {
         bump()
     }
 
-    private val deviceOnly = setOf("backupFolderUri", "calendarId", "lastVersionCode", "deviceId", "driveFolderId", "driveLastOk", "driveLastError", "driveApkName", "lastBackupAt", "lastBackupError", "cloudLastOk", "cloudLastError", "lifeBall", "lifeBallX", "lifeBallY")
+    private val deviceOnly = setOf("backupFolderUri", "calendarId", "lastVersionCode", "deviceId", "driveFolderId", "driveLastOk", "driveLastError", "driveApkName", "lastBackupAt", "lastBackupError", "cloudLastOk", "cloudLastError", "lifeBall", "lifeBallX", "lifeBallY", "walletNotice", "planAlarmAt")
 
     var lastBackupAt: Long
         get() = sp.getLong("lastBackupAt", 0)

@@ -136,7 +136,7 @@ fun PersonScreen(vm: AppViewModel, nav: NavHostController, id: String) {
         }
     }
     if (edit) JournalDialog(vm, p, items) { edit = false; }
-    event?.let { TaskDialog(vm, it, items) { event = null } }
+    event?.let { PlanDialog(vm, it, items) { event = null } }
     photo?.let { PhotoDialog(vm, it) { photo = null } }
     if (pay) TxDialog(vm, null, wallets, cats, person = p.title) { pay = false }
 }

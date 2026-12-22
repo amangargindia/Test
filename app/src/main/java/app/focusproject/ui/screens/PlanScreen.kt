@@ -631,9 +631,8 @@ fun TaskDialog(
     val titleFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(Unit) { if (existing == null) runCatching { kotlinx.coroutines.delay(200); titleFocus.requestFocus() } }
     val habit = habits.firstOrNull { it.id == habitId }
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss,
-        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().imePadding().padding(bottom = 8.dp)) {
+    app.focusproject.ui.Sheet(onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
             // Where it goes, and the overflow menu.
             Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box {
@@ -713,12 +712,7 @@ fun TaskDialog(
         }
     }
     if (confirm && onDelete != null) ConfirmDelete("this task", existing?.title, onDismiss = { confirm = false }) { onDelete() }
-    if (pickDue) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = (due ?: System.currentTimeMillis()).let { localDayToUtc(it) })
-        DatePickerDialog(onDismissRequest = { pickDue = false },
-            confirmButton = { TextButton(onClick = { state.selectedDateMillis?.let { due = utcDayToLocal(it) }; pickDue = false }) { Text("Set") } },
-            dismissButton = { TextButton(onClick = { pickDue = false }) { Text("Cancel") } }) { DatePicker(state) }
-    }
+    if (pickDue) app.focusproject.ui.calendar.DayPicker(java.time.Instant.ofEpochMilli(due ?: System.currentTimeMillis()).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay(), { pickDue = false }, clear = { due = null }, title = "Due date") { due = java.time.LocalDate.ofEpochDay(it).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }
     if (picking) TaskPicker(others.filter { o -> deps.none { it.dependsOnTaskId == o.id } }, habits, onDismiss = { picking = false }) {
         deps = deps + Repository.DepSpec(it.id); picking = false
     }
@@ -885,12 +879,6 @@ fun PhaseDialog(existing: Phase?, phases: List<Phase>, onDismiss: () -> Unit, on
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
-
-/** Due dates are stored as the start of the local day; the date picker works in UTC days. */
-fun localDayToUtc(ms: Long): Long = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-    .atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
-fun utcDayToLocal(ms: Long): Long = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneOffset.UTC).toLocalDate()
-    .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
 
 /** "today", "tomorrow", "Mon 22 Dec", with the year when it is not this year. */
 fun formatDueDate(ms: Long): String {

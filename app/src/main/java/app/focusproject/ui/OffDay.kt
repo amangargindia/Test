@@ -51,15 +51,16 @@ fun OffDayDialog(prefs: Prefs, start: LocalDate = LocalDate.now(), onDone: () ->
     var day by remember { mutableStateOf(start) }
     var reason by remember { mutableStateOf(OffDays.load(prefs)[start]?.takeIf { it in OffDays.REASONS } ?: OffDays.REASONS.first()) }
     var other by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onDone, title = { Text("Mark a day off") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            DayButton(day.toEpochDay(), { day = LocalDate.ofEpochDay(it) })
-            Text("Why?", style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { OffDays.REASONS.forEach { r -> FilterChip(reason == r, { reason = r }, label = { Text(r) }) } }
-            if (reason == "Other") OutlinedTextField(other, { other = it }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true, label = { Text("Reason") })
-        }
-    }, confirmButton = { TextButton(onClick = { OffDays.set(prefs, day, if (reason == "Other") other.ifBlank { "Other" } else reason); onDone() }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } })
+    val already = OffDays.load(prefs)[day]
+    app.focusproject.ui.life.FormDialog(if (already == null) "Mark a day off" else "Day off", confirm = if (already == null) "Mark it" else "Save", onDismiss = onDone,
+        extra = { if (already != null) TextButton(onClick = { OffDays.remove(prefs, day); onDone() }) { Text("Make it a normal day") } },
+        onSave = { OffDays.set(prefs, day, if (reason == "Other") other.ifBlank { "Other" } else reason); onDone() }) {
+        DayButton(day.toEpochDay(), { day = LocalDate.ofEpochDay(it) })
+        Text("Why?", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { OffDays.REASONS.forEach { r -> FilterChip(reason == r, { reason = r }, label = { Text(r) }) } }
+        if (reason == "Other") OutlinedTextField(other, { other = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Reason") })
+        Text("A day off does not break your streak.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 /** "Day off: Festival", across the top of a page. [onUndo] shows a button that makes it a normal day again. */

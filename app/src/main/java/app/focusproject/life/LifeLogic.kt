@@ -1,5 +1,8 @@
 package app.focusproject.life
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import app.focusproject.data.LifeItem
 import app.focusproject.data.LifeKind
 import app.focusproject.data.MoneyTx
@@ -33,7 +36,15 @@ object LifeLogic {
     )
 
     val trackerTypes = listOf("COUNT", "AMOUNT", "YESNO", "SCALE", "DURATION", "TIME")
-    val repeats = listOf("NONE", "DAILY", "WEEKLY", "MONTHLY", "YEARLY")
+
+    /** Set from the settings when the app starts and when they change: the first day of a week, and what stands before an amount. Screens that show them follow by themselves. */
+    var firstDay: DayOfWeek by mutableStateOf(DayOfWeek.MONDAY)
+    var sign: String by mutableStateOf("")
+    /** Set with [sign]: rupees are grouped in lakhs and crores ("1,20,000"). */
+    var lakhs: Boolean by mutableStateOf(false)
+
+    /** The week [d] is in starts on this day. */
+    fun weekStart(d: LocalDate): LocalDate = d.with(java.time.temporal.TemporalAdjusters.previousOrSame(firstDay))
     val moodWords = listOf("", "Awful", "Low", "Okay", "Good", "Great")
 
     fun today(): Long = LocalDate.now().toEpochDay()
@@ -44,7 +55,14 @@ object LifeLogic {
     fun minutes(m: Long): String = if (m >= 60) "${m / 60} h" + (if (m % 60 > 0) " ${m % 60} min" else "") else "$m min"
 
     private val moneyFmt = DecimalFormat("#,##0.##")
-    fun money(v: Double): String = moneyFmt.format(v)
+    fun money(v: Double): String {
+        val s = moneyFmt.format(v)
+        if (!lakhs || Math.abs(v) < 100_000) return s
+        val whole = s.substringBefore('.').filter { it.isDigit() }; val rest = s.substringAfter('.', "")
+        return (if (v < 0) "-" else "") + whole.dropLast(3).reversed().chunked(2).joinToString(",").reversed() + "," + whole.takeLast(3) + if (rest.isEmpty()) "" else ".$rest"
+    }
+    /** An amount of money with the user's own sign before it. [money] is the bare number. */
+    fun cash(v: Double): String = if (v < 0) "-$sign${money(-v)}" else sign + money(v)
 
     /** "1,200", "1200.50", "Rs 450" and "450 rupees" all read as a number; null when there is none. */
     fun parseAmount(s: String): Double? {
@@ -85,7 +103,7 @@ object LifeLogic {
     }
 
     fun period(kind: String, anchor: LocalDate): Pair<Long, Long> = when (kind) {
-        "WEEK" -> anchor.with(DayOfWeek.MONDAY).let { it.toEpochDay() to it.plusDays(6).toEpochDay() }
+        "WEEK" -> weekStart(anchor).let { it.toEpochDay() to it.plusDays(6).toEpochDay() }
         "YEAR" -> anchor.withDayOfYear(1).let { it.toEpochDay() to it.plusYears(1).minusDays(1).toEpochDay() }
         else -> anchor.withDayOfMonth(1).let { it.toEpochDay() to it.plusMonths(1).minusDays(1).toEpochDay() }
     }
@@ -97,11 +115,20 @@ object LifeLogic {
 
     /** The next due day after [from] for a repeating bill. */
     fun nextDue(bill: LifeItem): Long? {
+        if (bill.kind == LifeKind.TASK) return bill.day?.let { LifePlan.next(bill.tag, it) }
         val d = bill.day?.let { date(it) } ?: return null
+        fun months(n: Long) = d.plusMonths(n).let { x -> anchor(bill)?.let { x.withDayOfMonth(minOf(it, x.lengthOfMonth())) } ?: x }
         return when (bill.tag) {
-            "WEEKLY" -> d.plusWeeks(1); "MONTHLY" -> d.plusMonths(1); "QUARTERLY" -> d.plusMonths(3); "YEARLY" -> d.plusYears(1); "DAILY" -> d.plusDays(1); else -> null
+            "WEEKLY" -> d.plusWeeks(1); "MONTHLY" -> months(1); "QUARTERLY" -> months(3); "YEARLY" -> months(12); "DAILY" -> d.plusDays(1); else -> null
         }?.toEpochDay()
     }
+
+    /** The day of the month a payment belongs on when not every month has it (29 to 31), so the 31st is the 31st again after February. Kept in [LifeItem.at], which a payment does not use otherwise, except for the end of a trial (see [trial]). */
+    private fun anchor(due: LifeItem): Int? = due.at?.takeIf { it in 29..31 }?.toInt() ?: due.day?.let { date(it).dayOfMonth }?.takeIf { it > 28 }
+    /** [due] moved on to its next day, or null when it does not repeat. */
+    fun moved(due: LifeItem): LifeItem? = nextDue(due)?.let { n -> due.copy(day = n, at = trial(due)?.takeIf { it >= today() }?.let { due.at } ?: anchor(due)?.toLong()) }
+    /** The last day of a subscription's free trial. */
+    fun trial(s: LifeItem): Long? = s.at?.takeIf { s.kind == LifeKind.SUBSCRIPTION && it > 31 }?.let { dayOf(it) }
 
     /** Bills still to pay and running subscriptions: everything with a next due day. */
     fun dues(items: List<LifeItem>): List<LifeItem> = items.filter { (it.kind == LifeKind.BILL && it.tag != "DONE") || (it.kind == LifeKind.SUBSCRIPTION && !it.flag) }
@@ -218,7 +245,8 @@ object LifeDay {
         val onThisDay: List<LifeItem>,
     )
 
-    fun build(items: List<LifeItem>, tx: List<MoneyTx>, day: Long): Summary {
+    fun build(all: List<LifeItem>, tx: List<MoneyTx>, day: Long): Summary {
+        val items = LifePlan.expand(all, day, day)
         val d = LifeLogic.date(day)
         val t = tx.filter { it.day == day }
         return Summary(day, items.firstOrNull { it.kind == LifeKind.JOURNAL && it.day == day }, t,
@@ -242,7 +270,7 @@ object LifeDay {
     /** Hashtags written in a journal entry, lower case, without the #. */
     fun tags(text: String): List<String> = Regex("(?<![\\p{L}\\p{N}&])#([\\p{L}][\\p{L}\\p{N}_-]*)").findAll(text).map { it.groupValues[1].lowercase() }.distinct().toList()
 
-    fun words(text: String): Int = text.split(Regex("\\s+")).count { it.isNotBlank() }
+    fun words(text: String): Int = LifeText.plain(text).split(Regex("\\s+")).count { it.isNotBlank() }
 
     /** Consecutive days with an entry, counting back from today (or yesterday if today is still empty). */
     fun writingStreak(items: List<LifeItem>, today: Long = LifeLogic.today()): Int {
@@ -256,7 +284,8 @@ object LifeDay {
 
 /** What the reminders should say. Pure, so it can be tested. */
 object LifeReminders {
-    fun compose(items: List<LifeItem>, today: Long, evening: Boolean, tx: List<MoneyTx> = emptyList()): List<String> {
+    fun compose(all: List<LifeItem>, today: Long, evening: Boolean, tx: List<MoneyTx> = emptyList()): List<String> {
+        val items = LifePlan.expand(all, today, today + 1)
         val out = mutableListOf<String>()
         if (!evening) {
             LifeLogic.dues(items).filter { it.day != null && it.day!! <= today + 1 }.sortedBy { it.day }.forEach {
@@ -266,8 +295,9 @@ object LifeReminders {
                 val delta = d.toEpochDay() - today
                 if (delta in 0..1) out += "Birthday ${if (delta == 0L) "today" else "tomorrow"}: ${p.title}" + (age?.let { " (turns $it)" } ?: "")
             } }
-            items.filter { it.kind == LifeKind.TASK && !it.flag && it.day == today }.take(5).forEach { out += "Task: ${it.title}" }
-            items.filter { it.kind == LifeKind.SUBSCRIPTION && !it.flag && it.at != null }.forEach { x -> (LifeLogic.dayOf(x.at!!) - today).let { d -> if (d in 0..2) out += "Free trial ends ${if (d == 0L) "today" else "in $d day${if (d == 1L) "" else "s"}"}: ${x.title}" } }
+            items.filter { it.kind == LifeKind.EVENT && it.day == today }.sortedBy { it.at ?: 0 }.take(5).forEach { out += (it.at?.let { a -> TimeBlocks.at(a) + "  " } ?: "Today: ") + LifeText.plain(it.title) }
+            items.filter { it.kind == LifeKind.TASK && !it.flag && it.day == today }.take(5).forEach { out += "Task: ${LifeText.plain(it.title)}" }
+            items.filter { it.kind == LifeKind.SUBSCRIPTION && !it.flag && LifeLogic.trial(it) != null }.forEach { x -> (LifeLogic.trial(x)!! - today).let { d -> if (d in 0..2) out += "Free trial ends ${if (d == 0L) "today" else "in $d day${if (d == 1L) "" else "s"}"}: ${x.title}" } }
             LifePeople.overdue(items, tx, today).take(3).forEach { (p, d) -> out += "Get in touch with ${p.title}: $d days since the last time" }
         } else {
             if (items.none { it.kind == LifeKind.JOURNAL && it.day == today }) out += "No journal entry yet today."

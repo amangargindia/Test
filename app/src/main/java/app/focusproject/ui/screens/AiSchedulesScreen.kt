@@ -175,10 +175,5 @@ private fun ScheduleDialog(existing: AiSchedule?, onDismiss: () -> Unit, onSave:
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
-    if (pickDate) {
-        val st = rememberDatePickerState(initialSelectedDateMillis = LocalDate.ofEpochDay(day).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-        DatePickerDialog(onDismissRequest = { pickDate = false }, confirmButton = {
-            TextButton(onClick = { st.selectedDateMillis?.let { day = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toEpochDay() }; pickDate = false }) { Text("Set") }
-        }) { DatePicker(st) }
-    }
+    if (pickDate) app.focusproject.ui.calendar.DayPicker(day, { pickDate = false }, window = true) { day = it }
 }

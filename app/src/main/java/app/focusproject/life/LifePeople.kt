@@ -79,6 +79,15 @@ object LifePeople {
         return Typing(at, q)
     }
 
+    /** The same for the name of a thing, which may have spaces and other signs in it: up to four words after the @, on one line. */
+    fun typingLong(text: String, cursor: Int): Typing? {
+        val c = cursor.coerceIn(0, text.length); val at = text.lastIndexOf('@', c - 1).takeIf { it >= 0 && c - it <= 41 } ?: return null
+        if (at > 0 && wordChar(text[at - 1])) return null
+        val q = text.substring(at + 1, c)
+        if (q.isEmpty() || q.startsWith(" ") || q.endsWith("  ") || '\n' in q || ']' in q || q.count { it == ' ' } > 3 || !q.first().isLetterOrDigit()) return null
+        return Typing(at, q)
+    }
+
     /** People whose name (or any part of it) starts with what is typed; for a bare @, the most recently used first. */
     fun suggest(t: Typing, people: List<LifeItem>, limit: Int = 6): List<LifeItem> {
         val q = t.query.trim()
