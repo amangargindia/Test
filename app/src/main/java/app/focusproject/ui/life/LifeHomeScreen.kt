@@ -97,7 +97,7 @@ fun LifeHomeScreen(vm: AppViewModel, nav: NavHostController) {
             card(HomeCard.HABITS) { HabitsCard(vm, nav, items, today) }
             card(HomeCard.COMING) { ComingUp(vm, nav, items, today) }
             val review = items.filter { it.kind == LifeKind.REVIEW && it.tag == "DAY" && it.day != null && it.day!! in today - 2..today - 1 && it.title.isNotBlank() }.maxByOrNull { it.day!! }
-            card(HomeCard.REVIEW, review != null) { review?.let { r -> LifeCard("How ${LifeLogic.dayLabel(r.day).lowercase()} went", icon = Icons.Outlined.Assessment, tint = LifeArea.HOME.color, onClick = { nav.navigate("life/report?day=${r.day}&kind=DAY") }) { Text(r.title, style = MaterialTheme.typography.bodyLarge) } } }
+            card(HomeCard.REVIEW, review != null) { review?.let { r -> LifeCard("How ${LifeLogic.dayWords(r.day)} went", icon = Icons.Outlined.Assessment, tint = LifeArea.HOME.color, onClick = { nav.navigate("life/report?day=${r.day}&kind=DAY") }) { Text(r.title, style = MaterialTheme.typography.bodyLarge) } } }
             val quotes = items.filter { it.kind == LifeKind.QUOTE && it.body.isNotBlank() }.let { q -> q.filter { it.flag }.ifEmpty { q } }
             card(HomeCard.QUOTE, quotes.isNotEmpty()) { QuoteCard(quotes, items) { nav.navigate("life/item/${it.id}") } }
             val touch = LifePeople.overdue(items, tx, today).take(4)
@@ -175,7 +175,7 @@ internal suspend fun saveDrafts(vm: AppViewModel, drafts: List<LifeQuick.Draft>)
         when {
             d.journal != null -> life.addToJournal(d.day, d.journal)
             d.tx != null -> life.putTx(d.tx)
-            d.item != null -> life.put(d.newTracker?.let { d.item.copy(ref = made[it.title.lowercase()]) } ?: d.item)
+            d.item != null -> life.put(LifePlan.defaults(d.newTracker?.let { d.item.copy(ref = made[it.title.lowercase()]) } ?: d.item, vm.app.prefs.eventMinutes, vm.app.prefs.eventRemind))
         }
     }
 }
@@ -302,7 +302,7 @@ private fun ComingUp(vm: AppViewModel, nav: NavHostController, items: List<LifeI
 @Composable
 private fun QuoteCard(quotes: List<LifeItem>, items: List<LifeItem>, onOpen: (LifeItem) -> Unit) {
     var n by rememberSaveable { mutableIntStateOf(java.util.Random().nextInt(100_000)) }; val q = quotes[n % quotes.size]; val by = q.title.ifBlank { items.firstOrNull { it.id == q.ref }?.title.orEmpty() }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)).clickable { onOpen(q) }.padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 18.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)).clickable { onOpen(q) }.padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Outlined.FormatQuote, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.weight(1f)); if (quotes.size > 1) IconButton(onClick = { n++ }) { Icon(Icons.Outlined.Refresh, "Another quote", tint = MaterialTheme.colorScheme.onSurfaceVariant) } else Gap(40) }
         Text(LifeText.plain(q.body), Modifier.padding(end = 12.dp), style = MaterialTheme.typography.titleMedium, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Normal, maxLines = 6, overflow = TextOverflow.Ellipsis); if (by.isNotBlank()) Text(by, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

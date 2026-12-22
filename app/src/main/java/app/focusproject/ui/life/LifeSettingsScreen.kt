@@ -190,13 +190,13 @@ private fun CalendarSet(vm: AppViewModel) {
         off.entries.sortedByDescending { it.key }.take(12).forEach { (d, r) -> Row(verticalAlignment = Alignment.CenterVertically) { Text("${LifeLogic.dayLabel(d.toEpochDay())}  ·  $r", Modifier.weight(1f)); TextButton(onClick = { undo = d }) { Text("Remove") } } }
     }
     if (markOff) OffDayDialog(p) { markOff = false }
-    undo?.let { d -> ConfirmDelete("the day off on ${LifeLogic.dayLabel(d.toEpochDay())}", onDismiss = { undo = null }) { vm.run { vm.app.trashBox.offDay(d) } } }
+    undo?.let { d -> ConfirmDelete("the day off on ${LifeLogic.dayWords(d.toEpochDay())}", onDismiss = { undo = null }) { vm.run { vm.app.trashBox.offDay(d) } } }
 }
 
 @Composable
 private fun ReportSet(vm: AppViewModel) {
     val p = vm.app.prefs; var auto by remember { mutableStateOf(p.reportAuto) }; var photos by remember { mutableStateOf(p.reportPhotos) }; var money by remember { mutableStateOf(p.reportMoney) }; var words by remember { mutableStateOf(p.reportJournal) }
-    LifeCard("Written review", icon = Icons.Outlined.AutoAwesome, tint = LifeSet.REPORTS.tint) { SwitchLine("Let the AI write it by itself", "When a finished week, month or year is opened for the first time. It is kept with the report, and you can change it.", auto) { auto = it; p.reportAuto = it } }
+    LifeCard("Written review", icon = Icons.Outlined.AutoAwesome, tint = LifeSet.REPORTS.tint) { SwitchLine("Let the AI write it by itself", "When the report of a finished day, week, month or year is opened for the first time. It is kept with the report, and you can change it.", auto) { auto = it; p.reportAuto = it } }
     LifeCard("In the reports", icon = Icons.Outlined.Assessment, tint = LifeSet.REPORTS.tint) {
         SwitchLine("Photos", "", photos) { photos = it; p.reportPhotos = it }; SwitchLine("Money", "Turn it off for a report you want to show to someone", money) { money = it; p.reportMoney = it }; SwitchLine("Words from the journal", "", words) { words = it; p.reportJournal = it }
     }

@@ -19,6 +19,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.Summarize
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.Receipt
+import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.Photo
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.Settings
@@ -120,6 +127,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import app.focusproject.data.LifeItem
+import app.focusproject.data.LifeKind
 import app.focusproject.life.LifeLogic
 import app.focusproject.ui.OutlinedTextField
 import java.time.LocalDate
@@ -143,6 +151,17 @@ enum class LifeArea(val route: String, val label: String, val icon: ImageVector,
     HABITS("life/habits", "Habits", Icons.Outlined.LocalFireDepartment, Color(0xFFE8590C)),
     CALENDAR("life/calendar", "Calendar", Icons.Outlined.CalendarMonth, Color(0xFF1E88E5)),
     VAULT("life/vault", "Vault", Icons.Outlined.Lock, Color(0xFF546E7A)),
+}
+
+/** The picture of a kind of thing, and the part of Life it belongs to. */
+fun kindLook(kind: String): Pair<ImageVector, LifeArea> = when (kind) {
+    LifeKind.JOURNAL -> LifeArea.JOURNAL.icon to LifeArea.JOURNAL; LifeKind.PERSON -> Icons.Outlined.Person to LifeArea.JOURNAL; LifeKind.PHOTO -> Icons.Outlined.Photo to LifeArea.JOURNAL
+    LifeKind.BOOK -> Icons.Outlined.MenuBook to LifeArea.JOURNAL; LifeKind.QUOTE -> Icons.Outlined.FormatQuote to LifeArea.JOURNAL; LifeKind.LISTITEM, LifeKind.LISTNAME -> Icons.Outlined.Checklist to LifeArea.JOURNAL; LifeKind.FIND -> Icons.Outlined.Bookmark to LifeArea.JOURNAL
+    LifeKind.TASK -> Icons.Outlined.TaskAlt to LifeArea.CALENDAR; LifeKind.EVENT -> Icons.Outlined.Event to LifeArea.CALENDAR
+    LifeKind.TRACKER, LifeKind.TRACK -> Icons.Outlined.Insights to LifeArea.HABITS; LifeKind.BADHABIT, LifeKind.SLIP, LifeKind.WARLOG -> Icons.Outlined.Shield to LifeArea.HABITS; LifeKind.GOAL -> Icons.Outlined.Flag to LifeArea.HABITS
+    LifeKind.BILL -> Icons.Outlined.Receipt to LifeArea.MONEY; LifeKind.SUBSCRIPTION -> Icons.Outlined.Autorenew to LifeArea.MONEY; LifeKind.DEBT -> Icons.Outlined.Handshake to LifeArea.MONEY; "tx" -> Icons.Outlined.Payments to LifeArea.MONEY
+    LifeKind.WALLET, LifeKind.CATEGORY, LifeKind.BUDGET -> LifeArea.MONEY.icon to LifeArea.MONEY; LifeKind.DOC, LifeKind.PASSWORD -> LifeArea.VAULT.icon to LifeArea.VAULT
+    LifeKind.REVIEW -> Icons.Outlined.Summarize to LifeArea.HOME; else -> Icons.Outlined.Bookmark to LifeArea.JOURNAL
 }
 
 /** This colour, moved towards black or white just far enough to be read as words on [ground]. */

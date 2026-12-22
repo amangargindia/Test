@@ -1,5 +1,6 @@
 package app.focusproject.ui
 
+import app.focusproject.ui.theme.marker
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.Image
@@ -120,7 +121,7 @@ fun MarkdownView(
                         Markdown.Style.BOLD -> SpanStyle(fontWeight = FontWeight.Bold)
                         Markdown.Style.ITALIC -> SpanStyle(fontStyle = FontStyle.Italic)
                         Markdown.Style.STRIKE -> SpanStyle(textDecoration = TextDecoration.LineThrough)
-                        Markdown.Style.HIGHLIGHT -> SpanStyle(background = scheme.tertiaryContainer, color = scheme.onTertiaryContainer)
+                        Markdown.Style.HIGHLIGHT -> SpanStyle(background = scheme.marker)
                     }
                 ) { spans(s.children, inline, style, maxPx) }
                 is Markdown.Link -> withLink(LinkAnnotation.Clickable("url", linkStyles) {

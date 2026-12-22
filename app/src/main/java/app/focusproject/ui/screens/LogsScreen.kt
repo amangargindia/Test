@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.data.unlessCancelled
 import app.focusproject.ui.ConfirmDelete
 import android.app.TimePickerDialog
 import android.net.Uri
@@ -101,16 +102,14 @@ fun LogsScreen(vm: AppViewModel, nav: NavHostController) {
                 val csv = Exporter.csv(vm)
                 withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri)!!.use { it.write(csv.toByteArray()) } }
                 vm.toast("Exported")
-            }.onFailure { vm.toast("Export failed: ${it.message}") }
+            }.unlessCancelled().onFailure { vm.toast("Export failed: ${it.message}") }
         }
     }
 
-    val ended = sessions.filter { it.state == SessionState.ENDED }
-        .filter { !onlyProject || it.projectId == project?.id }
-        .filter { habitFilter == null || it.habitId == habitFilter }
-    val grouped = ended.groupBy { it.startedAt.toLocalDate() }
-    val projectHabits = habitById.values.filter { it.projectId == project?.id && it.deletedAt == null }
-        .distinctBy { it.name }
+    val grouped by app.focusproject.ui.rememberWorked<Map<java.time.LocalDate, List<app.focusproject.data.Session>>?>(null, sessions, onlyProject, project?.id, habitFilter) {
+        sessions.filter { it.state == SessionState.ENDED && (!onlyProject || it.projectId == project?.id) && (habitFilter == null || it.habitId == habitFilter) }.groupBy { it.startedAt.toLocalDate() }
+    }
+    val projectHabits = remember(habitById, project?.id) { habitById.values.filter { it.projectId == project?.id && it.deletedAt == null }.distinctBy { it.name } }
 
     Scaffold(topBar = {
         TopAppBar(title = { Text("Logs") },
@@ -134,8 +133,8 @@ fun LogsScreen(vm: AppViewModel, nav: NavHostController) {
                     }
                 }
             }
-            if (ended.isEmpty()) item { EmptyState(Icons.Outlined.History, "No sessions yet", "Every finished session appears here.") }
-            grouped.forEach { (day, list) ->
+            if (grouped?.isEmpty() == true) item { EmptyState(Icons.Outlined.History, "No sessions yet", "Every finished session appears here.") }
+            grouped.orEmpty().forEach { (day, list) ->
                 item(key = day.toString()) {
                     Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 6.dp)) {
                         Text(formatDay(day), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))

@@ -1,10 +1,8 @@
 package app.focusproject.life
 
-import android.content.Context
+import androidx.room.withTransaction
 import app.focusproject.FocusApp
-import app.focusproject.ai.AiClient
-import app.focusproject.ai.AiProviders
-import app.focusproject.ai.AssistantPrefs
+import app.focusproject.ai.Embeddings
 import app.focusproject.ai.NoteIndex
 import app.focusproject.data.LifeChunk
 import app.focusproject.data.LifeItem
@@ -27,56 +25,65 @@ import java.time.LocalDate
  * Passwords and documents' contents are never indexed or sent.
  */
 class LifeIndex(private val app: FocusApp) {
-    data class Doc(val source: String, val kind: String, val title: String, val text: String, val day: Long?, val stamp: Long)
+    data class Doc(val source: String, val kind: String, val title: String, val text: String, val day: Long?) {
+        /** A print of everything in it: another one means the passages must be made again. */
+        val stamp: Long get() { var h = -0x340d631b7bdddcdbL; fun add(s: String) { for (c in s) h = (h xor c.code.toLong()) * 0x100000001b3L; h = (h xor 31L) * 0x100000001b3L }; add(kind); add(title); add(text); add("$day"); return h }
+    }
     data class Hit(val source: String, val kind: String, val text: String, val day: Long?, val score: Double)
     data class Answer(val text: String, val sources: List<Hit>, val range: LifeDates.Range?)
 
     private val dao get() = app.db.life()
     private val settings = AiSettings(app)
-    private fun embedModel() = AssistantPrefs(app).embedModel.ifBlank { AiProviders.of(settings.baseUrl)?.embedModel.orEmpty() }
+    /** What was stored, and the day, when the passages were last looked at. */
+    @Volatile private var seen: Any? = null
+    val vectors = Embeddings(app, object : Embeddings.Shelf {
+        override val making get() = LifeIndex.making
+        override suspend fun count() = dao.chunkCount()
+        override suspend fun without(mark: String, n: Int) = dao.chunksWithout(mark, n)
+        override suspend fun missing(mark: String) = dao.chunksMissing(mark)
+        override suspend fun page(mark: String, after: String, n: Int) = dao.chunkVectors(mark, after, n)
+        override suspend fun keep(made: List<Embeddings.Made>, mark: String) = app.db.withTransaction { made.forEach { dao.setChunkVector(it.id, it.text, it.vector, mark) } }
+    })
 
-    /** Brings the index up to date: new and changed things are cut and embedded, deleted ones dropped. Returns how many changed. */
+    /** Cuts what is new or changed into passages and drops what is gone; nothing is asked of the AI. Returns how many changed. */
     suspend fun update(): Int = lock.withLock {
-        val docs = documents(dao.liveItems(), dao.liveTx()).associateBy { it.source }
-        val old = dao.chunks().groupBy { it.source }
-        val gone = old.keys - docs.keys
-        gone.chunked(400).forEach { dao.dropChunks(it) }
-        val refused = AssistantPrefs(app).let { it.embedRefusedKey == settings.baseUrl + "|" + embedModel() && System.currentTimeMillis() - it.embedRefusedAt < 24 * 3_600_000L }
-        val model = embedModel().takeIf { settings.key.isNotBlank() && it.isNotBlank() && !refused }
-        val stale = docs.values.filter { d -> old[d.source].let { c -> c.isNullOrEmpty() || c.first().stamp != d.stamp || (model != null && c.any { it.vector == null || it.model != model }) } }
-        var usable = model
-        for (batch in stale.chunked(24)) {
-            val chunks = batch.flatMap { d -> cut(d.text).mapIndexed { i, t -> LifeChunk("${d.source}:$i", d.source, d.kind, head(d) + t, d.day, null, "", d.stamp) } }
-            val vectors = usable?.let { m -> chunks.chunked(64).let { groups ->
-                runCatching { groups.flatMap { g -> AiClient(settings).embed(g.map { it.text.take(NoteIndex.MAX_EMBED_CHARS) }, m) } }.onFailure {
-                    // Offline or refused: words alone still work, and the vectors are made another time.
-                    usable = null
-                    if (it.message?.contains("internet", true) != true && it.message?.contains("reach", true) != true) AssistantPrefs(app).apply { embedRefusedKey = settings.baseUrl + "|" + m; embedRefusedAt = System.currentTimeMillis() }
-                }.getOrNull()
-            } }
-            dao.dropChunks(batch.map { it.source })
-            dao.putChunks(chunks.mapIndexed { i, c -> vectors?.getOrNull(i)?.let { c.copy(vector = NoteIndex.pack(it), model = model!!) } ?: c })
-        }
+        // Nothing was written since the last time: a search while typing asks this at every pause.
+        val print = Triple(dao.itemsPrint(), dao.txPrint(), LifeLogic.today()); if (print == seen) return@withLock 0
+        val docs = documents(dao.liveItems(), dao.liveTx()); val old = dao.chunkStamps().associate { it.source to it.stamp }
+        val live = docs.mapTo(HashSet()) { it.source }
+        old.keys.filter { it !in live }.chunked(400).forEach { dao.dropChunks(it) }
+        val stale = docs.filter { old[it.source] != it.stamp }
+        stale.chunked(100).forEach { batch -> app.db.withTransaction {
+            val sources = batch.map { it.source }
+            // A passage whose words are the same keeps its vector.
+            val had = dao.chunksOf(sources).filter { it.vector != null }.associateBy { it.source to it.text }
+            dao.dropChunks(sources)
+            dao.putChunks(batch.flatMap { d -> val stamp = d.stamp; cut(d.text).mapIndexed { i, t -> val text = head(d) + t; val v = had[d.source to text]; LifeChunk("${d.source}:$i", d.source, d.kind, text, d.day, v?.vector, v?.model ?: "", stamp) } })
+        } }
+        seen = print
         stale.size
     }
 
-    /** The passages that best match, best first, at most [perSource] from one thing. */
-    suspend fun search(query: String, limit: Int = 12, range: LifeDates.Range? = LifeDates.parse(query), kinds: Set<String>? = null, perSource: Int = 2): List<Hit> = withContext(Dispatchers.Default) {
+    /** Everything ready for the next search: the passages and their vectors. */
+    suspend fun prepare(patience: Int = 0): Int = update().also { vectors.fill(patience) }
+
+    /** The passages that best match, best first, at most [perSource] from one thing. Without [meaning] it is by words alone, at once. */
+    suspend fun search(query: String, limit: Int = 12, range: LifeDates.Range? = LifeDates.parse(query), kinds: Set<String>? = null, perSource: Int = 2, meaning: Boolean = true): List<Hit> = withContext(Dispatchers.Default) {
         if (query.isBlank()) return@withContext emptyList()
         update()
-        val all = dao.chunks().filter { kinds == null || it.kind in kinds }
-        val inDays = if (range == null) all else all.filter { it.day == null || it.day in range.from..range.to }
-        if (inDays.isEmpty()) return@withContext emptyList()
-        val words = NoteIndex.Bm25(inDays.map { it.text }).scores(query)
-        val model = inDays.firstOrNull { it.vector != null }?.model
-        val q = model?.let { m -> runCatching { AiClient(settings).embed(listOf(query), m).first() }.getOrNull() }
-        val score = NoteIndex.combine(words, inDays.map { c -> if (q != null && c.vector != null && c.model == model) NoteIndex.cosine(q, NoteIndex.unpack(c.vector)) else null })
+        if (meaning) vectors.catchUp(2_500)
+        val all = dao.passages().filter { (kinds == null || it.kind in kinds) && (range == null || it.day == null || it.day in range.from..range.to) }
+        if (all.isEmpty()) return@withContext emptyList()
+        val close = (if (meaning) vectors.near(query) else null)?.let { m -> all.map { m[it.id] } }
+        val words = NoteIndex.Bm25(all.map { it.text }).scores(query)
+        val score = NoteIndex.combine(words, close ?: all.map { null })
+        for (i in all.indices) if (words[i] <= 0.0 && (close?.get(i) ?: 0.0) < Embeddings.CLOSE) score[i] = 0.0
         // A named period is itself a match: things from those days count even when no word is shared.
-        if (range != null) inDays.forEachIndexed { i, c -> if (c.day != null) score[i] += if (c.kind == LifeKind.JOURNAL || c.kind == LifeKind.EVENT) 0.25 else 0.1 }
+        if (range != null) all.forEachIndexed { i, c -> if (c.day != null) score[i] += if (c.kind == LifeKind.JOURNAL || c.kind == LifeKind.EVENT) 0.25 else 0.1 }
         val taken = HashMap<String, Int>()
-        inDays.indices.sortedByDescending { score[it] }.filter { score[it] > 0.01 }
-            .filter { i -> taken.merge(inDays[i].source, 1, Int::plus)!! <= perSource }.take(limit)
-            .map { inDays[it].let { c -> Hit(c.source, c.kind, c.text, c.day, score[it]) } }
+        all.indices.filter { score[it] > 0.01 }.sortedByDescending { score[it] }
+            .filter { i -> taken.merge(all[i].source, 1, Int::plus)!! <= perSource }.take(limit)
+            .map { i -> all[i].let { c -> Hit(c.source, c.kind, c.text, c.day, score[i]) } }
     }
 
     /** Answers from the user's own life, naming what it used as [1], [2]. [earlier] is the conversation so far. */
@@ -99,7 +106,7 @@ class LifeIndex(private val app: FocusApp) {
     }
 
     companion object {
-        private val lock = Mutex()
+        private val lock = Mutex(); private val making = Mutex()
 
         private fun head(d: Doc) = listOfNotNull(LifeKind.label(d.kind).takeIf { d.kind != "tx" } ?: "Payment", d.day?.let { LifeLogic.date(it).let { x -> "$x ${x.dayOfWeek.name.take(3).lowercase()}" } }, d.title.takeIf { it.isNotBlank() }).joinToString(", ") + ": "
 
@@ -108,7 +115,7 @@ class LifeIndex(private val app: FocusApp) {
             val byId = items.associateBy { it.id }
             val out = mutableListOf<Doc>()
             items.forEach { i ->
-                fun doc(title: String, text: String, day: Long? = i.day, part: String = "") { if (title.isNotBlank() || text.isNotBlank()) out += Doc("item:${i.id}$part", i.kind, title, text, day, i.updatedAt) }
+                fun doc(title: String, text: String, day: Long? = i.day, part: String = "") { val t = LifeText.plain(title).trim(); val b = LifeText.plain(text).trim(); if (t.isNotEmpty() || b.isNotEmpty()) out += Doc("item:${i.id}$part", i.kind, t, b, day) }
                 when (i.kind) {
                     LifeKind.PASSWORD, LifeKind.DOC, LifeKind.CATEGORY, LifeKind.BUDGET, LifeKind.WALLET, LifeKind.LISTNAME -> {}
                     LifeKind.JOURNAL -> {
@@ -122,7 +129,8 @@ class LifeIndex(private val app: FocusApp) {
                     LifeKind.BOOK -> doc(i.title, listOf("by ${i.extra}".takeIf { i.extra.isNotBlank() }, i.tag.lowercase().replace('_', ' '), if (i.amount > 0) "rated ${i.amount.toInt()} of 5" else null, i.body).filterNotNull().joinToString(". "), LifeLogic.dayOf(i.createdAt))
                     LifeKind.FIND -> doc(i.title, listOf(i.tag, i.body, i.url).filter { it.isNotBlank() }.joinToString(". "), LifeLogic.dayOf(i.createdAt))
                     LifeKind.LISTITEM -> doc("${i.tag} list", i.title + if (i.flag) " (done)" else "", null)
-                    LifeKind.TASK, LifeKind.EVENT -> doc(i.title, listOfNotNull(if (i.kind == LifeKind.TASK) (if (i.flag) "done" else "open") else null, i.body.takeIf { it.isNotBlank() }).joinToString(". "))
+                    LifeKind.TASK, LifeKind.EVENT -> { val p = LifePlan.of(i); doc(i.title, listOfNotNull(if (i.kind == LifeKind.TASK) (if (i.flag) "done" else "open") else null, i.at?.let { "at ${TimeBlocks.at(it)}" }, p.place.takeIf { it.isNotBlank() }?.let { "in $it" }, p.rule.takeIf { it != "NONE" }?.let { LifePlan.ruleName(it).lowercase() }, i.body.takeIf { it.isNotBlank() }).joinToString(". ")) }
+                    LifeKind.REVIEW -> doc("${i.tag.lowercase()} review", ReportReview.of(i).text())
                     LifeKind.TRACKER -> doc(i.title, "A tracker the user keeps", null)
                     LifeKind.TRACK -> doc(i.title, (byId[i.ref]?.let { LifeLogic.trackerValue(it, i.amount) } ?: LifeLogic.money(i.amount)) + if (i.body.isBlank()) "" else ". ${i.body}")
                     LifeKind.BADHABIT -> doc(i.title, "A habit being broken, clean since ${i.day?.let { LifeLogic.date(it) }}. Why: ${i.body}", null)
@@ -136,8 +144,8 @@ class LifeIndex(private val app: FocusApp) {
             }
             tx.forEach { t ->
                 val what = when (t.kind) { Tx.INCOME -> "Received"; Tx.TRANSFER -> "Moved"; else -> "Spent" }
-                out += Doc("tx:${t.id}", "tx", t.note, listOfNotNull("$what ${LifeLogic.money(t.amount)}", LifeLogic.categoryPath(byId, t.categoryId).takeIf { it.isNotBlank() }, t.person.takeIf { it.isNotBlank() }?.let { "with $it" },
-                    t.eventTag.takeIf { it.isNotBlank() }?.let { "event $it" }, "avoidable".takeIf { t.avoidable }, "waste".takeIf { t.waste }).joinToString(", "), t.day, t.updatedAt)
+                out += Doc("tx:${t.id}", "tx", LifeText.plain(t.note).trim(), listOfNotNull("$what ${LifeLogic.money(t.amount)}", LifeLogic.categoryPath(byId, t.categoryId).takeIf { it.isNotBlank() }, t.person.takeIf { it.isNotBlank() }?.let { "with $it" },
+                    t.eventTag.takeIf { it.isNotBlank() }?.let { "event $it" }, "avoidable".takeIf { t.avoidable }, "waste".takeIf { t.waste }).joinToString(", "), t.day)
             }
             return out
         }
@@ -185,7 +193,7 @@ object LifeDates {
         fun of(kind: String, anchor: LocalDate, label: String) = LifeLogic.period(kind, anchor).let { Range(it.first, it.second, label) }
         Regex("(\\d{4})-(\\d{2})-(\\d{2})").find(s)?.let { m -> runCatching { LocalDate.parse(m.value) }.getOrNull()?.let { return Range(it.toEpochDay(), it.toEpochDay(), m.value) } }
         Regex("(?:last|past|previous)\\s+(\\d{1,3})\\s+(day|week|month|year)s?").find(s)?.let { m ->
-            val n = m.groupValues[1].toLong(); val from = when (m.groupValues[2]) { "week" -> today.minusWeeks(n); "month" -> today.minusMonths(n); "year" -> today.minusYears(n); else -> today.minusDays(n - 1) }
+            val n = m.groupValues[1].toLong().coerceAtLeast(1); val from = when (m.groupValues[2]) { "week" -> today.minusWeeks(n); "month" -> today.minusMonths(n); "year" -> today.minusYears(n); else -> today.minusDays(n - 1) }
             return Range(from.toEpochDay(), t, m.value)
         }
         // "5 december", "december 5", with or without a year

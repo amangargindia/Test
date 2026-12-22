@@ -41,6 +41,9 @@ import androidx.navigation.NavHostController
 import app.focusproject.data.DependencyCriteria
 import app.focusproject.data.TaskStatus
 import app.focusproject.ui.AppViewModel
+import app.focusproject.ui.life.planIt
+import app.focusproject.ui.life.InLife
+import androidx.compose.material.icons.outlined.EditCalendar
 import app.focusproject.ui.EmptyState
 import app.focusproject.ui.HGap
 import app.focusproject.ui.Routes
@@ -82,6 +85,7 @@ fun TaskScreen(vm: AppViewModel, nav: NavHostController, taskId: String, initial
                 },
                 navigationIcon = { IconButton(onClick = { nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
                 actions = {
+                    if (task != null) IconButton(onClick = { vm.planIt("task", taskId, task.title) }) { Icon(Icons.Outlined.EditCalendar, "Put it in the calendar") }
                     if (task != null && task.status != TaskStatus.DONE && running == null && lock == null)
                         IconButton(onClick = { nav.navigate("start/$taskId") }) { Icon(Icons.Outlined.PlayArrow, "Start timer", tint = habit?.color?.asColor() ?: MaterialTheme.colorScheme.primary) }
                 },
@@ -114,6 +118,7 @@ fun TaskScreen(vm: AppViewModel, nav: NavHostController, taskId: String, initial
                 Tab(tab == 1, { tab = 1 }, text = { Text("Flashcards (${cardCounts[taskId] ?: 0})") })
             }
             if (tab == 0) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp)) {
+                item(key = "life") { InLife(vm, remember(taskId) { setOf("task/$taskId") }, Modifier.padding(bottom = 8.dp)) }
                 task?.let { t -> item(key = "sources") { LinkedSources(vm, app.focusproject.data.SourceTarget.TASK, taskId, t.projectId) } }
                 task?.let { t -> item(key = "mistakes") { LinkedMistakes(vm, nav, t.projectId, t.habitId, taskId) } }
                 if (notes.isEmpty()) item {

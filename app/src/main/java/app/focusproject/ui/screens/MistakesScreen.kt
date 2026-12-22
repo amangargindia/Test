@@ -1,6 +1,7 @@
 package app.focusproject.ui.screens
 
 import androidx.compose.runtime.rememberCoroutineScope
+import app.focusproject.data.unlessCancelled
 import app.focusproject.ui.ConfirmDelete
 import app.focusproject.notes.Attachments
 import app.focusproject.ui.MarkdownView
@@ -164,7 +165,7 @@ fun MistakeDialog(vm: AppViewModel, existing: Mistake?, projectId: String, prese
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     fun addPicture(uri: android.net.Uri) = scope.launch {
-        runCatching { Attachments.importImage(context, uri) }.onSuccess { pictures = pictures + it }.onFailure { vm.toast(it.message ?: "The picture could not be added") }
+        runCatching { Attachments.importImage(context, uri) }.unlessCancelled().onSuccess { pictures = pictures + it }.onFailure { vm.toast(it.message ?: "The picture could not be added") }
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris -> uris.forEach { addPicture(it) } }
     var cameraUri by remember { mutableStateOf<android.net.Uri?>(null) }

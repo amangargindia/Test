@@ -21,7 +21,7 @@ fun ToLearnChip(modifier: Modifier = Modifier, onRemove: () -> Unit) {
     AssistChip(onClick = onRemove, label = { Text("To learn") }, modifier = modifier,
         leadingIcon = { Icon(Icons.Outlined.School, null, Modifier.size(16.dp)) },
         trailingIcon = { Icon(Icons.Outlined.Close, "Take off To learn", Modifier.size(16.dp)) },
-        colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer))
+        colors = MaterialTheme.colorScheme.let { AssistChipDefaults.assistChipColors(it.tertiaryContainer, it.onTertiaryContainer, it.onTertiaryContainer, it.onTertiaryContainer) })
 }
 
 /** The small "To learn" label in lists. */

@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
+import app.focusproject.data.unlessCancelled
 import app.focusproject.calendar.CalendarSync
 import app.focusproject.data.LifeItem
 import app.focusproject.data.LifeKind
@@ -151,7 +152,7 @@ internal fun BooksPage(vm: AppViewModel, nav: NavHostController, startAdd: Boole
                     Cover(b, Modifier.width(84.dp)); Column(Modifier.weight(1f).padding(start = 16.dp)) {
                         Text(b.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis); if (b.extra.isNotBlank()) Text(b.extra, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f).height(8.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)) { Box(Modifier.fillMaxHeight().fillMaxWidth((b.amount2 / 100).toFloat().coerceIn(0f, 1f) * grown(b.id)).background(tint, CircleShape)) }; Text("${b.amount2.toInt()}%", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.labelLarge) }
-                        Text(listOfNotNull(b.at?.let { "since ${LifeLogic.dayLabel(LifeLogic.dayOf(it))}" }, quotes[b.id]?.let { "$it quote${if (it == 1) "" else "s"}" }).joinToString("  ·  "), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(listOfNotNull(b.at?.let { "since ${LifeLogic.dayWords(LifeLogic.dayOf(it))}" }, quotes[b.id]?.let { "$it quote${if (it == 1) "" else "s"}" }).joinToString("  ·  "), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 } }
             }; item { Gap(90) } }
@@ -258,7 +259,7 @@ private fun QuoteScreen(vm: AppViewModel, nav: NavHostController, q: LifeItem, i
                 if (book != null) EditRow(Icons.Outlined.MenuBook, book.title, tint = Shelf.BOOKS.tint, onClick = { nav.navigate("life/item/${book.id}") })
                 if (person != null) EditRow(Icons.Outlined.Person, person.title, tint = Shelf.PEOPLE.tint, onClick = { nav.navigate("life/person/${person.id}") })
                 if (q.url.startsWith("http")) EditRow(Icons.Outlined.OpenInNew, "Where it is from", tint = Shelf.SAVED.tint, onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(q.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } })
-                Text("Saved ${LifeLogic.dayLabel(LifeLogic.dayOf(q.createdAt))}", Modifier.padding(20.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Gap(40)
+                Text("Saved ${LifeLogic.dayWords(LifeLogic.dayOf(q.createdAt))}", Modifier.padding(20.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Gap(40)
             }
         }
     }
@@ -378,11 +379,11 @@ private fun ListLine(x: LifeItem, tint: Color, editing: Boolean, modifier: Modif
 
 @Composable
 private fun rememberPreview(vm: AppViewModel, url: String): LinkPreview? {
-    val p by produceState<LinkPreview?>(null, url) { value = if (vm.app.prefs.linkPreviews && url.startsWith("http")) runCatching { vm.app.links.preview(url) }.getOrNull() else null }
+    val p by produceState<LinkPreview?>(null, url) { value = if (vm.app.prefs.linkPreviews && url.startsWith("http")) runCatching { vm.app.links.preview(url) }.unlessCancelled().getOrNull() else null }
     return p
 }
 @Composable
-private fun rememberLinkImage(vm: AppViewModel, p: LinkPreview?): Bitmap? { val b by produceState<Bitmap?>(null, p?.imageUrl) { value = p?.imageUrl?.let { runCatching { vm.app.links.image(it) }.getOrNull() } }; return b }
+private fun rememberLinkImage(vm: AppViewModel, p: LinkPreview?): Bitmap? { val b by produceState<Bitmap?>(null, p?.imageUrl) { value = p?.imageUrl?.let { runCatching { vm.app.links.image(it) }.unlessCancelled().getOrNull() } }; return b }
 private fun host(url: String) = runCatching { Uri.parse(url).host.orEmpty().removePrefix("www.") }.getOrDefault("")
 private fun open(vm: AppViewModel, context: Context, url: String) { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(if ("://" in url) url else "https://$url")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { vm.toast("No app opens this link") } }
 
@@ -424,7 +425,7 @@ private fun SavedScreen(vm: AppViewModel, nav: NavHostController, f: LifeItem, i
         LazyColumn(Modifier.padding(pad)) {
             if (image != null) item(key = "image") { Image(image.asImageBitmap(), null, Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(max = 230.dp).clip(RoundedCornerShape(24.dp)).clickable { open(vm, context, f.url) }, contentScale = ContentScale.Crop) }
             item(key = "head") { Column(Modifier.padding(20.dp, 12.dp)) {
-                Text(listOf(f.tag, p?.siteName ?: host(f.url), "saved ${LifeLogic.dayLabel(LifeLogic.dayOf(f.createdAt))}").filter { it.isNotBlank() }.joinToString("  ·  "), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(listOf(f.tag, p?.siteName ?: host(f.url), "saved ${LifeLogic.dayWords(LifeLogic.dayOf(f.createdAt))}").filter { it.isNotBlank() }.joinToString("  ·  "), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(LifeText.plain(f.title), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.headlineSmall)
                 if (f.body.isBlank()) p?.description?.let { Text(it, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -432,7 +433,7 @@ private fun SavedScreen(vm: AppViewModel, nav: NavHostController, f: LifeItem, i
                     OutlinedButton(onClick = { vm.run { life.put(f.copy(flag = !f.flag)) } }) { Icon(if (f.flag) Icons.Outlined.Replay else Icons.Outlined.Check, null, Modifier.size(18.dp)); Text(if (f.flag) "  Look again" else "  Looked at") }
                 }
             } }
-            item(key = "notes") { LifeCard("What it says", icon = Icons.Outlined.Notes, tint = tint, action = { if (job.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else if (f.url.isNotBlank()) TextButton(onClick = { job.start { ai -> val words = vm.app.links.article(f.url) ?: p?.description ?: error("The page could not be read. Open it and write a line yourself."); val s = ai.page(f.title, words); life.put((life.items.value.firstOrNull { it.id == f.id } ?: f).let { it.copy(body = (it.body.trimEnd() + "\n\n" + s).trim()) }) } }) { Text("Sum up with AI") } }) {
+            item(key = "notes") { LifeCard("What it says", icon = Icons.Outlined.Notes, tint = tint, action = { if (job.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else if (f.url.isNotBlank()) TextButton(onClick = { job.start { ai -> val words = vm.app.links.article(f.url) ?: p?.description ?: error("The page could not be read. Open it and write a line yourself."); val s = ai.page(f.title, words); life.put((vm.app.db.life().item(f.id) ?: f).let { it.copy(body = (it.body.trimEnd() + "\n\n" + s).trim()) }) } }) { Text("Sum up with AI") } }) {
                 if (f.body.isBlank()) Text("Write why it was worth saving, or let the AI read the page and sum it up.", Modifier.clickable { edit = true }, color = MaterialTheme.colorScheme.onSurfaceVariant) else PeopleLinks(nav) { MarkdownView(mentionMarkdown(f.body, people)) }
             } }
             item(key = "links") { WrittenAbout(vm, nav, items, f); Gap(60) }

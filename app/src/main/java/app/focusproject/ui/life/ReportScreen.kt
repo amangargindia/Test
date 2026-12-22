@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.navigation.NavHostController
+import app.focusproject.data.LifeKind
 import app.focusproject.data.quietly
 import app.focusproject.life.DayFacts
 import app.focusproject.life.LifeAi
@@ -112,7 +113,7 @@ fun ReportScreen(vm: AppViewModel, nav: NavHostController, startDay: Long, start
     suspend fun page(dark: Boolean, side: Int, paper: Boolean = false): String? = facts?.let { (now, before) -> withContext(Dispatchers.Default) { LifeReport.html(kind, label, now, before, items, tx, review, { picture(context, it, side) }, dark, parts, paper) } }
     val html by produceState<String?>(null, facts, review, dark) { value = if (facts == null) null else quietly("report") { page(dark, 420) } }
 
-    fun write() = job.start { ai -> facts?.let { (now, before) -> val r = ai.review(kind, label, now, before, items, tx, parts); vm.app.life.put(ReportReview.item(vm.app.life.items.value, kind, from, r)) } }
+    fun write() = job.start { ai -> facts?.let { (now, before) -> val r = ai.review(kind, label, now, before, items, tx, parts); vm.app.life.put(ReportReview.item(vm.app.db.life().ofKind(LifeKind.REVIEW), kind, from, r)) } }
     LaunchedEffect(kind, from, facts == null) {
         val f = facts?.first; val over = to < today && (kind != "DAY" || to >= today - 2)
         if (f != null && over && prefs.reportAuto && kept == null && f.any { !it.isEmpty } && LifeAi(vm.app).ready && asked.add("$kind$from")) write()
@@ -145,7 +146,7 @@ fun ReportScreen(vm: AppViewModel, nav: NavHostController, startDay: Long, start
         }
     }
     if (pick) DayPicker(day, { pick = false }) { day = it }
-    if (edit) ReviewEditor(noun, review ?: ReportReview(), LifeAi(vm.app).ready, { edit = false; write() }, { edit = false }) { r -> edit = false; vm.run { val i = ReportReview.item(vm.app.life.items.value, kind, from, r); if (r.isEmpty) { if (kept != null) vm.app.life.delete(i.id) } else vm.app.life.put(i) } }
+    if (edit) ReviewEditor(noun, review ?: ReportReview(), LifeAi(vm.app).ready, { edit = false; write() }, { edit = false }) { r -> edit = false; vm.run { val i = ReportReview.item(vm.app.db.life().ofKind(LifeKind.REVIEW), kind, from, r); if (r.isEmpty) { if (kept != null) vm.app.life.delete(i.id) } else vm.app.life.put(i) } }
 }
 
 @Composable

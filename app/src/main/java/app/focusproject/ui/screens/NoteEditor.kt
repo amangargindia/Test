@@ -1,6 +1,8 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.theme.marker
 import androidx.compose.material.icons.outlined.PhotoCamera
+import app.focusproject.data.unlessCancelled
 import app.focusproject.ui.LinkDots
 import app.focusproject.ui.LinkedTabs
 import androidx.compose.material3.Checkbox
@@ -133,6 +135,8 @@ import app.focusproject.ui.MarkdownView
 import app.focusproject.ui.Routes
 import app.focusproject.ui.backOrHome
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -191,10 +195,10 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
     var recordingsTick by remember { mutableIntStateOf(0) }
     /** The note as it was before AI text went in, until the user edits again. */
     var beforeAi by remember { mutableStateOf<Pair<String, String>?>(null) }
-    val allNotes by remember { vm.repo.dao.observeAllNotes() }.collectAsState(emptyList())
+    val noteNames by remember { vm.repo.dao.observeNoteNames().map { l -> l.filter { it.id != id }.map { it.title } }.distinctUntilChanged() }.collectAsState(emptyList())
 
     // A note written from a mistake's page belongs to that mistake (a link to a note never saved shows nowhere).
-    LaunchedEffect(newMistakeId) { newMistakeId?.let { runCatching { vm.repo.attachNoteToMistake(it, id) } } }
+    LaunchedEffect(newMistakeId) { newMistakeId?.let { runCatching { vm.repo.attachNoteToMistake(it, id) }.unlessCancelled() } }
     LaunchedEffect(id) {
         vm.repo.dao.note(id)?.let { n ->
             original = n; title = n.title; body = TextFieldValue(n.body); pinned = n.pinned; toLearn = n.toLearn; cardsMade = n.cardsMade; practice = n.practice; taskId = n.taskId; habitId = n.habitId
@@ -277,13 +281,13 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
     // Any files: pictures go in as pictures, HTML pages run in the app, other files open in an app that can show them.
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) scope.launch {
-            val lines = uris.mapNotNull { u -> runCatching { Attachments.markdown(Attachments.importAny(context, u)) }.onFailure { vm.toast(it.message ?: "A file could not be added") }.getOrNull() }
+            val lines = uris.mapNotNull { u -> runCatching { Attachments.markdown(Attachments.importAny(context, u)) }.unlessCancelled().onFailure { vm.toast(it.message ?: "A file could not be added") }.getOrNull() }
             if (lines.isNotEmpty()) { reading = false; insertAtCursor("\n" + lines.joinToString("\n\n") + "\n") }
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
-            runCatching { Attachments.importImage(context, uri) }
+            runCatching { Attachments.importImage(context, uri) }.unlessCancelled()
                 .onSuccess { src -> reading = false; insertAtCursor("![picture]($src)") }
                 .onFailure { vm.toast(it.message ?: "The picture could not be added") }
         }
@@ -295,7 +299,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val u = cameraUri
         if (ok && u != null) scope.launch {
-            runCatching { Attachments.importImage(context, u) }
+            runCatching { Attachments.importImage(context, u) }.unlessCancelled()
                 .onSuccess { src -> reading = false; insertAtCursor("![photo]($src)") }
                 .onFailure { vm.toast(it.message ?: "The photo could not be added") }
         }
@@ -521,7 +525,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                 val revealFrom = cursor.value.first.coerceIn(0, txt.length)
                 val revealTo = cursor.value.last.coerceIn(revealFrom, txt.length)
                 val styler = remember(scheme, find, revealFrom, revealTo) {
-                    MarkdownStyle(scheme.primary, scheme.secondary, scheme.tertiary, scheme.outline, scheme.surfaceVariant, scheme.tertiaryContainer, find,
+                    MarkdownStyle(scheme.primary, scheme.secondary, scheme.tertiary, scheme.outline, scheme.surfaceVariant, scheme.marker, find,
                         reveal = revealFrom..revealTo)
                 }
                 androidx.compose.material3.TextField(body, { v -> body = ListContinue.apply(body, v) ?: v },
@@ -542,7 +546,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                 // [[ suggestions: the titles of other notes that match what is typed.
                 val q = NoteLinks.query(body.text, body.selection.end)
                 if (q != null && body.selection.collapsed) {
-                    val titles = remember(allNotes, q) { NoteLinks.suggest(q, allNotes.filter { it.deletedAt == null && it.id != id }.map { it.title }) }
+                    val titles = remember(noteNames, q) { NoteLinks.suggest(q, noteNames) }
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         titles.forEach { t -> SuggestionChip(onClick = { val (txt, c) = NoteLinks.complete(body.text, body.selection.end, t); body = TextFieldValue(txt, TextRange(c)) }, label = { Text(t, maxLines = 1) }) }
                         if (q.isNotBlank() && titles.none { it.equals(q.trim(), true) }) SuggestionChip(onClick = {
@@ -704,7 +708,7 @@ fun RecordingsPanel(vm: AppViewModel, noteId: String, tick: Int, onText: (String
                         progress = f to 0f
                         scope.launch {
                             val parts = StringBuilder()
-                            runCatching { Recordings.transcribe(app, f, { progress = f to it }) { parts.append(it).append(' ') } }
+                            runCatching { Recordings.transcribe(app, f, { progress = f to it }) { parts.append(it).append(' ') } }.unlessCancelled()
                                 .onFailure { vm.toast(it.message ?: "Whisper failed") }
                             progress = null
                             if (parts.isNotBlank()) onText(parts.toString().trim()) else vm.toast("No speech found in the recording")
@@ -770,7 +774,7 @@ private fun NoteCardsDialog(
     val taskById by vm.taskById.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
         if (!ai.ready) return@LaunchedEffect
-        runCatching { app.focusproject.study.CardWriter(ai).fromNote(title, text, topic) }
+        runCatching { app.focusproject.study.CardWriter(ai).fromNote(title, text, topic) }.unlessCancelled()
             .onSuccess { drafts = it; keep = it.indices.toSet() }
             .onFailure { error = it.message ?: "The AI writer did not work" }
     }

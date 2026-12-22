@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onLast
 import app.focusproject.ai.AssistantPrefs
 import app.focusproject.bubble.Balls
 import app.focusproject.ui.life.DocShelf
+import app.focusproject.ui.screens.SettingsPart
 import app.focusproject.ui.life.LifeArea
 import app.focusproject.ui.life.LifeSet
 import app.focusproject.ui.life.VaultFiles
@@ -36,6 +37,8 @@ import app.focusproject.life.Secret
 import app.focusproject.notes.Recordings
 import kotlinx.coroutines.runBlocking
 import java.time.LocalDate
+import java.time.LocalTime
+import androidx.compose.ui.test.performTextInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -86,6 +89,14 @@ class LifeFlowBallTest {
 @Config(sdk = [34])
 class LifeFlowStepsTest : LifeFlowBase() {
     @Test fun formsMentionsAndDeleting() { start(); steps() }
+}
+
+/** Study and Life as one app: a plan made from a study task, and Life staying where it was when the project changes. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w400dp-h840dp-mdpi")
+class LifeFlowTogetherTest : LifeFlowBase() {
+    @Test fun studyAndLifeAreOneApp() { start(); together() }
 }
 
 @OptIn(ExperimentalTestApi::class)
@@ -195,6 +206,42 @@ abstract class LifeFlowBase {
         // Closing Life brings back Stats, as it was.
         rule.onAllNodesWithContentDescription("Close Life").fetchSemanticsNodes().isNotEmpty().let { if (it) rule.onAllNodesWithContentDescription("Close Life").onFirst().performClick() else rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() } }
         waitText("Statistics"); shot("stats-again")
+    }
+
+    protected fun together() {
+        val task = runBlocking { app.repo.dao.allTasks() }.first { it.title == "Optics" }; val today = LifeLogic.today()
+        // From the page of a study task to a new event about it: only the time is left to say.
+        go("task/${task.id}"); waitText("This notebook is empty"); rule.onAllNodesWithContentDescription("Put it in the calendar").onFirst().performClick(); rule.waitForIdle()
+        rule.waitUntil(20_000) { rule.onAllNodes(androidx.compose.ui.test.hasTestTag("plan title")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodes(androidx.compose.ui.test.hasTestTag("plan title")).onFirst().performTextInput("tomorrow at 5 pm for 2 hours"); rule.waitForIdle(); shot("plan-from-task")
+        rule.onAllNodesWithText("Save").onFirst().performClick(); rule.waitForIdle()
+        rule.waitUntil(20_000) { app.life.items.value.any { it.kind == LifeKind.EVENT && it.day == today + 1 && "](focus:task/${task.id})" in it.title && it.amount == 120.0 && LocalTime.ofInstant(java.time.Instant.ofEpochMilli(it.at!!), java.time.ZoneId.systemDefault()).hour == 17 } }
+
+        // The task's page knows about it, and about the money spent on it and the day it was written about.
+        runBlocking {
+            app.life.logMoney(Tx.EXPENSE, 250.0, "Shopping", null, "Lens set for [Optics](focus:task/${task.id})", today - 1)
+            app.life.put(LifeItem(kind = LifeKind.JOURNAL, day = today - 30, body = "A slow start.\n\nFinally understood [Optics](focus:task/${task.id}) today."))
+            app.life.put(LifeItem(kind = LifeKind.EVENT, title = "Dentist again", day = today, at = System.currentTimeMillis() + 50 * 60_000L, amount = 30.0, tag = "2"))
+            app.life.items.value.filter { it.title.startsWith("Dentist with") }.forEach { app.life.put(it.copy(day = today + 2, at = it.at!! + 2 * 86_400_000L)) }
+        }
+        go("home"); rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; go("task/${task.id}"); waitText("In your life"); waitText("Finally understood Optics today."); waitText("Lens set for Optics"); waitText("250"); shot("task-in-life")
+
+        // The study home says what is next today, unless the test runs so late that it is tomorrow already.
+        go("home"); if (LifeLogic.dayOf(System.currentTimeMillis() + 50 * 60_000L) == today) { waitText("Dentist again") }; shot("study-home"); bring("In your life"); shot("study-home-end")
+        go("habit/${task.habitId}"); waitText("In your life"); shot("habit")
+        // Settings: a short list, and a page for each part.
+        go("settings"); listOf("Data and backups", "Timer and breaks", "Life", "Voice typing", "Battery").forEach { reveal(it); waitText(it) }; shot("settings")
+        for (p in SettingsPart.entries.filter { it.route == null }) { go("settings?area=${p.name}"); waitText(p.label); shot("settings-${p.name.lowercase()}") }
+        go("projects"); waitText("Board exams"); shot("projects"); go("plan"); waitText("Physics"); shot("plan"); go("notes"); shot("notes"); go("cards"); shot("cards")
+
+        // Life stays where it was left while the project changes underneath.
+        go("life/calendar?tab=Week"); waitText("Dentist"); shot("week-before")
+        val other = runBlocking { app.repo.createProject("Second project", "", 0xFF2E7D32, "Start") }; runBlocking { app.repo.activateProject(other.id) }; rule.waitForIdle(); Thread.sleep(300); rule.waitForIdle()
+        waitText("Dentist"); assertTrue("The week is still open", rule.onAllNodesWithText("Week").fetchSemanticsNodes().isNotEmpty())
+        // Away to the study side and back by the Life tab.
+        go("home"); waitText("Second project"); shot("second-project"); click("Life"); waitText("Dentist"); assertTrue(rule.onAllNodesWithText("Spent this month", substring = true).fetchSemanticsNodes().isEmpty()); shot("week-after")
+        // A study task of the first project opened from the calendar, and Back leads to the calendar again.
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
     }
 
     private var step = 0

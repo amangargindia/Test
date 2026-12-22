@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import app.focusproject.data.unlessCancelled
 import app.focusproject.backup.DriveSync
 import app.focusproject.ui.AppViewModel
 import app.focusproject.ui.Gap
@@ -91,7 +92,7 @@ fun DriveSection(vm: AppViewModel) {
             TextButton(enabled = !busy, onClick = {
                 busy = true
                 scope.launch {
-                    runCatching { app.drive.listBackups() }.onSuccess { list = it }.onFailure { vm.toast(it.message ?: "Could not list Drive backups") }
+                    runCatching { app.drive.listBackups() }.unlessCancelled().onSuccess { list = it }.onFailure { vm.toast(it.message ?: "Could not list Drive backups") }
                     busy = false
                 }
             }) { Text("Restore") }
@@ -136,7 +137,7 @@ fun DriveSection(vm: AppViewModel) {
                 TextButton(onClick = {
                     pick = null; busy = true
                     scope.launch {
-                        runCatching { app.drive.restore(r, withSettings) }
+                        runCatching { app.drive.restore(r, withSettings) }.unlessCancelled()
                             .onSuccess { vm.toast("Restored from Google Drive") }.onFailure { vm.toast(it.message ?: "Restore failed") }
                         busy = false
                     }

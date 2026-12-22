@@ -107,8 +107,9 @@ class EntryDoc(text: String) {
 
     /** Moves an attachment past the paragraph above or below it. */
     fun move(piece: Piece, up: Boolean) {
-        val lines = text().split('\n').toMutableList(); val own = when (piece) { is Pictures -> piece.items.map { LifeText.pictureLine(it.first, it.second) }; is Sound -> listOf(LifeText.soundLine(piece.file, piece.name)); else -> return }
-        val i = lines.indexOf(own.first()); if (i < 0) return
+        // Its own place, not the first one that looks like it: the same photo may be there twice.
+        val k = pieces.indexOf(piece); if (k < 0 || piece is Words) return
+        val parts = LifeText.lines(blocks()); val own = parts[k]; val i = parts.take(k).sumOf { it.size }; val lines = parts.flatten().toMutableList()
         repeat(own.size) { lines.removeAt(i) }
         var to = i
         if (up) { while (to > 0 && lines[to - 1].isBlank()) to--; while (to > 0 && lines[to - 1].isNotBlank()) { to--; if (LifeText.isMedia(lines[to])) break } }

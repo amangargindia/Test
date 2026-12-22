@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.data.unlessCancelled
 import app.focusproject.ui.ConfirmDelete
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -953,7 +954,7 @@ private fun HabitExportDialog(vm: AppViewModel, habit: Habit, project: String?, 
                                 .putExtra(android.content.Intent.EXTRA_STREAM, uri).putExtra(android.content.Intent.EXTRA_SUBJECT, habit.name)
                                 .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             context.startActivity(android.content.Intent.createChooser(send, "Share ${habit.name} as PDF"))
-                        }.onFailure { vm.toast("The PDF could not be made: ${it.message}") }
+                        }.unlessCancelled().onFailure { vm.toast("The PDF could not be made: ${it.message}") }
                     }
                 }) { Text("Share PDF") }
             }

@@ -1,11 +1,15 @@
 package app.focusproject.ai
 
-import android.content.Context
+import androidx.room.withTransaction
 import app.focusproject.FocusApp
 import app.focusproject.data.Note
 import app.focusproject.data.NoteChunk
 import app.focusproject.study.AiChat
 import app.focusproject.study.AiSettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.ln
@@ -13,8 +17,8 @@ import kotlin.math.sqrt
 
 /**
  * The notes index behind AI search (retrieval for RAG). Every note is cut into passages; each passage gets a
- * meaning vector from the AI service's embeddings endpoint when it has one. A search mixes meaning (cosine
- * similarity) with word matching (BM25), so it finds notes that say the same thing in other words, and still works
+ * meaning vector from the AI service's embeddings endpoint when it has one (see [Embeddings]). A search mixes meaning
+ * (cosine similarity) with word matching (BM25), so it finds notes that say the same thing in other words, and still works
  * offline or with a service that has no embeddings. "Ask your notes" sends the best passages to the chat model,
  * which answers from them and names its sources.
  */
@@ -25,53 +29,54 @@ class NoteIndex(private val app: FocusApp) {
     data class Hit(val note: Note, val passage: String, val score: Double)
     data class Answer(val text: String, val sources: List<Hit>)
 
-    /** The embeddings model for the current service, or empty. A custom one can be set in assistant settings. */
-    fun embedModel(): String = AssistantPrefs(app).embedModel.ifBlank { AiProviders.of(settings.baseUrl)?.embedModel.orEmpty() }
+    val vectors = Embeddings(app, object : Embeddings.Shelf {
+        override val making get() = NoteIndex.making
+        override suspend fun count() = dao.noteChunkCount()
+        override suspend fun without(mark: String, n: Int) = dao.noteChunksWithout(mark, n)
+        override suspend fun missing(mark: String) = dao.noteChunksMissing(mark)
+        override suspend fun page(mark: String, after: String, n: Int) = dao.noteVectors(mark, after, n)
+        override suspend fun keep(made: List<Embeddings.Made>, mark: String) = app.db.withTransaction { made.forEach { dao.setNoteVector(it.id, it.text, it.vector, mark) } }
+    })
 
-    /** Brings the index up to date: new and changed notes are cut and embedded, deleted ones dropped. */
-    suspend fun update(): Int {
-        val notes = dao.allNotes().filter { it.deletedAt == null }
-        val byId = notes.associateBy { it.id }
-        val state = dao.noteChunkState().associateBy { it.noteId }
-        for (gone in state.keys - byId.keys) dao.deleteNoteChunks(gone)
-        val model = embedModel().takeIf { settings.key.isNotBlank() && it.isNotBlank() && !embedRefused(it) }
-        val stale = notes.filter { n ->
-            val s = state[n.id]
-            s == null || s.at != n.updatedAt || (model != null && (s.embedded == 0 || s.model != model))
-        }
-        var done = 0
-        for (batch in stale.chunked(16)) {
-            val chunks = batch.flatMap { n -> chunk(n).mapIndexed { i, t -> NoteChunk("${n.id}:$i", n.id, i, t, null, "", n.updatedAt) } }
-            val vectors = model?.let { m ->
-                runCatching { AiClient(settings).embed(chunks.map { it.text.take(MAX_EMBED_CHARS) }, m) }
-                    .onFailure { refuseEmbedding(m) }.getOrNull()
-            }
-            batch.forEach { dao.deleteNoteChunks(it.id) }
-            dao.upsertNoteChunks(chunks.mapIndexed { i, c -> vectors?.getOrNull(i)?.let { c.copy(vector = pack(it), model = model!!) } ?: c })
-            done += batch.size
-        }
-        return done
+    /** Cuts new and changed notes into passages and drops deleted ones; nothing is asked of the AI. Returns how many changed. */
+    suspend fun update(): Int = lock.withLock {
+        val now = dao.noteStamps(); val old = dao.noteChunkStamps().associate { it.source to it.stamp }
+        val live = now.mapTo(HashSet()) { it.source }
+        old.keys.filter { it !in live }.chunked(400).forEach { dao.deleteNoteChunks(it) }
+        val stale = now.filter { old[it.source] != it.stamp }
+        stale.chunked(50).forEach { batch -> app.db.withTransaction {
+            val ids = batch.map { it.source }
+            // A passage whose words are the same keeps its vector.
+            val had = dao.noteChunksOf(ids).filter { it.vector != null }.associateBy { it.noteId to it.text }
+            dao.deleteNoteChunks(ids)
+            dao.upsertNoteChunks(dao.notesIn(ids).flatMap { n -> chunk(n).mapIndexed { i, t -> val v = had[n.id to t]; NoteChunk("${n.id}:$i", n.id, i, t, v?.vector, v?.model ?: "", n.updatedAt) } })
+        } }
+        stale.size
     }
 
-    /** The notes that best match [query], best first, each with its best passage. */
-    suspend fun search(query: String, limit: Int = 20, projectId: String? = null): List<Hit> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { searchNow(query, limit, projectId) }
+    /** Everything ready for the next search: the passages and their vectors. */
+    suspend fun prepare(patience: Int = 0): Int = update().also { vectors.fill(patience) }
 
-    private suspend fun searchNow(query: String, limit: Int, projectId: String?): List<Hit> {
-        if (query.isBlank()) return emptyList()
+    /** The notes that best match [query], best first, each with its best passage. Without [meaning] it is by words alone, at once. */
+    suspend fun search(query: String, limit: Int = 20, projectId: String? = null, meaning: Boolean = true): List<Hit> = withContext(Dispatchers.Default) {
+        if (query.isBlank()) return@withContext emptyList()
         update()
-        val notes = dao.allNotes().filter { it.deletedAt == null && (projectId == null || it.projectId == projectId) }.associateBy { it.id }
-        val chunks = dao.noteChunks().filter { it.noteId in notes }
-        if (chunks.isEmpty()) return emptyList()
-        val lexical = Bm25(chunks.map { it.text }).scores(query)
-        val model = chunks.firstOrNull { it.vector != null }?.model
-        val q = model?.let { m -> runCatching { AiClient(settings).embed(listOf(query), m).first() }.getOrNull() }
-        val semantic = chunks.map { c -> if (q != null && c.vector != null && c.model == model) cosine(q, unpack(c.vector)) else null }
-        val combined = combine(lexical, semantic)
-        return chunks.indices.sortedByDescending { combined[it] }
-            .filter { combined[it] > 0 }
-            .distinctBy { chunks[it].noteId }
-            .take(limit)
-            .map { Hit(notes.getValue(chunks[it].noteId), chunks[it].text, combined[it]) }
+        if (meaning) vectors.catchUp(2_500)
+        val chunks = dao.notePassages()
+        if (chunks.isEmpty()) return@withContext emptyList()
+        val close = (if (meaning) vectors.near(query) else null)?.let { m -> chunks.map { m[it.id] } }
+        val words = Bm25(chunks.map { it.text }).scores(query)
+        val score = combine(words, close ?: chunks.map { null })
+        for (i in chunks.indices) if (words[i] <= 0.0 && (close?.get(i) ?: 0.0) < Embeddings.CLOSE) score[i] = 0.0
+        // More than asked for: some may be of another project.
+        val best = chunks.indices.filter { score[it] > 0 }.sortedByDescending { score[it] }.distinctBy { chunks[it].source }
+        val out = ArrayList<Hit>()
+        for (part in best.chunked(limit.coerceAtLeast(20))) {
+            val notes = dao.notesIn(part.map { chunks[it].source }).associateBy { it.id }
+            part.forEach { i -> notes[chunks[i].source]?.takeIf { it.deletedAt == null && (projectId == null || it.projectId == projectId) }?.let { out += Hit(it, chunks[i].text, score[i]) } }
+            if (out.size >= limit) break
+        }
+        out.take(limit)
     }
 
     /** Answers [question] from the notes, naming the notes it used as [1], [2] and so on. */
@@ -87,14 +92,8 @@ class NoteIndex(private val app: FocusApp) {
         return Answer(text.trim(), hits)
     }
 
-    private fun embedRefused(model: String): Boolean {
-        val p = AssistantPrefs(app)
-        return p.embedRefusedKey == key(model) && System.currentTimeMillis() - p.embedRefusedAt < 24 * 3_600_000L
-    }
-    private fun refuseEmbedding(model: String) { AssistantPrefs(app).apply { embedRefusedKey = key(model); embedRefusedAt = System.currentTimeMillis() } }
-    private fun key(model: String) = settings.baseUrl + "|" + model
-
     companion object {
+        private val lock = Mutex(); private val making = Mutex()
         const val PASSAGE = 900
         const val MAX_EMBED_CHARS = 6000
 
@@ -130,45 +129,47 @@ class NoteIndex(private val app: FocusApp) {
         }
 
         /**
-         * Mixes word scores and meaning scores: each is scaled to 0..1 over the candidates; meaning weighs more when
-         * present. Without vectors it is word matching alone.
+         * Mixes word scores with closeness in meaning (0 to 1, see [Embeddings.near]); meaning weighs more when present.
+         * Without vectors it is word matching alone.
          */
         fun combine(lexical: DoubleArray, semantic: List<Double?>): DoubleArray {
-            val maxL = lexical.maxOrNull()?.takeIf { it > 0 } ?: 1.0
-            val sem = semantic.filterNotNull()
-            if (sem.isEmpty()) return DoubleArray(lexical.size) { lexical[it] / maxL }
-            val lo = sem.min(); val hi = sem.max(); val span = (hi - lo).takeIf { it > 1e-9 } ?: 1.0
-            return DoubleArray(lexical.size) { i ->
-                val s = semantic[i]?.let { (it - lo) / span } ?: 0.0
-                0.65 * s + 0.35 * (lexical[i] / maxL)
-            }
+            val top = lexical.maxOrNull()?.takeIf { it > 0 } ?: 1.0
+            if (semantic.all { it == null }) return DoubleArray(lexical.size) { lexical[it] / top }
+            return DoubleArray(lexical.size) { i -> 0.65 * (semantic[i] ?: 0.0) + 0.35 * (lexical[i] / top) }
         }
 
         fun tokens(s: String): List<String> = s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 1 }
     }
 
-    /** Okapi BM25 over the passages. */
-    class Bm25(docs: List<String>, private val k1: Double = 1.2, private val b: Double = 0.75) {
-        private val toks = docs.map { tokens(it) }
-        private val avg = toks.map { it.size }.average().takeIf { it > 0 } ?: 1.0
-        private val df = HashMap<String, Int>().apply { toks.forEach { d -> d.toSet().forEach { t -> merge(t, 1, Int::plus) } } }
-        private val n = docs.size
-
+    /**
+     * Okapi BM25 over the passages. It reads through each text once for the words asked for, and keeps nothing: cutting
+     * every passage into words for every search made a mountain of small objects.
+     */
+    class Bm25(private val docs: List<String>, private val k1: Double = 1.2, private val b: Double = 0.75) {
         fun scores(query: String): DoubleArray {
-            val q = tokens(query).toSet()
-            return DoubleArray(n) { i ->
-                val tf = toks[i].groupingBy { it }.eachCount()
-                q.sumOf { t ->
-                    val f = tf[t] ?: prefix(tf, t)
-                    if (f == 0) 0.0 else {
-                        val idf = ln(1 + (n - (df[t] ?: 1) + 0.5) / ((df[t] ?: 1) + 0.5))
-                        idf * f * (k1 + 1) / (f + k1 * (1 - b + b * toks[i].size / avg))
+            val q = tokens(query).distinct(); val n = docs.size; val out = DoubleArray(n)
+            if (q.isEmpty() || n == 0) return out
+            val tf = Array(q.size) { FloatArray(n) }; val df = IntArray(q.size); val long = IntArray(n)
+            docs.forEachIndexed { i, d ->
+                val low = d.lowercase(); long[i] = low.length
+                q.forEachIndexed { k, t ->
+                    var whole = 0; var start = false; var at = low.indexOf(t)
+                    while (at >= 0) {
+                        val end = at + t.length
+                        if (at == 0 || !low[at - 1].isLetterOrDigit()) { if (end == low.length || !low[end].isLetterOrDigit()) whole++ else start = true }
+                        at = low.indexOf(t, end)
                     }
+                    if (whole > 0) df[k]++
+                    // "photosynth" finds "photosynthesis": a query word of 4+ letters that starts a word counts once.
+                    tf[k][i] = if (whole > 0) whole.toFloat() else if (start && t.length >= 4) 1f else 0f
                 }
             }
+            val avg = long.average().coerceAtLeast(1.0)
+            q.indices.forEach { k ->
+                val seen = df[k].coerceAtLeast(1); val idf = ln(1 + (n - seen + 0.5) / (seen + 0.5))
+                for (i in 0 until n) { val f = tf[k][i]; if (f > 0) out[i] += idf * f * (k1 + 1) / (f + k1 * (1 - b + b * long[i] / avg)) }
+            }
+            return out
         }
-
-        /** "photosynth" finds "photosynthesis": a query word of 4+ letters that starts a word counts once. */
-        private fun prefix(tf: Map<String, Int>, t: String) = if (t.length >= 4 && tf.keys.any { it.startsWith(t) }) 1 else 0
     }
 }

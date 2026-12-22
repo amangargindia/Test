@@ -14,6 +14,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import app.focusproject.data.unlessCancelled
 import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -61,7 +62,7 @@ fun AiNoteDialog(
     fun go() {
         running = true; error = null
         scope.launch {
-            runCatching { NoteWriter(settings).write(mode, instructions, title, body, topic) }
+            runCatching { NoteWriter(settings).write(mode, instructions, title, body, topic) }.unlessCancelled()
                 .onSuccess { result = it }
                 .onFailure { error = it.message ?: "The AI writer did not work" }
             running = false

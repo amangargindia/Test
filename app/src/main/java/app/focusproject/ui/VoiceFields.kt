@@ -129,7 +129,7 @@ fun mentionOffer(value: TextFieldValue, people: List<LifeItem>, items: List<Life
 
 fun linkIcon(kind: String) = when (kind) {
     "task", "todo" -> Icons.Outlined.TaskAlt; "habit" -> Icons.Outlined.Repeat; "project" -> Icons.Outlined.Folder; "event" -> Icons.Outlined.Event; "book" -> Icons.Outlined.MenuBook
-    "goal" -> Icons.Outlined.Flag; "tracker" -> Icons.Outlined.Timer; "list" -> Icons.Outlined.Checklist; "person" -> Icons.Outlined.Person; else -> Icons.Outlined.Bookmark
+    "goal" -> Icons.Outlined.Flag; "tracker" -> Icons.Outlined.Timer; "list" -> Icons.Outlined.Checklist; "person" -> Icons.Outlined.Person; "note" -> Icons.Outlined.Description; else -> Icons.Outlined.Bookmark
 }
 
 private fun wantsPeople(enabled: Boolean, readOnly: Boolean, keyboard: KeyboardOptions, transform: VisualTransformation) =

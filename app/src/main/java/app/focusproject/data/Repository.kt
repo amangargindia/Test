@@ -839,8 +839,16 @@ class Repository(private val db: AppDatabase) {
             onSegmentsChanged?.invoke()
         }
 
+    /**
+     * Where the last sign of life of the running session is kept. Not in the database when there is somewhere else: a
+     * write there every minute made every page and widget that shows sessions read all of them again, every minute.
+     */
+    interface Pulse { fun last(session: String): Long; fun beat(session: String, at: Long) }
+    var pulse: Pulse? = null
+
     suspend fun heartbeat() {
-        dao.runningSession()?.let { dao.heartbeat(it.id, now()) }
+        val s = dao.runningSession() ?: return
+        pulse?.beat(s.id, now()) ?: dao.heartbeat(s.id, now())
     }
 
     /**
@@ -850,9 +858,10 @@ class Repository(private val db: AppDatabase) {
      */
     suspend fun recoverAfterGap(maxGapMs: Long = 5 * 60_000L) {
         val s = dao.runningSession() ?: return
-        val gap = now() - s.lastHeartbeat
+        val last = maxOf(s.lastHeartbeat, pulse?.last(s.id) ?: 0L)
+        val gap = now() - last
         if (gap > maxGapMs && s.state == SessionState.FOCUS) {
-            startBreak(at = s.lastHeartbeat, reason = BreakReason.DEVICE_OFF, source = SRC_SYSTEM)
+            startBreak(at = last, reason = BreakReason.DEVICE_OFF, source = SRC_SYSTEM)
         }
     }
 

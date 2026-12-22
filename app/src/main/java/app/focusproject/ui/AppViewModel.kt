@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.focusproject.FocusApp
 import app.focusproject.data.Habit
+import app.focusproject.data.OffDays
 import app.focusproject.data.Phase
 import app.focusproject.data.Project
 import app.focusproject.data.Review
@@ -16,6 +17,8 @@ import app.focusproject.data.TaskItem
 import app.focusproject.data.TaskTime
 import app.focusproject.data.TaskStatus
 import app.focusproject.data.Unlocks
+import app.focusproject.power.days
+import app.focusproject.stats.FocusFacts
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -35,7 +39,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = repo.dao
 
     private fun <T> StateFlowOf(flow: kotlinx.coroutines.flow.Flow<T>, initial: T): StateFlow<T> =
-        flow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initial)
+        // Sorting and grouping happen away from the main thread, which only gets the result.
+        flow.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initial)
 
     val projects = StateFlowOf(dao.observeProjects(), emptyList())
     val activeProject: StateFlow<Project?> = StateFlowOf(dao.observeActiveProject(), null)
@@ -65,11 +70,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val sessions: StateFlow<List<Session>> = StateFlowOf(dao.observeSessions(), emptyList())
     val reviews: StateFlow<Map<String, Review>> = StateFlowOf(dao.observeReviews().map { l -> l.associateBy { it.sessionId } }, emptyMap())
 
+    /** The numbers at the top of the Focus page. Kept while other pages are open, so coming back shows them at once. */
+    val focusFacts: StateFlow<FocusFacts> = StateFlowOf(
+        combine(dao.observeActiveProject().map { it?.id }, days(), app.prefs.changes.map { OffDays.load(app.prefs).keys }) { p, d, off -> Triple(p, d, off) }.distinctUntilChanged()
+            .flatMapLatest { (p, d, off) -> if (p == null) flowOf(FocusFacts()) else FocusFacts.follow(dao, p, d, off) }, FocusFacts(),
+    )
+
+    /** The Statistics page as it was left, to show at once when it is opened again. */
+    @Volatile var lastStats: app.focusproject.stats.StatsPage? = null
+
     /** Focus time per task (closed segments). */
     val taskTimes: StateFlow<Map<String, TaskTime>> = StateFlowOf(dao.observeTaskTimes().map { l -> l.associateBy { it.taskId } }, emptyMap())
-    val cardReviews: StateFlow<List<app.focusproject.data.CardReview>> = StateFlowOf(dao.observeCardReviews(), emptyList())
     val dependencies: StateFlow<List<TaskDependency>> = StateFlowOf(dao.observeDependencies(), emptyList())
-    val segments: StateFlow<List<app.focusproject.data.Segment>> = StateFlowOf(dao.observeAllSegments(), emptyList())
     val rewards: StateFlow<List<app.focusproject.data.Reward>> = StateFlowOf(dao.observeAllRewards(), emptyList())
     val cardCounts: StateFlow<Map<String, Int>> = StateFlowOf(dao.observeCardCounts().map { l -> l.associate { it.taskId to it.n } }, emptyMap())
     val noteCounts: StateFlow<Map<String, Int>> = StateFlowOf(dao.observeNoteCounts().map { l -> l.associate { it.taskId to it.n } }, emptyMap())
@@ -143,8 +155,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (route == null) { toast("This link leads nowhere any more"); return true }
         viewModelScope.launch {
             val dao = repo.dao
-            val there = when (to.first) { "task" -> dao.task(to.second)?.deletedAt == null && dao.task(to.second) != null; "habit" -> habitById.value[to.second].let { it == null || it.deletedAt == null }; "project" -> dao.project(to.second)?.let { it.deletedAt == null } ?: false
-                "day" -> true; else -> app.life.items.value.any { it.id == to.second } }
+            val there = when (to.first) { "task" -> dao.task(to.second)?.let { it.deletedAt == null } ?: false; "habit" -> habitById.value[to.second].let { it == null || it.deletedAt == null }; "project" -> dao.project(to.second)?.let { it.deletedAt == null } ?: false
+                "day" -> true; "note" -> dao.note(to.second)?.let { it.deletedAt == null } ?: false; else -> app.db.life().item(to.second)?.let { it.deletedAt == null } ?: false }
             if (!there) { toast("That was deleted. It may still be in the recycle bin."); return@launch }
             if (to.first == "project") repo.activateProject(to.second)
             if (route.startsWith("life")) openLife(route) else openInApp(route)

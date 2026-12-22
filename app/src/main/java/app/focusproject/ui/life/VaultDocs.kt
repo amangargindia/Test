@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import app.focusproject.data.unlessCancelled
 import app.focusproject.data.LifeItem
 import app.focusproject.data.LifeKind
 import app.focusproject.life.LifeLogic
@@ -101,7 +102,7 @@ internal object VaultFiles {
 
 /** How long a document is still valid, in words, and whether that needs attention. */
 internal fun validity(d: LifeItem, today: Long = LifeLogic.today()): Pair<String, Int>? { val left = (d.day ?: return null) - today
-    return when { left < 0 -> "Ran out ${LifeLogic.dayLabel(d.day)}" to 2; left == 0L -> "Runs out today" to 2; left <= 30 -> "$left day${if (left == 1L) "" else "s"} left" to 2; left <= 120 -> "$left days left" to 1; else -> "Until ${LifeLogic.dayLabel(d.day)}" to 0 } }
+    return when { left < 0 -> "Ran out ${LifeLogic.dayWords(d.day)}" to 2; left == 0L -> "Runs out today" to 2; left <= 30 -> "$left day${if (left == 1L) "" else "s"} left" to 2; left <= 120 -> "$left days left" to 1; else -> "Until ${LifeLogic.dayWords(d.day)}" to 0 } }
 
 @Composable
 private fun Valid(d: LifeItem, modifier: Modifier = Modifier) { val (text, level) = validity(d) ?: return; val c = when (level) { 2 -> MaterialTheme.colorScheme.error; 1 -> Color(0xFFE0A100); else -> MaterialTheme.colorScheme.onSurfaceVariant }
@@ -166,7 +167,7 @@ internal fun DocPage(vm: AppViewModel, d: LifeItem, onEdit: () -> Unit, onDismis
     val shown by produceState<DocView?>(null, d.id) { val x = withContext(Dispatchers.IO) { look(context, d) }; value = x; awaitDispose { (x as? DocView.Pages)?.close?.invoke() } }
     val facts by produceState(Secret(), d.body) { value = withContext(Dispatchers.Default) { if (d.body.isBlank()) Secret() else runCatching { Secret.of(LifeVault.decryptText(d.body)) }.getOrDefault(Secret()) } }
     LaunchedEffect(Unit) { while (true) { LifeVault.touch(); delay(20_000) } }
-    fun send(view: Boolean) = vm.run { withContext(Dispatchers.IO) { runCatching { VaultFiles.send(context, d, view) } }.onFailure { vm.toast(if (it is android.content.ActivityNotFoundException) "No app on this phone opens this kind of file" else "It could not be opened") } }
+    fun send(view: Boolean) = vm.run { withContext(Dispatchers.IO) { runCatching { VaultFiles.send(context, d, view) }.unlessCancelled() }.onFailure { vm.toast(if (it is android.content.ActivityNotFoundException) "No app on this phone opens this kind of file" else "It could not be opened") } }
     FullPage(onDismiss) { BackHandler { onDismiss() }
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = onDismiss) { Icon(Icons.Outlined.ArrowBack, "Back") }; Text(d.title, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -174,7 +175,7 @@ internal fun DocPage(vm: AppViewModel, d: LifeItem, onEdit: () -> Unit, onDismis
                 Box { IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }; DropdownMenu(menu, { menu = false }) { DropdownMenuItem({ Text("Open in another app") }, { menu = false; send(true) }, leadingIcon = { Icon(Icons.Outlined.OpenInNew, null) }); DropdownMenuItem({ Text("Delete", color = MaterialTheme.colorScheme.error) }, { menu = false; delete = true }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) }) } } }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item(key = "facts") { Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) { Column {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) { AreaDot(s.icon, s.tint.readableOn(MaterialTheme.colorScheme.surface), 44); Column(Modifier.weight(1f).padding(horizontal = 14.dp)) { Text(s.label, style = MaterialTheme.typography.titleSmall); Text(listOf(d.extra.substringAfterLast('.', "").uppercase(), if (d.amount > 0) bytes(d.amount.toLong()) else "", "since ${LifeLogic.dayLabel(LifeLogic.dayOf(d.createdAt))}").filter { it.isNotBlank() }.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Valid(d) }
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) { AreaDot(s.icon, s.tint.readableOn(MaterialTheme.colorScheme.surface), 44); Column(Modifier.weight(1f).padding(horizontal = 14.dp)) { Text(s.label, style = MaterialTheme.typography.titleSmall); Text(listOf(d.extra.substringAfterLast('.', "").uppercase(), if (d.amount > 0) bytes(d.amount.toLong()) else "", "since ${LifeLogic.dayWords(LifeLogic.dayOf(d.createdAt))}").filter { it.isNotBlank() }.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Valid(d) }
                     if (facts.user.isNotBlank()) { HorizontalDivider(Modifier.padding(start = 20.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)); Row(Modifier.fillMaxWidth().clickable { SecretClip.copy(vm.app, "Number", facts.user); vm.toast("Number copied. It leaves the clipboard in 45 seconds.") }.padding(20.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Number on it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(facts.user, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace) }; Icon(Icons.Outlined.ContentCopy, "Copy the number", tint = MaterialTheme.colorScheme.primary) } }
                     if (facts.note.isNotBlank()) { HorizontalDivider(Modifier.padding(start = 20.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)); SelectionContainer { Text(facts.note, Modifier.padding(20.dp, 12.dp), style = MaterialTheme.typography.bodyLarge) } }
                 } } }

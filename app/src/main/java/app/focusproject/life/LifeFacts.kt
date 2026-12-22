@@ -2,15 +2,16 @@ package app.focusproject.life
 
 import app.focusproject.FocusApp
 import app.focusproject.calendar.CalendarSync
-import app.focusproject.data.CardReview
 import app.focusproject.data.LifeItem
 import app.focusproject.data.LifeKind
 import app.focusproject.data.MoneyTx
 import app.focusproject.data.OffDays
+import app.focusproject.data.SegmentRow
 import app.focusproject.data.SegmentType
 import app.focusproject.data.TaskStatus
 import app.focusproject.data.Tx
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -73,52 +74,57 @@ object LifeFacts {
         return { log -> byId[log.ref]?.let { t -> if (t.amount2 > 0) EVENT_COLORS[(t.amount2.toInt() - 1).mod(EVENT_COLORS.size)] else CalendarSync.taskColor(t.id) } ?: CalendarSync.taskColor(log.ref ?: log.id) }
     }
 
-    /** The facts of every day from [from] to [to], oldest first. */
+    /** The facts of every day from [from] to [to], oldest first. Only the rows of those days are read, and each is put in its day once. */
     suspend fun load(app: FocusApp, from: Long, to: Long, items: List<LifeItem>? = null, tx: List<MoneyTx>? = null): List<DayFacts> = withContext(Dispatchers.Default) {
-        val dao = app.repo.dao
+        val dao = app.repo.dao; val n = (to - from + 1).toInt()
         val li = items ?: app.db.life().liveItems(); val lt = tx ?: app.db.life().liveTx()
         val now = System.currentTimeMillis()
-        val start = LifeLogic.startOf(from); val end = LifeLogic.startOf(to + 1)
-        fun inRange(ms: Long?) = ms != null && ms in start until end
-        val rows = dao.observeSegmentRows(start, end).first()
-        val projects = dao.allProjects().associateBy { it.id }
-        val habits = dao.allHabits().associateBy { it.id }
-        val tasks = dao.allTasks().associateBy { it.id }
-        val reviews: Map<Long, List<CardReview>> = dao.allCardReviews().filter { inRange(it.at) }.groupBy { LifeLogic.dayOf(it.at) }
-        val notes = dao.allNotes().filter { it.deletedAt == null && inRange(it.updatedAt) }.groupBy { LifeLogic.dayOf(it.updatedAt) }
-        val done = tasks.values.filter { it.deletedAt == null && it.status == TaskStatus.DONE && inRange(it.completedAt) }.groupBy { LifeLogic.dayOf(it.completedAt!!) }
-        val mistakes = dao.allMistakes().filter { it.deletedAt == null && inRange(it.createdAt) }.groupBy { LifeLogic.dayOf(it.createdAt) }
-        val kpis = dao.allKpis().filter { it.deletedAt == null }.associateBy { it.id }
-        val kpiEntries = dao.allKpiEntries().filter { it.day in from..to && it.kpiId in kpis }.groupBy { it.day }
+        // Where each day begins, so a moment finds its day without asking the calendar each time (days are not all 24 hours long).
+        val starts = LongArray(n + 1) { LifeLogic.startOf(from + it) }; val start = starts[0]; val end = starts[n]
+        fun at(ms: Long): Int { val i = java.util.Arrays.binarySearch(starts, ms); return if (i >= 0) i else -i - 2 }
+        fun <T> sorted(l: List<T>, ms: (T) -> Long): Array<List<T>> { val out = Array<List<T>>(n) { emptyList() }; l.groupBy { at(ms(it)) }.forEach { (k, v) -> if (k in 0 until n) out[k] = v }; return out }
+
+        val projects = dao.allProjects().associateBy { it.id }; val habits = dao.allHabits().associateBy { it.id }
+        val tasks = dao.tasksBetween(start, end).associateBy { it.id }
+        val rows = Array(n) { ArrayList<SegmentRow>() }
+        dao.observeSegmentRows(start, end).first().forEach { r -> val e = r.endedAt ?: now; if (e > r.startedAt) for (k in at(maxOf(r.startedAt, start))..at(minOf(e, end) - 1).coerceAtMost(n - 1)) rows[k] += r }
+        val answers = sorted(dao.answersBetween(start, end)) { it.at }
+        val notes = sorted(dao.notesBetween(start, end)) { it.at }; val mistakes = sorted(dao.mistakesBetween(start, end)) { it.at }
+        val done = sorted(tasks.values.filter { it.deletedAt == null && it.status == TaskStatus.DONE && it.completedAt != null && it.completedAt in start until end }) { it.completedAt!! }
+        val kpis = dao.kpisBetween(from, to).groupBy { it.day }
         val off = OffDays.load(app.prefs)
-        val created = li.filter { inRange(it.createdAt) }.groupBy { LifeLogic.dayOf(it.createdAt) }
-        val byDay = li.filter { it.day != null && it.day in from..to }.groupBy { it.day!! }
-        val color = trackColor(li)
-        (from..to).map { d ->
-            val s = LifeLogic.startOf(d); val e = LifeLogic.startOf(d + 1)
-            val r = rows.filter { it.startedAt < e && (it.endedAt ?: now) > s }
-            fun ms(x: app.focusproject.data.SegmentRow) = (minOf(x.endedAt ?: now, e) - maxOf(x.startedAt, s)).coerceAtLeast(0)
+        val kept = sorted(li.filter { (it.kind == LifeKind.QUOTE || it.kind == LifeKind.BOOK || it.kind == LifeKind.FIND) && it.createdAt in start until end }) { it.createdAt }
+        // What a day holds beside its summary, and the time logs that touch it: one started before midnight is on both days.
+        val shown = HashMap<Long, ArrayList<LifeItem>>(); val timed = Array(n) { ArrayList<LifeItem>() }
+        li.forEach { i ->
+            if ((i.kind == LifeKind.PHOTO || i.kind == LifeKind.WARLOG) && i.day != null && i.day in from..to) shown.getOrPut(i.day) { ArrayList() } += i
+            else if (i.kind == LifeKind.TRACK && i.at != null && (i.flag || i.amount > 0)) { val e = if (i.flag) now else i.at + (i.amount * 60_000).toLong(); if (i.at < end && e > start) for (k in at(maxOf(i.at, start))..at(minOf(e, end) - 1).coerceAtMost(n - 1)) timed[k] += i }
+        }
+        val color = trackColor(li); val plain = 0xFF3F6BD8
+        LifeDay.days(li, lt, from, to).mapIndexed { k, life ->
+            ensureActive()
+            val d = life.day; val s = starts[k]; val e = starts[k + 1]; val r = rows[k]
+            fun ms(x: SegmentRow) = (minOf(x.endedAt ?: now, e) - maxOf(x.startedAt, s)).coerceAtLeast(0)
             val focus = r.filter { it.type == SegmentType.FOCUS }
-            fun slices(key: (app.focusproject.data.SegmentRow) -> String, name: (String) -> String, col: (String) -> Int) =
+            fun slices(key: (SegmentRow) -> String, name: (String) -> String, col: (String) -> Int) =
                 focus.groupBy(key).map { (id, l) -> DayFacts.Slice(name(id), l.sumOf(::ms) / 60_000, col(id)) }.sortedByDescending { it.minutes }
-            val here = byDay[d].orEmpty(); val made = created[d].orEmpty()
-            val logs = li.filter { it.kind == LifeKind.TRACK && it.at != null && it.day == d && it.ref != null }
-            DayFacts(d, LifeDay.build(li, lt, d), focus.sumOf(::ms) / 60_000, r.filter { it.type == SegmentType.BREAK }.sumOf(::ms) / 60_000, focus.map { it.sessionId }.distinct().size,
-                slices({ it.projectId }, { projects[it]?.name ?: "Project" }, { (projects[it]?.color ?: 0xFF3F6BD8).toInt() }),
-                slices({ it.habitId }, { habits[it]?.name ?: "Habit" }, { (habits[it]?.color ?: 0xFF3F6BD8).toInt() }),
+            val here: List<LifeItem> = shown[d].orEmpty()
+            DayFacts(d, life, focus.sumOf(::ms) / 60_000, r.filter { it.type == SegmentType.BREAK }.sumOf(::ms) / 60_000, focus.map { it.sessionId }.distinct().size,
+                slices({ it.projectId }, { projects[it]?.name ?: "Project" }, { (projects[it]?.color ?: plain).toInt() }),
+                slices({ it.habitId }, { habits[it]?.name ?: "Habit" }, { (habits[it]?.color ?: plain).toInt() }),
                 slices({ it.taskId }, { tasks[it]?.title ?: "Focus" }, { CalendarSync.taskColor(it) }),
-                (TimeBlocks.sessions(r, s, e, now, { tasks[it.taskId]?.title ?: "Focus" }, { projects[it.projectId]?.name ?: "" }, { (projects[it.projectId]?.color ?: 0xFF3F6BD8).toInt() }) +
-                    TimeBlocks.life(li, d, now, ::eventColor, color)).sortedBy { it.start },
-                reviews[d].orEmpty().size, reviews[d].orEmpty().count { it.grade > 1 },
-                notes[d].orEmpty().map { it.id to it.title.ifBlank { "Untitled note" } },
-                done[d].orEmpty().sortedBy { it.completedAt }.map { t ->
+                (TimeBlocks.sessions(r, s, e, now, { tasks[it.taskId]?.title ?: "Focus" }, { projects[it.projectId]?.name ?: "" }, { (projects[it.projectId]?.color ?: plain).toInt() }) +
+                    TimeBlocks.life(life.tasks + timed[k], d, now, ::eventColor, color)).sortedBy { it.start },
+                answers[k].size, answers[k].count { it.grade > 1 },
+                notes[k].map { it.id to it.title.ifBlank { "Untitled note" } },
+                done[k].sortedBy { it.completedAt }.map { t ->
                     val h = habits[t.habitId]; val p = h?.let { projects[it.projectId] }
-                    DayFacts.Done(t.id, t.title, p?.name.orEmpty(), h?.name.orEmpty(), (h?.color ?: p?.color ?: 0xFF3F6BD8).toInt(), t.completedAt ?: s, focus.filter { it.taskId == t.id }.sumOf(::ms) / 60_000)
-                }, mistakes[d].orEmpty().map { it.title },
-                kpiEntries[d].orEmpty().map { k -> val def = kpis.getValue(k.kpiId); "${def.name}: " + if (def.kind == "YES_NO") (if (k.value > 0) "yes" else "no") else LifeLogic.money(k.value) + (if (def.unit.isBlank()) "" else " ${def.unit}") },
-                made.filter { it.kind == LifeKind.QUOTE }, made.filter { it.kind == LifeKind.BOOK }, made.filter { it.kind == LifeKind.FIND },
+                    DayFacts.Done(t.id, t.title, p?.name.orEmpty(), h?.name.orEmpty(), (h?.color ?: p?.color ?: plain).toInt(), t.completedAt ?: s, focus.filter { it.taskId == t.id }.sumOf(::ms) / 60_000)
+                }, mistakes[k].map { it.title },
+                kpis[d].orEmpty().map { v -> "${v.name}: " + if (v.kind == "YES_NO") (if (v.value > 0) "yes" else "no") else LifeLogic.money(v.value) + (if (v.unit.isBlank()) "" else " ${v.unit}") },
+                kept[k].filter { it.kind == LifeKind.QUOTE }, kept[k].filter { it.kind == LifeKind.BOOK }, kept[k].filter { it.kind == LifeKind.FIND },
                 here.filter { it.kind == LifeKind.PHOTO }, here.filter { it.kind == LifeKind.WARLOG },
-                logs.groupBy { it.ref!! }.map { (id, l) -> DayFacts.Slice(l.first().title, l.sumOf { LifeLogic.timeMinutes(it, now) }.toLong(), color(l.first())) }.sortedByDescending { it.minutes },
+                life.tracks.filter { it.at != null && it.ref != null }.groupBy { it.ref!! }.map { (_, l) -> DayFacts.Slice(l.first().title, l.sumOf { LifeLogic.timeMinutes(it, now) }.toLong(), color(l.first())) }.sortedByDescending { it.minutes },
                 off[LifeLogic.date(d)])
         }
     }

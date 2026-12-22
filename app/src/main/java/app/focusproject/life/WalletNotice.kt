@@ -19,6 +19,8 @@ import app.focusproject.data.MoneyTx
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -39,13 +41,15 @@ object WalletNotice {
             "Today ${LifeLogic.cash(LifeLogic.spent(own, null, today, today))} spent, this month ${LifeLogic.cash(LifeLogic.spent(own, null, a, b))}")
     }
 
-    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    @OptIn(kotlinx.coroutines.FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun start(app: FocusApp) {
         app.appScope.launch {
             // Looked at again when the screen comes on in a new day, as "today" starts from nothing then.
             val day = Awake.screen.map { LifeLogic.today() }.distinctUntilChanged()
-            combine(app.life.items, app.life.tx, app.prefs.changes, day) { i, t, _, _ -> if (i.isEmpty() && app.prefs.walletNotice.isNotBlank()) Text("", "") else text(app.prefs.walletNotice, i, t) }
-                .distinctUntilChanged().debounce(400).collect { t -> if (t?.title != "") runCatching { show(app, t) } }
+            // Nothing is read, now or later, while it is switched off.
+            app.prefs.changes.map { app.prefs.walletNotice }.distinctUntilChanged().flatMapLatest { choice ->
+                if (choice.isBlank()) flowOf(null) else combine(app.tables("life_items", "money_tx").debounce(400), app.prefs.changes, day) { _, _, _ -> val dao = app.db.life(); text(choice, dao.ofKind(LifeKind.WALLET), dao.liveTx()) }
+            }.distinctUntilChanged().collect { t -> runCatching { show(app, t) } }
         }
     }
 

@@ -1,5 +1,6 @@
 package app.focusproject.widget
 
+import app.focusproject.data.quietly
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
@@ -71,7 +72,9 @@ import androidx.glance.unit.ColorProvider
 import app.focusproject.FocusApp
 import app.focusproject.MainActivity
 import app.focusproject.R
+import app.focusproject.data.GoalOutcome
 import app.focusproject.data.LifeKind
+import app.focusproject.data.OffDays
 import app.focusproject.data.RewardTarget
 import app.focusproject.data.SegmentType
 import app.focusproject.data.SessionMode
@@ -85,6 +88,7 @@ import app.focusproject.power.Awake
 import app.focusproject.power.Changes
 import app.focusproject.power.WorkLog
 import app.focusproject.reminders.DueReminders
+import app.focusproject.stats.FocusFacts
 import app.focusproject.stats.Period
 import app.focusproject.stats.Stats
 import app.focusproject.study.StudyQueue
@@ -193,7 +197,7 @@ abstract class FocusWidgetReceiver : GlanceAppWidgetReceiver() {
 @Composable
 private fun <T> rememberWidgetData(load: suspend () -> T): T? {
     val version = currentState(VERSION) ?: 0L
-    val data by produceState<T?>(null, version) { value = runCatching { load() }.getOrNull() }
+    val data by produceState<T?>(null, version) { value = quietly("widget") { load() } }
     return data
 }
 
@@ -283,8 +287,7 @@ private data class Summary(
 
 private suspend fun todayFocus(a: FocusApp, now: Long): Long {
     val w = Stats.window(Period.DAY, LocalDate.now())
-    val pid = a.repo.dao.activeProject()?.id
-    val rows = a.repo.dao.observeSegmentRows(w.from, w.to).first().filter { it.projectId == pid }
+    val rows = a.repo.dao.activeProject()?.let { a.repo.dao.observeRowsOf(it.id, w.from, w.to).first() }.orEmpty()
     return rows.filter { it.type == SegmentType.FOCUS }.sumOf { minOf(it.endedAt ?: now, w.to) - maxOf(it.startedAt, w.from) }.coerceAtLeast(0)
 }
 
@@ -317,19 +320,16 @@ private suspend fun summary(a: FocusApp): Summary {
     val now = System.currentTimeMillis()
     val today = LocalDate.now()
     val dao = a.repo.dao
-    val w = app.focusproject.stats.Window(Stats.window(Period.DAY, today.minusDays(6)).from, Stats.window(Period.DAY, today).to, today.minusDays(6), today)
+    val w = FocusFacts.window(today, 7)
     val project = dao.activeProject()
     val pid = project?.id
-    val rows = dao.observeSegmentRows(w.from, w.to).first().filter { it.projectId == pid }
-    val allRows = dao.observeSegmentRows(0, Long.MAX_VALUE).first().filter { it.projectId == pid }
-    val sessions = dao.observeSessions().first().filter { it.projectId == pid }
-    val reviews = dao.observeReviews().first().associateBy { it.sessionId }
-    val week = Stats.compute(rows, sessions, reviews, w, now)
+    // The same numbers as on the Focus page, days off included, from this week's rows and no others.
+    val facts = if (pid == null) FocusFacts() else FocusFacts.once(dao, pid, today, OffDays.load(a.prefs).keys, 7, now)
+    val met = pid?.let { dao.reviewsOf(it, w.from, w.to) }.orEmpty().map { when (it.goalOutcome) { GoalOutcome.YES -> 1f; GoalOutcome.PARTLY -> 0.5f; else -> 0f } }
     val tasks = project?.let { dao.allTasksOfProject(it.id) }.orEmpty()
     val (due, overdue) = DueReminders.dueTasks(tasks, today, pid?.let { a.repo.currentLocks(it).keys }.orEmpty())
     return Summary(
-        week.byDay.lastOrNull()?.second ?: 0, Stats.streaks(allRows, today, now).first,
-        sessions.count { it.startedAt >= startOfDay(today) }, week.goalRate, week.byDay,
+        facts.todayMs, facts.streak, facts.sessionsToday, met.takeIf { it.isNotEmpty() }?.average()?.toFloat(), facts.days,
         due.size, overdue.size, studyQueue(a)?.remaining ?: 0, nextReward(a),
     )
 }
@@ -355,12 +355,12 @@ class TimerWidget : GlanceAppWidget() {
         val locks = Unlocks.locks(all, dao.dependencies(), dao.taskTimes().associateBy { it.taskId })
         val habits = all.map { it.habitId }.distinct().mapNotNull { dao.habit(it) }.associateBy { it.id }
         // Suggestions: the last task worked on, then overdue and due tasks, then the rest in plan order.
-        val lastId = dao.observeSessions().first().firstOrNull { it.projectId == project?.id }?.taskId
+        val lastId = project?.let { dao.lastTaskOf(it.id) }
         val today = startOfDay(LocalDate.now())
         val next = all.filter { it.status != TaskStatus.DONE && it.id !in locks && it.id != s?.taskId && it.phaseId == project?.selectedPhaseId }
             .sortedWith(compareBy({ it.id != lastId }, { it.dueDate ?: Long.MAX_VALUE }, { it.sortOrder }))
             .take(3).map { Next(it.id, it.title, habits[it.habitId]?.color?.let { c -> Color(c.toInt()) }) }
-        val streak = Stats.streaks(dao.observeSegmentRows(0, Long.MAX_VALUE).first().filter { it.projectId == project?.id }, LocalDate.now(), now).first
+        val streak = project?.let { Stats.streaksOf(dao.observeSpansOf(it.id).first(), LocalDate.now(), now, OffDays.load(a.prefs).keys).first } ?: 0
         if (s == null) return State(false, false, "", "", null, "", 0, false, todayFocus(a, now), streak, next)
         val task = dao.task(s.taskId)
         val habit = dao.habit(s.habitId)
@@ -784,7 +784,7 @@ class CalendarWidget : GlanceAppWidget() {
         val month = java.time.YearMonth.now()
         val weeks = app.focusproject.stats.DayTotals.grid(month)
         val from = weeks.first().first(); val to = weeks.last().last()
-        val rows = dao.observeSegmentRows(startOfDay(from), startOfDay(to.plusDays(1))).first().filter { it.projectId == project?.id }
+        val rows = project?.let { dao.observeRowsOf(it.id, startOfDay(from), startOfDay(to.plusDays(1))).first() }.orEmpty()
         val focus = app.focusproject.stats.DayTotals.focusByDay(rows, from, to, System.currentTimeMillis())
         val tasks = project?.let { dao.allTasksOfProject(it.id) }.orEmpty().filter { it.status != TaskStatus.DONE }
         val due = app.focusproject.stats.DayTotals.dueByDay(tasks).keys
@@ -879,7 +879,7 @@ class WalletWidget : GlanceAppWidget() {
         provideContent { Themed(colors) {
             val wallet = currentState(WALLET) ?: ""
             val version = currentState(VERSION) ?: 0L
-            val s by produceState<State?>(null, version, wallet) { value = runCatching { load(context, wallet) }.getOrNull() }
+            val s by produceState<State?>(null, version, wallet) { value = quietly("widget") { load(context, wallet) } }
             val st = s ?: return@Themed Loading()
             Panel(GlanceModifier.clickable(openApp(context, route = "life/money"))) { Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 Column(GlanceModifier.defaultWeight()) {
@@ -933,7 +933,7 @@ class LifeTodayWidget : GlanceAppWidget() {
 
     private suspend fun load(context: Context): Pair<String?, List<Pair<String, String>>> {
         val a = app(context); val items = a.db.life().liveItems(); val today = LifeLogic.today()
-        val off = app.focusproject.data.OffDays.load(a.prefs)[LocalDate.now()]
+        val off = OffDays.load(a.prefs)[LocalDate.now()]
         val birthdays = items.filter { it.kind == LifeKind.PERSON && LifeLogic.nextBirthday(it)?.first == LocalDate.now() }.map { "Birthday" to it.title }
         val plans = items.filter { (it.kind == LifeKind.EVENT && it.day == today) || (it.kind == LifeKind.TASK && !it.flag && it.day != null && it.day <= today) }.sortedBy { it.at ?: 0L }
             .map { (it.at?.takeIf { _ -> it.day == today }?.let { t -> TimeBlocks.at(t) } ?: if (it.day!! < today) "Late" else if (it.kind == LifeKind.EVENT) "Event" else "Task") to it.title }

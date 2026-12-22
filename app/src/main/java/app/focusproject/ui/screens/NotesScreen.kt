@@ -1,5 +1,7 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.theme.marker
+import app.focusproject.data.unlessCancelled
 import app.focusproject.data.SourceTarget
 import app.focusproject.ui.ConfirmDelete
 import androidx.compose.material3.TextButton
@@ -116,7 +118,7 @@ private enum class NoteFilter(val label: String) { ALL("All"), PINNED("Pinned"),
 @Composable
 fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
     val project by vm.activeProject.collectAsStateWithLifecycle()
-    val all by remember { vm.repo.dao.observeAllNotes() }.collectAsState(emptyList())
+    val all by remember { vm.repo.dao.observeAllNotes() }.collectAsState(null)
     val habitById by vm.habitById.collectAsStateWithLifecycle()
     val taskById by vm.taskById.collectAsStateWithLifecycle()
     val query by vm.noteSearch.collectAsStateWithLifecycle()
@@ -144,9 +146,13 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
     androidx.compose.runtime.LaunchedEffect(query, aiSearch) {
         answer = null
         if (!aiSearch || query.isBlank() || query.startsWith("#")) { aiHits = null; return@LaunchedEffect }
-        kotlinx.coroutines.delay(500)
+        kotlinx.coroutines.delay(150)
         aiBusy = true
-        aiHits = runCatching { app.focusproject.ai.NoteIndex(vm.app).search(query, 40) }.getOrNull()
+        // By words at once, by meaning when the typing rests.
+        val index = app.focusproject.ai.NoteIndex(vm.app)
+        app.focusproject.data.quietly("Notes") { index.search(query, 40, meaning = false) }?.let { aiHits = it }
+        kotlinx.coroutines.delay(400)
+        app.focusproject.data.quietly("Notes") { index.search(query, 40) }?.let { aiHits = it }
         aiBusy = false
     }
     // Long press a note to select it; then taps add or remove notes until the bar is closed.
@@ -176,10 +182,10 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
         }
     }
 
-    // Searching looks through every project; browsing shows the active one.
-    val scoped = if (query.isNotBlank()) all else all.filter { it.projectId == project?.id }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val matches = remember(scoped, query) { NoteSearch.rank(scoped, query) }
+    // Searching looks through every project; browsing shows the active one. Both away from the typing.
+    val list by app.focusproject.ui.rememberWorked<NoteList?>(null, all, query, project?.id) { all?.let { l -> NoteList.of(if (query.isNotBlank()) l else l.filter { it.projectId == project?.id }, query) } }
+    val scoped = list?.notes.orEmpty(); val matches = list?.found.orEmpty(); val tags = list?.tags.orEmpty()
     // Pages a note holds: HTML files attached in its text, then page sources attached to it.
     val pageSources by vm.sources.collectAsStateWithLifecycle()
     val pageLinks by vm.sourceLinks.collectAsStateWithLifecycle()
@@ -189,7 +195,6 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
             .groupBy({ it.first }, { it.second })
     }
     val pagesOf: (Note) -> List<Pair<String, String>> = { n -> app.focusproject.ui.notePages(n.body) + notePageSources[n.id].orEmpty() }
-    val tags = remember(scoped) { scoped.flatMap { Markdown.tags(it.body) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(12).map { it.key } }
 
     Scaffold(
         topBar = {
@@ -265,7 +270,7 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
                         androidx.compose.material3.FilledTonalButton(enabled = !asking, onClick = {
                             asking = true; answer = null
                             scope.launch {
-                                answer = runCatching { app.focusproject.ai.NoteIndex(vm.app).ask(query, project?.id) }
+                                answer = runCatching { app.focusproject.ai.NoteIndex(vm.app).ask(query, project?.id) }.unlessCancelled()
                                     .getOrElse { app.focusproject.ai.NoteIndex.Answer("Could not answer: ${it.message ?: "no AI key?"}", emptyList()) }
                                 asking = false
                             }
@@ -290,7 +295,7 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
                     }
                 }
             }
-            if (tab != 0) return@LazyColumn
+            if (tab != 0 || list == null) return@LazyColumn
             if (filter == NoteFilter.NOTEBOOKS) {
                 val books = matches.filter { it.taskId != null }.groupBy { it.taskId!! }.entries.sortedByDescending { e -> e.value.maxOf { it.updatedAt } }
                 if (books.isEmpty()) item { EmptyState(Icons.AutoMirrored.Outlined.MenuBook, "No task notebooks yet", "Tap the notebook icon beside a task in Plan to start one.") }
@@ -357,7 +362,7 @@ internal fun NoteCard(n: Note, query: String, taskTitle: String?, color: Long?, 
                       onClick: () -> Unit) {
     val plain = remember(n.body) { Markdown.plainText(n.body) }
     // Show the part of the note around the search match, with the matching words marked.
-    val mark = MaterialTheme.colorScheme.tertiaryContainer
+    val mark = MaterialTheme.colorScheme.marker
     val snippet = remember(plain, query, mark) { NoteSearch.highlight(NoteSearch.snippet(plain, query), query, mark) }
     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).combinedClickable(onClick = onClick, onLongClick = onLongClick),
         colors = if (selected) androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
@@ -449,6 +454,13 @@ internal fun linePrefix(v: TextFieldValue, prefix: String): TextFieldValue {
     val start = v.text.lastIndexOf('\n', (v.selection.min - 1).coerceAtLeast(0)).let { if (it < 0 || v.selection.min == 0) 0 else it + 1 }
     val text = v.text.substring(0, start) + prefix + v.text.substring(start)
     return TextFieldValue(text, TextRange(v.selection.start + prefix.length, v.selection.end + prefix.length))
+}
+
+/** The notes a page looks at, those found in them, and their most used tags. */
+private class NoteList(val notes: List<Note>, val found: List<Note>, val tags: List<String>) {
+    companion object {
+        fun of(notes: List<Note>, query: String) = NoteList(notes, NoteSearch.rank(notes, query), notes.flatMap { Markdown.tags(it.body) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(12).map { it.key })
+    }
 }
 
 /** Searching notes: every word must appear, title matches come first. */

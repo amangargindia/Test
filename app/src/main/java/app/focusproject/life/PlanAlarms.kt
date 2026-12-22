@@ -39,7 +39,7 @@ object PlanAlarms {
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     fun start(app: FocusApp) {
         app.appScope.launch {
-            app.life.items.map { l -> l.filter { (it.kind == LifeKind.EVENT || it.kind == LifeKind.TASK) && it.extra.startsWith("{") } }.distinctUntilChanged().debounce(800).collect { runCatching { schedule(app, it) } }
+            app.tables("life_items").debounce(800).map { app.db.life().planned() }.distinctUntilChanged().collect { runCatching { schedule(app, it) } }
         }
     }
 
@@ -51,7 +51,7 @@ object PlanAlarms {
     }
 
     suspend fun fire(app: FocusApp, now: Long = System.currentTimeMillis()) {
-        val items = app.db.life().liveItems()
+        val items = app.db.life().planned()
         // Anything missed in the last half hour (the phone was off) is still worth saying; older than that is not.
         val from = maxOf(app.prefs.planAlarmAt, now - 30 * 60_000L); app.prefs.planAlarmAt = now
         val nm = app.getSystemService(NotificationManager::class.java)
@@ -61,7 +61,10 @@ object PlanAlarms {
             val open = PendingIntent.getActivity(app, i.id.hashCode(), Intent(app, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "life/calendar?tab=Day&item=${i.id}"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             nm.notify(i.id.hashCode(), NotificationCompat.Builder(app, CHANNEL).setSmallIcon(R.drawable.ic_stat_timer).setContentTitle(LifeText.plain(i.title))
                 .setContentText(listOf(LifeLogic.dayLabel(i.day) + (i.at?.let { " at ${TimeBlocks.at(it)}" } ?: ""), p.place).filter { it.isNotBlank() }.joinToString("  ·  "))
-                .setContentIntent(open).setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_EVENT).build())
+                .setContentIntent(open).setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_EVENT).apply {
+                    // A plan about a study task can start its timer from here.
+                    LifeLinks.ids("${i.title}\n${i.body}", "task").firstOrNull()?.let { (_, id) -> addAction(0, "Start the timer", PendingIntent.getActivity(app, "start$id".hashCode(), Intent(app, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "start/$id"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)) }
+                }.build())
         }
         schedule(app, items, now)
     }

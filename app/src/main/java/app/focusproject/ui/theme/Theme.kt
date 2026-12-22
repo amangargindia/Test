@@ -1,5 +1,6 @@
 package app.focusproject.ui.theme
 
+import androidx.compose.ui.graphics.compositeOver
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -50,6 +51,12 @@ fun FocusTheme(content: @Composable () -> Unit) {
     }
     MaterialTheme(colorScheme = animated(target), content = content)
 }
+
+/**
+ * What lies under marked words. The page's own ink is readable on it in every project colour; on a container colour it is
+ * not, because a container can be as dark as the project's colour itself.
+ */
+val ColorScheme.marker: Color get() = tertiary.copy(alpha = 0.24f).compositeOver(surface)
 
 /** Fades between schemes when the project (and so its colour) changes. */
 @Composable

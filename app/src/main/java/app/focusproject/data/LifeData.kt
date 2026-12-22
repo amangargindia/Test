@@ -1,5 +1,6 @@
 package app.focusproject.data
 
+import kotlinx.coroutines.flow.Flow
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Index
@@ -7,7 +8,6 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
-import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 
 /*
@@ -84,9 +84,16 @@ data class LifeChunk(
     val day: Long? = null,
     val vector: ByteArray? = null,
     val model: String = "",
-    /** The source's updatedAt (or a hash of the text) when this was made, to know when to redo it. */
+    /** A print of everything the source's passages were made from, to know when to redo them. */
     val stamp: Long,
 )
+
+/** A passage without its vector: what word search and the list of results need. */
+data class Passage(val id: String, val source: String, val kind: String, val text: String, val day: Long?)
+data class PassageText(val id: String, val text: String)
+class PassageVector(val id: String, val vector: ByteArray)
+/** What the index holds of a source: a print of the text it was made from. */
+data class SourceStamp(val source: String, val stamp: Long)
 
 /** Something deleted that has no deletedAt of its own (a recording, an off day, a scheduled AI task): enough to put it back. */
 @Serializable
@@ -150,11 +157,12 @@ object Tx {
 
 @Dao
 interface LifeDao {
-    @Query("SELECT * FROM life_items WHERE deletedAt IS NULL ORDER BY COALESCE(day, 0) DESC, createdAt DESC")
-    fun observeItems(): Flow<List<LifeItem>>
-
-    @Query("SELECT * FROM money_tx WHERE deletedAt IS NULL ORDER BY day DESC, createdAt DESC")
-    fun observeTx(): Flow<List<MoneyTx>>
+    // For [liveRows]: what changed since a moment, and a print of the whole table to check the result against.
+    @Query("SELECT * FROM life_items WHERE updatedAt >= :at") suspend fun itemsSince(at: Long): List<LifeItem>
+    @Query("SELECT COUNT(*) AS n, COALESCE(SUM(updatedAt), 0) AS sum FROM life_items WHERE deletedAt IS NULL") suspend fun itemsPrint(): RowsPrint
+    @Query("SELECT * FROM money_tx WHERE deletedAt IS NULL AND debtId = :debt") suspend fun repayments(debt: String): List<MoneyTx>
+    @Query("SELECT * FROM money_tx WHERE updatedAt >= :at") suspend fun txSince(at: Long): List<MoneyTx>
+    @Query("SELECT COUNT(*) AS n, COALESCE(SUM(updatedAt), 0) AS sum FROM money_tx WHERE deletedAt IS NULL") suspend fun txPrint(): RowsPrint
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(i: LifeItem)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putTx(t: MoneyTx)
@@ -164,13 +172,31 @@ interface LifeDao {
     @Query("SELECT * FROM life_items WHERE id = :id") suspend fun item(id: String): LifeItem?
     @Query("SELECT * FROM money_tx WHERE id = :id") suspend fun tx(id: String): MoneyTx?
     @Query("SELECT * FROM life_items WHERE kind = :kind AND deletedAt IS NULL ORDER BY COALESCE(day, 0) DESC, createdAt DESC") suspend fun ofKind(kind: String): List<LifeItem>
+    @Query("SELECT * FROM life_items WHERE kind = :kind AND day = :day AND deletedAt IS NULL ORDER BY createdAt DESC") suspend fun ofKindOn(kind: String, day: Long): List<LifeItem>
+    /** Those of a kind with their flag set: the running time log, and no other of thousands. */
+    @Query("SELECT * FROM life_items WHERE kind = :kind AND flag = 1 AND deletedAt IS NULL") suspend fun flagged(kind: String): List<LifeItem>
+    /** Events and tasks that have something beyond their day, which is where reminders are kept. */
+    @Query("SELECT * FROM life_items WHERE kind IN ('event', 'task') AND extra LIKE '{%' AND deletedAt IS NULL") suspend fun planned(): List<LifeItem>
+    /** Everything whose words lead to something of the app, for the study side: it need not have all of Life in memory. */
+    @Query("SELECT * FROM life_items WHERE deletedAt IS NULL AND kind != 'password' AND (body LIKE '%](focus:%' OR title LIKE '%](focus:%')") fun observeLinked(): Flow<List<LifeItem>>
+    @Query("SELECT * FROM money_tx WHERE deletedAt IS NULL AND note LIKE '%](focus:%'") fun observeLinkedTx(): Flow<List<MoneyTx>>
+    /** What may be on a day: its own plans, and events that repeat or last several days. */
+    @Query("SELECT * FROM life_items WHERE deletedAt IS NULL AND ((kind = 'event' AND day <= :day AND (day = :day OR extra LIKE '{%')) OR (kind = 'task' AND flag = 0 AND day = :day))") fun observePlansNear(day: Long): Flow<List<LifeItem>>
+    @Query("SELECT extra FROM life_items WHERE kind = 'wallet' AND deletedAt IS NULL ORDER BY createdAt LIMIT 1") suspend fun firstCurrency(): String?
     @Query("SELECT * FROM life_items WHERE deletedAt IS NULL") suspend fun liveItems(): List<LifeItem>
     @Query("SELECT * FROM money_tx WHERE deletedAt IS NULL ORDER BY day DESC, createdAt DESC") suspend fun liveTx(): List<MoneyTx>
     @Query("SELECT * FROM life_items") suspend fun allItems(): List<LifeItem>
     @Query("SELECT * FROM money_tx") suspend fun allTx(): List<MoneyTx>
     @Query("SELECT * FROM life_items WHERE deletedAt IS NOT NULL") suspend fun deletedItems(): List<LifeItem>
     @Query("SELECT * FROM money_tx WHERE deletedAt IS NOT NULL") suspend fun deletedTx(): List<MoneyTx>
-    @Query("SELECT * FROM life_chunks") suspend fun chunks(): List<LifeChunk>
+    @Query("SELECT source, MIN(stamp) AS stamp FROM life_chunks GROUP BY source") suspend fun chunkStamps(): List<SourceStamp>
+    @Query("SELECT id, source, kind, text, day FROM life_chunks") suspend fun passages(): List<Passage>
+    @Query("SELECT * FROM life_chunks WHERE source IN (:sources)") suspend fun chunksOf(sources: List<String>): List<LifeChunk>
+    @Query("SELECT COUNT(*) FROM life_chunks") suspend fun chunkCount(): Int
+    @Query("SELECT id, text FROM life_chunks WHERE vector IS NULL OR model != :mark LIMIT :n") suspend fun chunksWithout(mark: String, n: Int): List<PassageText>
+    @Query("SELECT COUNT(*) FROM life_chunks WHERE vector IS NULL OR model != :mark") suspend fun chunksMissing(mark: String): Int
+    @Query("SELECT id, vector FROM life_chunks WHERE model = :mark AND vector IS NOT NULL AND id > :after ORDER BY id LIMIT :n") suspend fun chunkVectors(mark: String, after: String, n: Int): List<PassageVector>
+    @Query("UPDATE life_chunks SET vector = :vector, model = :mark WHERE id = :id AND (:text IS NULL OR text = :text)") suspend fun setChunkVector(id: String, text: String?, vector: ByteArray, mark: String)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putChunks(x: List<LifeChunk>)
     @Query("DELETE FROM life_chunks WHERE source IN (:sources)") suspend fun dropChunks(sources: List<String>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putTrash(x: TrashEntry)
@@ -181,7 +207,7 @@ interface LifeDao {
     @Query("DELETE FROM life_items") suspend fun clearItems()
     @Query("DELETE FROM money_tx") suspend fun clearTx()
 
-    @Query("""SELECT * FROM life_items WHERE deletedAt IS NULL AND kind != 'password'
+    @Query("""SELECT * FROM life_items WHERE deletedAt IS NULL AND kind NOT IN ('password', 'doc')
         AND (title LIKE :q OR body LIKE :q OR tag LIKE :q OR url LIKE :q) ORDER BY updatedAt DESC LIMIT 120""")
     suspend fun search(q: String): List<LifeItem>
 

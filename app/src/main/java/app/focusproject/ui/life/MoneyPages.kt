@@ -53,6 +53,7 @@ import app.focusproject.data.MoneyTx
 import app.focusproject.data.Tx
 import app.focusproject.life.LifeExport
 import app.focusproject.life.LifeLogic
+import app.focusproject.life.LifeText
 import app.focusproject.life.MoneyLook
 import app.focusproject.life.MoneyMath
 import app.focusproject.ui.AppViewModel
@@ -192,7 +193,7 @@ private fun SubscriptionsPage(vm: AppViewModel, m: MoneyData, onEdit: (LifeItem)
             MoneyCard {
                 MoneyRow(x.title, (if (gap < 0) "was due " else "renews ") + LifeLogic.dayLabel(x.day), cash(x.amount), everyName(x.tag), onClick = { onEdit(x) }) { m.cat[x.extra]?.let { CatIcon(it, m.cat, 42) } ?: AreaDot(Icons.Outlined.Autorenew, lookColor(6), 42) }
                 val trial = LifeLogic.trial(x)?.takeIf { it >= today }
-                if (trial != null || paid > 0) Text(listOfNotNull(trial?.let { "Free trial until ${LifeLogic.dayLabel(it)}" }, paid.takeIf { it > 0 }?.let { "${cash(it)} paid so far" }).joinToString(". "), Modifier.padding(start = 70.dp), style = MaterialTheme.typography.bodySmall, color = if (trial != null) amber else MaterialTheme.colorScheme.onSurfaceVariant)
+                if (trial != null || paid > 0) Text(listOfNotNull(trial?.let { "Free trial until ${LifeLogic.dayWords(it)}" }, paid.takeIf { it > 0 }?.let { "${cash(it)} paid so far" }).joinToString(". "), Modifier.padding(start = 70.dp), style = MaterialTheme.typography.bodySmall, color = if (trial != null) amber else MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(Modifier.padding(start = 58.dp)) {
                     TextButton(onClick = { vm.run { life.payBill(x) } }) { Text("Mark paid") }; TextButton(onClick = { vm.run { life.skipDue(x) } }) { Text("Skip once") }
                     if (x.url.isNotBlank()) TextButton(onClick = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(x.url.let { if ("://" in it) it else "https://$it" })).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { vm.toast("The link could not be opened") } }) { Text("Manage") }
@@ -233,7 +234,7 @@ private fun DebtsPage(vm: AppViewModel, nav: NavHostController, m: MoneyData, on
             if (i > 0) CardLine()
             val left = LifeLogic.debtOpen(d, m.tx); val p = m.people.firstOrNull { it.title.equals(d.title.removePrefix("@").trim(), true) }
             Column(Modifier.clickable { onEdit(d) }) {
-                MoneyRow(d.title.removePrefix("@"), "since ${LifeLogic.dayLabel(d.day)}" + (if (d.body.isNotBlank()) ", ${d.body}" else ""), if (d.flag) cash(d.amount) else cash(left), if (d.flag) "settled" else if (left < d.amount) "of ${cash(d.amount)}" else "", trailing = { if (!d.flag) FilledTonalButton(onClick = { repay = d }, Modifier.padding(start = 10.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Repay") } }) { if (p != null) Box(Modifier.clip(androidx.compose.foundation.shape.CircleShape).clickable { nav.navigate("life/person/${p.id}") }) { Avatar(p, 42) } else AreaDot(Icons.Outlined.Person, lookColor(7), 42) }
+                MoneyRow(d.title.removePrefix("@"), listOfNotNull(d.day?.let { "since ${LifeLogic.dayWords(it)}" }, LifeText.plain(d.body).lineSequence().firstOrNull { it.isNotBlank() }).joinToString(", "), if (d.flag) cash(d.amount) else cash(left), if (d.flag) "settled" else if (left < d.amount) "of ${cash(d.amount)}" else "", trailing = { if (!d.flag) FilledTonalButton(onClick = { repay = d }, Modifier.padding(start = 10.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Repay") } }) { if (p != null) Box(Modifier.clip(androidx.compose.foundation.shape.CircleShape).clickable { nav.navigate("life/person/${p.id}") }) { Avatar(p, 42) } else AreaDot(Icons.Outlined.Person, lookColor(7), 42) }
                 if (!d.flag && left < d.amount) Bar(((d.amount - left) / d.amount).toFloat().coerceIn(0f, 1f), chartIn, Modifier.padding(start = 70.dp, end = 16.dp, bottom = 12.dp))
             }
         } } } }
@@ -243,11 +244,7 @@ private fun DebtsPage(vm: AppViewModel, nav: NavHostController, m: MoneyData, on
         var amount by remember { mutableStateOf(LifeLogic.money(left).replace(",", "")) }; var wallet by remember { mutableStateOf(m.wallets.firstOrNull()?.id) }; var day by remember { mutableStateOf(LifeLogic.today()) }
         val amt = LifeLogic.parseAmount(amount)
         FormDialog(if (d.tag == "OWE") "Pay ${d.title} back" else "${d.title} pays back", canSave = amt != null && amt > 0 && wallet != null, onDismiss = { repay = null }, onSave = {
-            vm.run {
-                val life = vm.app.life
-                life.putTx(MoneyTx(kind = if (d.tag == "OWE") Tx.EXPENSE else Tx.INCOME, walletId = wallet!!, amount = amt!!, day = day, note = "Repayment ${d.title}", person = d.title.removePrefix("@"), debtId = d.id, excluded = true))
-                if (left - amt <= 0.005) life.put(d.copy(flag = true))
-            }
+            val w = wallet!!; val on = day; vm.run { vm.app.life.repay(d, amt!!, w, on) }
             repay = null
         }) {
             Text("${LifeLogic.cash(left)} is still open.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -292,7 +289,7 @@ private fun ReportsPage(vm: AppViewModel, nav: NavHostController, m: MoneyData, 
         Segments(listOf("Week", "Month", "Year"), listOf("WEEK", "MONTH", "YEAR").indexOf(kind), tint = LifeArea.MONEY.color) { kind = listOf("WEEK", "MONTH", "YEAR")[it]; drill = null }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { shift(-1) }) { Icon(Icons.Outlined.ChevronLeft, "Previous") }
-            Text(when (kind) { "YEAR" -> "${anchor.year}"; "MONTH" -> "${anchor.month.getDisplayName(TextStyle.FULL_STANDALONE, Locale.getDefault())} ${anchor.year}"; else -> "${LifeLogic.dayLabel(from)} to ${LifeLogic.dayLabel(to)}" }, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(when (kind) { "YEAR" -> "${anchor.year}"; "MONTH" -> "${anchor.month.getDisplayName(TextStyle.FULL_STANDALONE, Locale.getDefault())} ${anchor.year}"; else -> "${LifeLogic.dayLabel(from)} to ${LifeLogic.dayWords(to)}" }, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             IconButton(onClick = { shift(1) }) { Icon(Icons.Outlined.ChevronRight, "Next") }
         }
         Page {
@@ -330,7 +327,7 @@ private fun ReportsPage(vm: AppViewModel, nav: NavHostController, m: MoneyData, 
                 if (who.isNotEmpty()) item(key = "who") { MoneyCard("With people") { who.forEachIndexed { i, (p, v) -> if (i > 0) CardLine(); MoneyRow(p.title, amount = cash(v), onClick = { nav.navigate("life/person/${p.id}") }) { Avatar(p, 38) } } } }
             }
             val events = m.tx.filter { it.eventTag.isNotBlank() && it.kind == Tx.EXPENSE }.groupBy { it.eventTag }.filter { e -> e.value.any { it.day in from..to } }.map { it.key to it.value }.sortedByDescending { e -> e.second.maxOf { it.day } }
-            if (events.isNotEmpty()) item(key = "events") { MoneyCard("Events and trips") { events.forEachIndexed { i, (e, l) -> if (i > 0) CardLine(); MoneyRow(e, "${l.size} payments, ${LifeLogic.dayLabel(l.minOf { it.day })} to ${LifeLogic.dayLabel(l.maxOf { it.day })}", cash(l.sumOf { it.amount })) { AreaDot(Icons.Outlined.Luggage, lookColor(5), 38) } } } }
+            if (events.isNotEmpty()) item(key = "events") { MoneyCard("Events and trips") { events.forEachIndexed { i, (e, l) -> if (i > 0) CardLine(); MoneyRow(e, "${l.size} payments, ${LifeLogic.dayLabel(l.minOf { it.day })} to ${LifeLogic.dayWords(l.maxOf { it.day })}", cash(l.sumOf { it.amount })) { AreaDot(Icons.Outlined.Luggage, lookColor(5), 38) } } } }
             item(key = "ai") { MoneyCard("What stands out") { Column(Modifier.padding(horizontal = 16.dp)) {
                 if (advice.isNotBlank()) MarkdownView(advice) else Text("The AI compares this month with the last one and names what to try.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = { job.start { ai -> advice = ai.moneyAdvice(m.items, m.tx) } }, enabled = !job.busy) { Text(if (job.busy) "Reading your spending" else if (advice.isBlank()) "Ask" else "Ask again") }
@@ -372,7 +369,9 @@ private fun MoneyItemDialog(vm: AppViewModel, item: LifeItem, m: MoneyData, isNe
     val canSave = when (item.kind) { LifeKind.BUDGET -> amt != null && amt > 0; LifeKind.WALLET -> title.isNotBlank(); else -> title.isNotBlank() && amt != null && amt > 0 }
     val tint = when (item.kind) { LifeKind.BILL -> if (flag) moneyIn else lookColor(0); LifeKind.SUBSCRIPTION -> lookColor(6); LifeKind.DEBT -> if (tag == "OWE") chartOut else chartIn; LifeKind.WALLET -> walletColor(item.copy(title = title, tag = tag)); else -> LifeArea.MONEY.color }
     val made = item.copy(title = if (item.kind == LifeKind.BUDGET) (m.cat[ref]?.title ?: "Overall") else title.trim(), amount = amt ?: 0.0, tag = tag, day = if (item.kind == LifeKind.BILL || item.kind == LifeKind.DEBT || item.kind == LifeKind.SUBSCRIPTION) day else item.day,
-        ref = ref, flag = flag, extra = extra.trim(), body = body.trim(), url = url.trim(), at = if (item.kind == LifeKind.SUBSCRIPTION && trial != null) LifeLogic.startOf(trial!!) else null)
+        ref = ref, flag = flag, extra = extra.trim(), body = body.trim(), url = url.trim(),
+        // The 31st stays the 31st after a short month, unless another day was picked here.
+        at = if (item.kind == LifeKind.SUBSCRIPTION && trial != null) LifeLogic.startOf(trial!!) else item.at?.takeIf { it in 29..31 && day == item.day })
     Editor((if (isNew) "New " else "Edit ") + name, onDone, canSave = canSave, tint = tint, state = listOf(title, amount, tag, day, ref, flag, extra, body, url, trial, notice), onSave = {
         vm.run { life.put(made) }
         if (item.kind == LifeKind.WALLET) { if (notice) { askNotices(vm); prefs.walletNotice = made.id } else if (prefs.walletNotice == item.id) prefs.walletNotice = "" }
