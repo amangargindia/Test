@@ -30,7 +30,7 @@ class Migration15Test {
             close()
         }
         helper.runMigrationsAndValidate(name, 15, true).close()
-        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name).allowMainThreadQueries().build()
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name).addMigrations(app.focusproject.data.MIGRATION_17_18).allowMainThreadQueries().build()
         runBlocking {
             assertEquals(1, db.dao().allProjects().size)
             db.life().put(LifeItem(kind = LifeKind.JOURNAL, title = "t", body = "b", day = 5))

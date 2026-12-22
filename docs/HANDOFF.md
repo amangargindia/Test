@@ -118,7 +118,7 @@ Other facts:
 | App | `app/`, package `app.focusproject`, Kotlin 2.2, Compose Material3, Room, WorkManager, minSdk 26 |
 | Hierarchy | Project > Phase > Habit > Task > Subtask |
 | Data | `data/`: `Entities.kt`, `EntitiesV2.kt`, the DAO, `Repository.kt` (every change goes through `command(...)`, which writes the event log) |
-| Database | Room, currently version 17. Add columns with an `AutoMigration` and commit the generated schema JSON in `app/schemas/` |
+| Database | Room, currently version 18. Add columns with an `AutoMigration` and commit the generated schema JSON in `app/schemas/` |
 | AI actions | `ai/`: the action registry the in-app assistant and the local REST/MCP API use. New features get actions too |
 | AI writer | `study/CardWriter.kt` (OpenAI-compatible; each user enters their own key in Settings) |
 | Screens | `ui/screens/*.kt`. Navigation is in `ui/AppRoot.kt` (`Routes`) |
@@ -128,7 +128,7 @@ Other facts:
 | Tests | `app/src/test/java/app/focusproject/`, Robolectric |
 | Docs | `docs/`: one file per feature, plus `IDEAS.md` for saved ideas and `LIFE_PROJECT.md` for the next big project |
 
-### Life, since 1.30.0
+### Life, since 1.31.0
 
 | What | Where |
 |---|---|
@@ -176,8 +176,11 @@ saves pictures (leave `-PshotsOnly` out for all of them; `LifeShotsDarkTest` for
 
 ## 7. Where things stand
 
-- **Latest release:** 1.30.0 (versionCode 38), Life rebuilt. See `docs/RELEASE_1_30.md`. It was made on the branch
-  `claude/inspiring-galileo-0iz6b1`, on top of 1.29.0; its pull request goes into `claude/vibrant-newton-eni1lp`.
+- **Two versions of the new Life exist,** made by two chats from the same list. The owner chooses which one goes on; until
+  then merge neither.
+  - 1.31.0 (versionCode 39, database 18), branch `claude/inspiring-galileo-0iz6b1`, `docs/RELEASE_1_31.md`. Opens data from both.
+  - 1.30.0 (versionCode 38, database 17), branch `claude/busy-ride-gyfs9w`, pull request #5.
+  - Whichever goes on must open data from the other, and needs a higher versionCode and database version than both.
 - **To look at on a phone:** the round button over other apps, both new widgets, answers with a real AI key.
 - **Next ideas:** `docs/IDEAS.md`, encryption of journal and money rows, Kindle highlights into Books,
   the Russian project (`docs/RUSSIAN_PROJECT.md`).

@@ -1,6 +1,6 @@
 # The Life project
 
-What Life is meant to be, in the owner's words, and how it is stored. Most of it is built: `RELEASE_1_30.md` says what
+What Life is meant to be, in the owner's words, and how it is stored. Most of it is built: `RELEASE_1_31.md` says what
 the app does now. The sections below are the original ideas and decisions; the last sections are about the code.
 
 ## The idea
@@ -257,12 +257,12 @@ Journal, Money, Habits, Calendar and Vault are in the app (see `docs/RELEASE_1_2
 
 The meanings are written next to each constant in `data/LifeData.kt` (`LifeKind`). In short: journal = day, title, body, amount = mood 0 to 5; person = title, extra = birthday, body = notes; book = title, extra = author, tag = TO_READ|READING|DONE, amount = rating; quote = body, title = source, ref = book; find = title, url, tag, body; list = LISTNAME rows and LISTITEM rows (tag = list name, flag = ticked); task/event = day, at, amount = minutes, tag = repeat; tracker/track; badhabit/slip; goal; wallet/category/budget/bill/debt; doc (file `life-docs/<id>.enc`); password (extra = encrypted JSON).
 
-## Status: rebuilt in 1.30.0
+## Status: rebuilt in 1.31.0
 
-See `docs/RELEASE_1_30.md`. Not built yet: encryption of journal and money rows, Kindle highlight sync, sending Life pages
+See `docs/RELEASE_1_31.md`. Not built yet: encryption of journal and money rows, Kindle highlight sync, sending Life pages
 to the Kindle, separate lock for all of Life, several currencies with conversion.
 
-### New in the tables (version 17)
+### New in the tables (versions 17 and 18)
 - `money_tx`: `avoidable`, `wastage`.
 - `life_items` kinds: `subscription`, `warlog`, `timing` (a running timer), `insight` (kept AI text), `bin` (a removed thing
   without a table of its own). The columns are explained in `data/LifeData.kt`.

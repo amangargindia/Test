@@ -1,7 +1,12 @@
-# Focus 1.30.0: Life, rebuilt
+# Focus 1.31.0: Life, rebuilt
 
 Life is new from the ground up: its own full-screen pages, one look, and everything in it linked to everything else.
-Nothing was lost: the database goes from version 16 to 17 by adding columns and one table.
+Nothing was lost: the database goes from version 16 to 18 by adding columns and one table.
+
+**Why not 1.30.0:** two chats got the same list and each built Life. The other one is the 1.30.0 on the branch
+`claude/busy-ride-gyfs9w`. Both used database version 17 with different columns, so neither could have opened the other's data.
+This one is 1.31.0 with database version 18 and opens both: install it over 1.29.0 or over that 1.30.0
+(`data/Migration18.kt`). Android does not install that 1.30.0 over this one.
 
 ## How Life opens now
 - **A layer over the app.** Life slides up over whatever is open. Closing it gives back the same screen at the same place.
@@ -74,7 +79,7 @@ A clear mark on Home, in Stats (how many, why, by month), the heat maps, both ca
 Sharing from another app now offers Life first: save a link, keep a line as a quote, or put text and photos on today's page.
 
 ## Tests
-- `V130Test`: migration 16 to 17, mentions, sections, people, blocks, subscriptions, the bin, search, "say anything",
+- `V130Test`: migration 16 to 17 and from the other 1.30.0, mentions, sections, people, blocks, subscriptions, the bin, search, "say anything",
   periods, streaks, the ball, and the assistant's new actions.
 - `LifeShotsLightTest`, `LifeShotsDarkTest`: open every Life page and the main screens with sixty days of invented data,
   and draw both widgets. With `-Pshots=<folder>` they also save a picture of each.

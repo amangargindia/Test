@@ -34,7 +34,7 @@ class MigrationTest {
         }
         helper.runMigrationsAndValidate(name, 2, true).close()
 
-        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name).allowMainThreadQueries().build()
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name).addMigrations(app.focusproject.data.MIGRATION_17_18).allowMainThreadQueries().build()
         runBlocking {
             val dao = db.dao()
             assertEquals("Chapter 1", dao.allTasks().single().title)
@@ -58,7 +58,7 @@ class MigrationTest {
         }
         helper.runMigrationsAndValidate(name, 3, true).close()
 
-        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name).allowMainThreadQueries().build()
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name).addMigrations(app.focusproject.data.MIGRATION_17_18).allowMainThreadQueries().build()
         runBlocking {
             val c = db.dao().card("c")!!
             assertEquals("t", c.taskId)
@@ -78,7 +78,7 @@ class MigrationTest {
         }
         helper.runMigrationsAndValidate(name, 4, true).close()
 
-        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name).allowMainThreadQueries().build()
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name).addMigrations(app.focusproject.data.MIGRATION_17_18).allowMainThreadQueries().build()
         runBlocking {
             assertEquals(86400000L, db.dao().task("t")!!.dueDate)
             assertEquals(0, db.dao().allRewards().size)
@@ -96,7 +96,7 @@ class MigrationTest {
         }
         helper.runMigrationsAndValidate(name, 5, true).close()
 
-        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name).allowMainThreadQueries().build()
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name).addMigrations(app.focusproject.data.MIGRATION_17_18).allowMainThreadQueries().build()
         runBlocking {
             assertEquals("", db.dao().phase("ph")!!.unlockAfter)
             assertEquals(null, db.dao().card("c")!!.habitId)

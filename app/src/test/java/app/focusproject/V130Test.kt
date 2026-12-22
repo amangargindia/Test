@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.focusproject.data.AppDatabase
 import app.focusproject.data.LifeItem
 import app.focusproject.data.LifeKind
+import app.focusproject.data.MIGRATION_17_18
 import app.focusproject.data.MoneyTx
 import app.focusproject.data.OffDays
 import app.focusproject.data.Project
@@ -68,11 +69,42 @@ class V130Test {
             close()
         }
         helper.runMigrationsAndValidate("m17.db", 17, true).close()
-        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, "m17.db").allowMainThreadQueries().build()
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, "m17.db").addMigrations(MIGRATION_17_18).allowMainThreadQueries().build()
         runBlocking {
             val t = db.life().liveTx().single(); assertTrue(t.excluded); assertFalse(t.avoidable); assertFalse(t.wastage)
             assertEquals("Text", db.life().liveItems().single().body); assertTrue(db.life().chunks().isEmpty())
         }
+        db.close()
+    }
+
+    /** Two builds were called 1.30.0. A phone that had the other one keeps everything it wrote there. */
+    @Test fun theOtherVersion17OpensToo() {
+        helper.createDatabase("o17.db", 16).apply {
+            execSQL("ALTER TABLE money_tx ADD COLUMN avoidable INTEGER NOT NULL DEFAULT 0"); execSQL("ALTER TABLE money_tx ADD COLUMN waste INTEGER NOT NULL DEFAULT 0")
+            execSQL("CREATE TABLE life_chunks (id TEXT NOT NULL, source TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, day INTEGER, vector BLOB, model TEXT NOT NULL, stamp INTEGER NOT NULL, PRIMARY KEY(id))")
+            execSQL("CREATE INDEX index_life_chunks_source ON life_chunks (source)")
+            execSQL("CREATE TABLE trash_box (id TEXT NOT NULL, type TEXT NOT NULL, title TEXT NOT NULL, place TEXT NOT NULL, payload TEXT NOT NULL, deletedAt INTEGER NOT NULL, deletedBy TEXT NOT NULL, restoredAt INTEGER, PRIMARY KEY(id))")
+            execSQL("INSERT INTO trash_box VALUES ('b','OFFDAY','Rest','','{}',1,'You',NULL)"); execSQL("INSERT INTO life_chunks VALUES ('c','item:j','journal','Text',1,NULL,'',1)")
+            execSQL("INSERT INTO money_tx (id,kind,walletId,amount,day,note,person,eventTag,excluded,avoidable,waste,createdAt,updatedAt) VALUES ('t','EXPENSE','w',5.0,1,'Fine','','',0,0,1,1,2)")
+            fun row(id: String, kind: String, title: String, tag: String = "", day: Long? = null, at: Long? = null, flag: Int = 0, ref: String? = null, body: String = "", url: String = "") =
+                execSQL("INSERT INTO life_items (id,kind,title,body,url,tag,amount,amount2,day,at,flag,ref,extra,createdAt,updatedAt) VALUES (?,?,?,?,?,?,9,0,?,?,?,?,'',1,1)", arrayOf<Any?>(id, kind, title, body, url, tag, day, at, flag, ref))
+            row("j", "journal", "Hi", day = 1, body = "Text"); row("p1", "photo", "The lake", day = 1, ref = "j", url = "att:a.jpg"); row("p2", "photo", "", day = 5, url = "att:b.jpg")
+            row("r", "tracker", "Guitar", "TIME"); row("r1", "track", "", day = 1, at = 100, ref = "r"); row("r2", "track", "", day = 2, at = 200, flag = 1, ref = "r")
+            row("s1", "subscription", "Music", "MONTHLY", day = 9); row("s2", "subscription", "Old", "YEARLY", day = 9, flag = 1); row("s3", "subscription", "New", "MONTHLY", day = 9, at = Long.MAX_VALUE)
+            version = 17; close()
+        }
+        helper.runMigrationsAndValidate("o17.db", 18, false, MIGRATION_17_18).close()
+        // The real way in: Room checks that every table is as this app expects.
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, "o17.db").addMigrations(MIGRATION_17_18).allowMainThreadQueries().build()
+        runBlocking {
+            val t = db.life().liveTx().single(); assertTrue(t.wastage); assertEquals("Fine", t.note); assertEquals(2L, t.updatedAt)
+            val i = db.life().liveItems().associateBy { it.id }
+            assertEquals("DURATION", i["r"]!!.tag); assertEquals("track", i["r1"]!!.kind); assertEquals(9.0, i["r1"]!!.amount, 0.0); assertEquals("timing", i["r2"]!!.kind); assertEquals(200L, i["r2"]!!.at)
+            assertEquals(listOf(Sub.ACTIVE, Sub.CANCELLED, Sub.TRIAL), listOf("s1", "s2", "s3").map { i[it]!!.amount2.toInt() }); assertTrue(listOf("s1", "s2", "s3").none { i[it]!!.flag })
+            assertEquals("Text\n\n![The lake](att:a.jpg)", i["j"]!!.body); assertEquals("![](att:b.jpg)", i.values.single { it.kind == "journal" && it.day == 5L }.body)
+            assertTrue(db.life().chunks().isEmpty())
+        }
+        db.openHelper.readableDatabase.query("SELECT title FROM trash_box").use { assertTrue(it.moveToFirst()); assertEquals("Rest", it.getString(0)) }
         db.close()
     }
 
