@@ -81,6 +81,13 @@ class PolishTest : Walk() {
         rule.runOnUiThread { runBlocking { assertEquals(1, rus.pastStories()) } }; assertEquals("a story brought back is not a day of reading", before, rus.progress().activeDays)
     }
 
+    @Test fun midnight() {
+        start(); val was = rus.waiting(); val calls = cloud.calls.size; World.now += 26 * 3_600_000L
+        try { assertFalse(rus.waiting() == was); rule.mainClock.advanceTimeBy(21_000); until("the page of the new day") { texts().any { it.startsWith(rus.core.deck(Core.Deck.DUE).size.toString()) } }
+            rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED); rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED); until("a sync on coming back") { cloud.calls.size > calls && !rus.sync.value.busy }
+        } finally { World.now -= 26 * 3_600_000L }
+    }
+
     @Test fun longSpeechIsCut() {
         val s = "Он шёл домой. ".repeat(700).trim(); val p = RussianVoice.cut(s, 3999)
         assertTrue(p.all { it.length <= 3999 }); assertEquals(s, p.joinToString("")); assertTrue(p.dropLast(1).all { it.trimEnd().endsWith('.') })

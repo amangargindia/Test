@@ -1,5 +1,8 @@
 package app.focusproject.ui.life
 
+import app.focusproject.power.Awake
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -49,8 +52,9 @@ private fun InRow(icon: ImageVector, color: Color, text: String, sub: String, en
  */
 @Composable
 fun InLife(vm: AppViewModel, keys: Set<String>, modifier: Modifier = Modifier) {
-    val dao = vm.app.db.life()
-    val around by remember(keys) { combine(dao.observeLinked(), dao.observeLinkedTx()) { i, t -> LifeLinks.around(i, t, keys) }.distinctUntilChanged().flowOn(Dispatchers.Default) }.collectAsStateWithLifecycle(null)
+    val life = vm.app.life
+    // From the rows in memory: asking the database would read every word of every entry again after each change. Right after the start they are still on their way.
+    val around by remember(keys) { flow { if (!life.isRead) Awake.calm(); emitAll(combine(life.items, life.tx, life.read) { i, t, read -> if (read) LifeLinks.around(i, t, keys) else null }) }.distinctUntilChanged().flowOn(Dispatchers.Default) }.collectAsStateWithLifecycle(null)
     val a = around ?: return; if (a.empty) return
     var all by rememberSaveable { mutableStateOf(false) }
     Card(modifier.fillMaxWidth().appear(0), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) { Column(Modifier.padding(vertical = 10.dp)) {

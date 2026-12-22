@@ -1,5 +1,6 @@
 package app.focusproject.ui.life
 
+import app.focusproject.ui.FollowToday
 import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -92,7 +93,7 @@ private val modes = listOf("Day", "Week", "Month", "Tasks")
 private val layers = listOf("focus" to "Study time", "time" to "Tracked time", LifeKind.TASK to "Tasks", LifeKind.EVENT to "Events", "money" to "Bills, subscriptions and debts", "spent" to "Money spent", "people" to "Birthdays", "goal" to "Goals and slips")
 
 /** What the days on show need, gathered once. */
-private class Shown(val vm: AppViewModel, val items: List<LifeItem>, val tx: List<MoneyTx>, val off: Map<LocalDate, String>, val hidden: Set<String>, val now: Long)
+private class Shown(val vm: AppViewModel, val items: List<LifeItem>, val tx: List<MoneyTx>, val off: Map<LocalDate, String>, val hidden: Set<String>, val now: Long, val noAmounts: Boolean)
 
 /**
  * One calendar for everything. Study time is drawn by itself, at its real time, in the colour of its project, with
@@ -108,16 +109,17 @@ fun LifeCalendarScreen(vm: AppViewModel, nav: NavHostController, startTab: Strin
     var mode by rememberSaveable { mutableIntStateOf(modes.indexOf(startTab).takeIf { it >= 0 } ?: prefs.calendarView.coerceIn(0, 3)) }
     var anchorDay by rememberSaveable { mutableLongStateOf(LifeLogic.today()) }
     val anchor = LocalDate.ofEpochDay(anchorDay)
-    var month by remember { mutableStateOf(YearMonth.from(anchor)) }
+    var month by rememberSaveable { mutableStateOf(YearMonth.from(anchor)) }
     var wide by rememberSaveable { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<LifeItem?>(null) }
+    var editing by rememberOpen()
     var seen by remember { mutableStateOf<TimeBlocks.Block?>(null) }
-    var log by remember { mutableStateOf<LifeItem?>(null) }
+    var log by rememberOpen()
     var filter by remember { mutableStateOf(false) }
     val zone = ZoneId.systemDefault()
     val now = rememberNow(30_000).let { it - it % 60_000 }
-    val shown = Shown(vm, items, tx, off, hidden, now)
+    val shown = Shown(vm, items, tx, off, hidden, now, LocalHideMoney.current)
     val go = { d: LocalDate -> anchorDay = d.toEpochDay(); month = YearMonth.from(d) }
+    FollowToday(anchorDay, { it.toEpochDay() }) { go(LocalDate.ofEpochDay(it)) }
     fun newAt(d: LocalDate, minute: Int?, kind: String, title: String = "") { editing = LifeItem(kind = kind, title = title, day = d.toEpochDay(), at = minute?.let { d.atTime(LocalTime.of(it.coerceIn(0, 1439) / 60, it.coerceIn(0, 1439) % 60)).atZone(zone).toInstant().toEpochMilli() }, amount = if (minute != null) prefs.eventMinutes.toDouble() else 0.0, tag = if (kind == LifeKind.EVENT) "0" else "NONE") }
     // "1" asks for an empty new event; anything else is what it is about, such as a link to a study task.
     var added by rememberSaveable { mutableStateOf(startAdd.isBlank()) }
@@ -178,11 +180,11 @@ private fun monthMarks(s: Shown, month: YearMonth): (LocalDate) -> DayMark {
     val index = remember(s.items, s.tx, from, to) { DayIndex(s.items, s.tx, from, to) }
     val projects by s.vm.projects.collectAsState()
     val byDay = remember(rows) { rows.groupBy { LifeLogic.dayOf(it.startedAt) } }
-    val made = remember(index, byDay, projects, s.off, s.hidden) { HashMap<LocalDate, DayMark>() }
+    val made = remember(index, byDay, projects, s.off, s.hidden, s.noAmounts) { HashMap<LocalDate, DayMark>() }
     return { d -> made.getOrPut(d) {
         val blocks = blocksOf(s, index, byDay[d.toEpochDay()].orEmpty() + byDay[d.toEpochDay() - 1].orEmpty(), d, emptyMap(), projects.associate { it.id to (it.name to it.color.toInt()) })
         val focus = blocks.filter { it.kind == "focus" }; val h = focus.sumOf { it.focus } / 60.0
-        val lines = dayLines(index, d, null).filter { it.kind !in s.hidden && it.kind != "spent" }.map { short(it.title) to it.color } + blocks.filter { it.kind == LifeKind.EVENT || it.kind == LifeKind.TASK }.map { LifeText.plain(it.title) to Color(it.color) }
+        val lines = dayLines(index, d, null, s.noAmounts).filter { it.kind !in s.hidden && it.kind != "spent" }.map { short(it.title) to it.color } + blocks.filter { it.kind == LifeKind.EVENT || it.kind == LifeKind.TASK }.map { LifeText.plain(it.title) to Color(it.color) }
         DayMark(if (d in s.off) OffColor else null, lines = lines, note = if (d in s.off) "off" else if (h >= 0.05) "%.1f h".format(h) else "", bar = focus.groupBy { it.color }.map { (c, g) -> Color(c) to g.sumOf { it.focus }.coerceAtLeast(1).toFloat() },
             said = (listOfNotNull(s.off[d]?.let { "day off" }) + lines.map { it.first }).joinToString(", "))
     } }
@@ -196,23 +198,24 @@ private fun blocksOf(s: Shown, index: DayIndex, rows: List<SegmentRow>, d: Local
         TimeBlocks.life(index.timedOn(e), e, s.now, LifeFacts::eventColor, LifeFacts.trackColor(s.items))).filter { it.kind !in s.hidden }.sortedBy { it.start }
 }
 
-/** The all-day lines of a day, the most important first. */
-internal fun dayLines(index: DayIndex, d: LocalDate, off: String?): List<DayLine> {
+/** The all-day lines of a day, the most important first. With [noAmounts] the bills are there without what they cost, and what was spent is not. */
+internal fun dayLines(index: DayIndex, d: LocalDate, off: String?, noAmounts: Boolean = false): List<DayLine> {
+    fun sum(v: Double) = if (noAmounts) "" else " " + LifeLogic.cash(v)
     val e = d.toEpochDay(); val out = mutableListOf<DayLine>(); val money = LifeArea.MONEY.color
     off?.let { out += DayLine("off", "Day off: $it", OffColor, "off") }
     index.birthdays[e].orEmpty().forEach { (p, age) -> out += DayLine("p${p.id}", "${p.title}'s birthday" + (age?.takeIf { it > 0 }?.let { ", $it" } ?: ""), Color(0xFFD5539B), "people", go = "life/person/${p.id}") }
     index.on(e).forEach { i -> when (i.kind) {
         LifeKind.EVENT -> if (i.at == null) out += DayLine(i.id, LifeText.plain(i.title), Color(LifeFacts.eventColor(i)), i.kind, i)
         LifeKind.TASK -> if (i.at == null) out += DayLine(i.id, (if (i.flag) "Done: " else "") + LifeText.plain(i.title), Color(LifeFacts.eventColor(i)), i.kind, i)
-        LifeKind.BILL -> if (i.tag != "DONE") out += DayLine(i.id, (if (i.flag) "Income: " else "Bill: ") + "${i.title} ${LifeLogic.cash(i.amount)}", money, "money", go = "life/money?tab=Bills")
-        LifeKind.SUBSCRIPTION -> if (!i.flag) out += DayLine(i.id, "Renews: ${i.title} ${LifeLogic.cash(i.amount)}", money, "money", go = "life/money?tab=Subscriptions")
+        LifeKind.BILL -> if (i.tag != "DONE") out += DayLine(i.id, (if (i.flag) "Income: " else "Bill: ") + "${i.title}${sum(i.amount)}", money, "money", go = "life/money?tab=Bills")
+        LifeKind.SUBSCRIPTION -> if (!i.flag) out += DayLine(i.id, "Renews: ${i.title}${sum(i.amount)}", money, "money", go = "life/money?tab=Subscriptions")
         LifeKind.DEBT -> if (!i.flag) out += DayLine(i.id, "Debt due: ${i.title}", money, "money", go = "life/money?tab=Debts")
         LifeKind.GOAL -> if (!i.flag) out += DayLine(i.id, "Goal due: ${i.title}", LifeArea.HABITS.color, "goal", go = "life/habits?tab=Goals")
         LifeKind.SLIP -> out += DayLine(i.id, "Slipped: ${i.title}", Color(0xFF8D3B3B), "goal", go = "life/habits?tab=War%20mode")
         LifeKind.DOC -> out += DayLine(i.id, "Runs out: ${i.title}", LifeArea.VAULT.color, "money", go = "life/vault")
     } }
     index.trials[e].orEmpty().forEach { out += DayLine("t${it.id}", "Trial ends: ${it.title}", money, "money", go = "life/money?tab=Subscriptions") }
-    index.spent[e]?.takeIf { it > 0 }?.let { out += DayLine("spent", "Spent ${LifeLogic.cash(it)}", Color(0xFFB26A00), "spent", go = "life/money?tab=Transactions") }
+    index.spent[e]?.takeIf { it > 0 && !noAmounts }?.let { out += DayLine("spent", "Spent ${LifeLogic.cash(it)}", Color(0xFFB26A00), "spent", go = "life/money?tab=Transactions") }
     return out
 }
 
@@ -248,7 +251,7 @@ private fun Days(s: Shown, span: Int, first: LocalDate, onMove: (LocalDate) -> U
             val index = remember(s.items, s.tx, a) { DayIndex(s.items, s.tx, a, z) }
             val names = remember(rows, tasks) { rows.mapNotNull { r -> tasks[r.taskId]?.let { r.taskId to it.title } }.toMap() }
             val blocks = remember(rows, index, names, projects, s.hidden, s.now) { val pr = projects.associate { it.id to (it.name to it.color.toInt()) }; days.associateWith { d -> blocksOf(s, index, rows, d, names, pr) } }
-            val lines = remember(index, s.off, s.hidden) { days.associateWith { d -> dayLines(index, d, s.off[d]).filter { it.kind !in s.hidden } } }
+            val lines = remember(index, s.off, s.hidden, s.noAmounts) { days.associateWith { d -> dayLines(index, d, s.off[d], s.noAmounts).filter { it.kind !in s.hidden } } }
             TimeGrid(s.vm, days, blocks, lines, s.off, s.now, scroll, onBlock, onLine, onEmpty, onDay)
         }
     }
@@ -358,7 +361,7 @@ private fun TasksTab(vm: AppViewModel, items: List<LifeItem>, onEdit: (LifeItem)
     val open = remember(tasks) { tasks.filter { !it.flag }.sortedWith(compareBy({ it.day ?: Long.MAX_VALUE }, { it.at ?: Long.MAX_VALUE }, { it.createdAt })) }
     val groups = listOf("Overdue" to open.filter { it.day != null && it.day < today }, "Today" to open.filter { it.day == today }, "Tomorrow" to open.filter { it.day == today + 1 },
         "Next 7 days" to open.filter { it.day != null && it.day in today + 2..today + 7 }, "Later" to open.filter { it.day != null && it.day > today + 7 }, "No date" to open.filter { it.day == null })
-    val due = remember(study) { study.values.filter { it.deletedAt == null && it.status != TaskStatus.DONE && it.dueDate != null && LifeLogic.dayOf(it.dueDate) <= today + 14 }.sortedBy { it.dueDate } }
+    val due = remember(study, today) { study.values.filter { it.deletedAt == null && it.status != TaskStatus.DONE && it.dueDate != null && LifeLogic.dayOf(it.dueDate) <= today + 14 }.sortedBy { it.dueDate } }
     val doneToday = tasks.count { it.flag && LifeLogic.dayOf(it.updatedAt) == today }; val left = groups[0].second.size + groups[1].second.size
     val read = remember(add) { LifeWhen.parse(add) }
     fun save() { val d = PlanDraft(LifeItem(kind = LifeKind.TASK, tag = "NONE"), false, LifePlan()).also { it.title = androidx.compose.ui.text.input.TextFieldValue(add) }.build(); vm.run { life.put(d) }; add = "" }

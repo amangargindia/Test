@@ -1,5 +1,6 @@
 package app.focusproject.ui.life
 
+import app.focusproject.ui.openFirst
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -125,7 +126,7 @@ private fun BallCard(vm: AppViewModel) {
     LifeCard("Round ball", icon = Icons.Outlined.BubbleChart, tint = LifeArea.JOURNAL.color) {
         SwitchLine("Show a round ball over every app", "Tap it anywhere on the phone and every part of Life is one tap away. Drag it where you like.", ball) { on ->
             prefs.lifeBall = on
-            if (on && !LifeBallService.canShow(context)) context.startActivity(LifeBallService.permissionIntent(context)) else { if (on) LifeBallService.start(context) else LifeBallService.stop(context); ball = on }
+            if (on && !LifeBallService.canShow(context)) context.openFirst(LifeBallService.permissionIntent(context)) else { if (on) LifeBallService.start(context) else LifeBallService.stop(context); ball = on }
         }
         SwitchLine("Big icons on the left", "They are at the right edge otherwise", left) { left = it; prefs.ballLeft = it }
     }

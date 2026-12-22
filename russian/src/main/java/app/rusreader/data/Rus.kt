@@ -359,7 +359,11 @@ class Rus(
     private fun many(n: Int, one: String, more: String) = "$n ${if (n == 1) one else more}"
     fun onlineAtAll(): Boolean { net?.let { return it(false) }; val cm = context.getSystemService(ConnectivityManager::class.java) ?: return true; return cm.getNetworkCapabilities(cm.activeNetwork ?: return false)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true }
 
-    /** Opening the project: a sync unless one ran in the last ten minutes. */
+    private var day = ""
+    /** Which cards are due changes at midnight, also when the app was left open. */
+    fun newDay() { val d = today(); if (d != day) { val first = day.isEmpty(); day = d; if (!first) moved() } }
+
+    /** Opening the project, or coming back to it: a sync unless one ran in the last ten minutes. */
     fun onOpen() { checkKey(); if (look.autoSync && nowMs() - look.lastSync !in 0 until 10 * 60_000L) scope.launch { awaitReady(); quietly(); look() } else scope.launch { awaitReady(); look() } }
     /** Leaving it: what is still here is sent by a job of its own, also when the app is closed. */
     fun onLeave() { if (look.autoSync && syncKey != null && unsent > 0) Jobs.sendSoon(context, look.wifiOnly) }

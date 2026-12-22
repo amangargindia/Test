@@ -11,6 +11,8 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
+import android.os.Message
+import android.os.MessageQueue
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.DocumentsContract
@@ -27,6 +29,7 @@ import app.focusproject.data.SessionState
 import app.focusproject.data.Snapshot
 import app.focusproject.power.Changes
 import app.focusproject.power.Housekeeping
+import app.focusproject.power.HousekeepingWorker
 import app.focusproject.power.WorkLog
 import app.focusproject.strict.AppBlocks
 import app.focusproject.strict.AppLockService
@@ -67,6 +70,15 @@ class BatteryTest {
         StrictLock.resetForTests(); AppBlocks.resetForTests()
     }
 
+    /**
+     * Whether the next thing on the main thread is WorkManager noting that a job was planned. The app plans its jobs while it
+     * starts and the notes come whenever they are ready, so they can fall into any test.
+     */
+    private fun ofTheStart(): Boolean {
+        val next = MessageQueue::class.java.getDeclaredField("mMessages").apply { isAccessible = true }.get(Looper.getMainLooper().queue) as Message?
+        return next?.callback?.javaClass?.name?.startsWith("androidx.lifecycle.LiveData") == true
+    }
+
     /** Lets [ms] of time pass, one millisecond for each thing the main thread does; returns how many things it did. */
     private fun pass(ms: Long): Int {
         val end = SystemClock.elapsedRealtime() + ms; var n = 0
@@ -74,7 +86,7 @@ class BatteryTest {
         while (SystemClock.elapsedRealtime() < end) {
             val next = main.nextScheduledTaskTime
             val left = end - SystemClock.elapsedRealtime()
-            if (!next.isZero && next.toMillis() <= SystemClock.uptimeMillis()) { main.runOneTask(); n++; ShadowSystemClock.advanceBy(Duration.ofMillis(1)) }
+            if (!next.isZero && next.toMillis() <= SystemClock.uptimeMillis()) { if (!ofTheStart()) n++; main.runOneTask(); ShadowSystemClock.advanceBy(Duration.ofMillis(1)) }
             else ShadowSystemClock.advanceBy(Duration.ofMillis(if (next.isZero) left else (next.toMillis() - SystemClock.uptimeMillis()).coerceIn(1, left)))
         }
         return n
@@ -187,6 +199,25 @@ class BatteryTest {
         assertEquals(2, rows.first { it.what == WorkLog.BACKUP }.times)
     }
 
+    @Test fun `the work steps aside while Focus is open and forgets nothing`() = runBlocking {
+        project("Exam"); app.life.put(LifeItem(kind = LifeKind.QUOTE, title = "Slow is smooth"))
+        assertEquals("a page is open, nothing is done", emptyList<String>(), Housekeeping.run(app) { true })
+        var asked = 0
+        val some = Housekeeping.run(app) { asked++ > 2 }
+        assertTrue("opened halfway: the rest waits", WorkLog.LIFE !in some)
+        assertTrue("and is done the next time", WorkLog.LIFE in Housekeeping.run(app))
+        assertEquals(emptyList<String>(), Housekeeping.run(app))
+        assertFalse("nobody waits for ever", Housekeeping.giveWay(app, 3))
+        val page = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).create().start()
+        app.life.put(LifeItem(kind = LifeKind.QUOTE, title = "Smooth is fast"))
+        fun job(tries: Int) = androidx.work.testing.TestListenableWorkerBuilder<HousekeepingWorker>(context).setRunAttemptCount(tries).build()
+        assertEquals(androidx.work.ListenableWorker.Result.retry(), job(0).doWork())
+        assertNotNull(app.changes.news(WorkLog.LIFE, Changes.LIFE))
+        assertEquals(androidx.work.ListenableWorker.Result.success(), job(3).doWork())
+        assertNull(app.changes.news(WorkLog.LIFE, Changes.LIFE))
+        page.stop().destroy(); Unit
+    }
+
     @Test fun `the log of work adds up by day and forgets old days`() {
         val log = app.workLog; val today = java.time.LocalDate.now().toEpochDay()
         log.add("x", 40, today - 40); log.add("x", 100, today - 3); log.add("x", 20, today); log.add("x", 30, today); log.add("y", 5, today)
@@ -260,20 +291,49 @@ class BatteryTest {
         project("Exam"); picture("a.jpg", 3_000); val deep = File(context.filesDir, "sources/s1").apply { mkdirs() }; File(deep, "book.pdf").writeBytes(ByteArray(50) { 3 })
         assertNull(app.backup.backup(BackupManager.KIND_AUTO))
         assertEquals(3_000, File(root, "focus-files/attachments/a.jpg").length()); assertEquals(50, File(root, "focus-files/sources/s1/book.pdf").length())
-        assertEquals("one automatic, one daily, one monthly copy", 3, root.list()!!.count { it.endsWith(".json") })
+        assertEquals("one automatic, one daily, one monthly copy", 3, root.list()!!.count { it.endsWith(".json.gz") })
         // A second run with one new and one changed picture copies those two.
         picture("b.jpg", 10); picture("a.jpg", 2_000); docs.created.clear()
         assertNull(app.backup.backup(BackupManager.KIND_AUTO))
         assertEquals(listOf("a.jpg", "b.jpg"), docs.created.filter { it.endsWith(".jpg") }.sorted())
         assertEquals(2_000, File(root, "focus-files/attachments/a.jpg").length()); assertEquals(listOf("a.jpg", "b.jpg"), File(root, "focus-files/attachments").list()!!.sorted())
         docs.created.clear(); assertNull(app.backup.backup(BackupManager.KIND_AUTO))
-        assertEquals("nothing new, no file copied", emptyList<String>(), docs.created.filter { !it.endsWith(".json") })
+        assertEquals("nothing new, no file copied", emptyList<String>(), docs.created.filter { !it.endsWith(".json.gz") })
         // A new phone finds it all again.
         val newest = app.backup.listFolder().first()
         File(context.filesDir, "attachments").deleteRecursively(); File(context.filesDir, "sources").deleteRecursively(); project("Other")
         app.backup.restore(app.backup.read(newest))
         assertEquals(listOf("Exam"), app.repo.dao.allProjects().filter { it.deletedAt == null }.map { it.name })
         assertEquals(2_000, File(context.filesDir, "attachments/a.jpg").length()); assertEquals(50, File(context.filesDir, "sources/s1/book.pdf").length())
+    }
+
+    @Test fun `copies are packed, and the old large ones too, with nothing lost`() = runBlocking {
+        project("Exam"); repeat(300) { app.life.put(LifeItem(kind = LifeKind.QUOTE, title = "Quote number $it", body = "Slow is smooth and smooth is fast")) }
+        val dir = File(context.filesDir, "backups"); val snap = app.repo.snapshot("1.30.0"); val plain = Repository.json.encodeToString(Snapshot.serializer(), snap)
+        val old = File(dir.apply { mkdirs() }, "focus-20261201-101010-manual.json").apply { writeText(plain) }; val before = app.backup.listInternal().first { it.kind == "manual" }
+        val raw = File(context.filesDir, "pre-update/v38-1/focus.db").apply { parentFile!!.mkdirs(); writeBytes(ByteArray(300_000) { (it % 251).toByte() }) }; val small = File(raw.parentFile, "focus.db-shm").apply { writeBytes(ByteArray(10)) }
+        File(dir, "focus-20261201-111111-auto.json.gz.tmp").writeText("cut off")
+        app.backup.backup(BackupManager.KIND_AUTO)
+        val new = app.backup.listInternal().first { it.kind == BackupManager.KIND_AUTO }
+        assertTrue("${new.size} of ${plain.length}", new.name.endsWith(".json.gz") && new.size * 5 < plain.length)
+        assertFalse("what was cut off is of no use", dir.list()!!.any { it.endsWith(".tmp") })
+        assertEquals("a plain copy and a raw file", 2, app.backup.packOld()); assertEquals(0, app.backup.packOld())
+        assertFalse(old.exists() || raw.exists()); assertTrue(small.exists())
+        java.util.zip.GZIPInputStream(File(raw.path + ".gz").inputStream()).use { z -> assertTrue(z.readBytes().withIndex().all { (i, b) -> b == (i % 251).toByte() }) }
+        val after = app.backup.listInternal().first { it.kind == "manual" }; assertEquals(before.time, after.time)
+        assertEquals("the same content", snap, app.backup.read(after)); assertEquals("a list made before it was packed still works", snap, app.backup.read(before))
+        assertEquals(snap.lifeItems.size, app.backup.read(new).lifeItems.size)
+    }
+
+    @Test fun `a full backup folder costs that copy and nothing else`() = runBlocking {
+        val docs = FakeDocs.install(context); app.prefs.backupFolderUri = DocumentsContract.buildTreeDocumentUri(FakeDocs.AUTHORITY, FakeDocs.TOP).toString()
+        val dir = File(context.filesDir, "backups").apply { mkdirs() }; (0 until 60).forEach { File(dir, "focus-20260101-0000%02d-auto.json".format(it)).writeText("{}") }
+        File(context.filesDir, "attachments/a.jpg").apply { parentFile!!.mkdirs(); writeBytes(ByteArray(900)) }
+        docs.full = true; app.backup.backup(BackupManager.KIND_AUTO); val said = app.backup.backup(BackupManager.KIND_AUTO)
+        assertTrue(said, said!!.startsWith("Could not write to the backup folder")); assertEquals(said, app.prefs.lastBackupError)
+        assertEquals("no half of a file in the folder", emptyList<String>(), docs.root.walkTopDown().filter { it.isFile }.map { it.name }.toList())
+        val left = app.backup.listInternal(); assertEquals("those on the phone are tidied", 48, left.count { it.kind == BackupManager.KIND_AUTO }); assertTrue(left.any { it.kind == BackupManager.KIND_MONTHLY })
+        docs.full = false; assertNull(app.backup.backup(BackupManager.KIND_MANUAL)); assertTrue(docs.root.list()!!.any { "-manual.json.gz" in it }); assertEquals(900, File(docs.root, "focus-files/attachments/a.jpg").length())
     }
 
     @Test fun `old copies are cleared but never the ones made by hand or before a restore`() = runBlocking {
@@ -284,7 +344,9 @@ class BatteryTest {
         File(root, "my own file.txt").writeText("keep")
         app.backup.backup(BackupManager.KIND_AUTO)
         val left = root.list()!!
-        assertEquals(48, left.count { it.endsWith("-auto.json") })
+        for (n in listOf("auto.json", "auto.json.gz", "auto (1).json", "auto.json.gz (1)", "auto.json (2).gz", "auto.json.gz.bin")) assertEquals(n, "auto", BackupManager.parseName("focus-20261222-170000-$n")?.second)
+        for (n in listOf("focus-20261222-170000-auto.json.gz.tmp", "focus-20261222-170000-auto.json.tmp", "focus-latest.zip", "my focus-20261222-170000-auto.json")) assertNull(n, BackupManager.parseName(n))
+        assertEquals("the new packed one and 47 of the old", 48, left.count { it.endsWith("-auto.json") } + left.count { it.endsWith("-auto.json.gz") }); assertEquals(1, left.count { it.endsWith("-auto.json.gz") })
         assertTrue(left.toList().containsAll(listOf("focus-20250101-000000-manual.json", "focus-20250101-000000-prerestore.json", "focus-20250101-000000-preupdate.json", "my own file.txt")))
     }
 }
@@ -324,7 +386,8 @@ class FakeDocs : ContentProvider() {
         if (uri.lastPathSegment == "children") f(id).list().orEmpty().sorted().forEach { c.row("$id/$it") } else if (f(id).exists()) c.row(id)
         return c
     }
-    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor = ParcelFileDescriptor.open(f(DocumentsContract.getDocumentId(uri)), ParcelFileDescriptor.parseMode(mode))
+    var full = false
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor = if (full && 'w' in mode) throw java.io.FileNotFoundException("No space left") else ParcelFileDescriptor.open(f(DocumentsContract.getDocumentId(uri)), ParcelFileDescriptor.parseMode(mode))
     @Suppress("DEPRECATION")
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         val uri = extras!!.getParcelable<Uri>("uri")!!; val id = DocumentsContract.getDocumentId(uri); val name = extras.getString(Document.COLUMN_DISPLAY_NAME).orEmpty()

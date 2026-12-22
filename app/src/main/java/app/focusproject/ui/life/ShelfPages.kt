@@ -174,7 +174,7 @@ internal fun bookTo(b: LifeItem, state: String): LifeItem = when (state) {
 
 @Composable
 private fun BookScreen(vm: AppViewModel, nav: NavHostController, b: LifeItem, items: List<LifeItem>) {
-    val life = vm.app.life; var edit by remember { mutableStateOf(false) }; var quote by remember { mutableStateOf<LifeItem?>(null) }; var pick by remember { mutableStateOf("") }; val tint = Shelf.BOOKS.tint
+    val life = vm.app.life; var edit by rememberSaveable { mutableStateOf(false) }; var quote by rememberOpen(); var pick by remember { mutableStateOf("") }; val tint = Shelf.BOOKS.tint
     val quotes = remember(items, b.id) { items.filter { it.kind == LifeKind.QUOTE && it.ref == b.id } }; val people = remember(items) { LifePeople.people(items) }
     var read by remember(b.amount2) { mutableFloatStateOf(b.amount2.toFloat()) }
     LifeScaffold("", nav, actions = { PageMenu("\"${b.title}\"", { edit = true }, { vm.run { life.delete(b.id) }; nav.popBackStack() }) }) { pad ->
@@ -184,7 +184,7 @@ private fun BookScreen(vm: AppViewModel, nav: NavHostController, b: LifeItem, it
             } }
             item(key = "state") {
                 Segments(states.map { it.second }, states.indexOfFirst { it.first == b.tag }.let { if (it < 0) 1 else it }, Modifier.padding(top = 8.dp), tint) { i -> vm.run { life.put(bookTo(b, states[i].first)) } }
-                if (b.tag == "READING") Column(Modifier.padding(horizontal = 20.dp)) { Row { Text("Read so far", Modifier.weight(1f)); Text("${read.toInt()}%", style = MaterialTheme.typography.titleSmall) }; Slider(read, { read = it }, valueRange = 0f..100f, onValueChangeFinished = { vm.run { val n = read.toInt().toDouble(); life.put(if (n >= 100) bookTo(b, "DONE") else b.copy(amount2 = n)) } }, colors = SliderDefaults.colors(thumbColor = tint, activeTrackColor = tint)) }
+                if (b.tag == "READING") Column(Modifier.padding(horizontal = 20.dp)) { Row { Text("Read so far", Modifier.weight(1f)); Text("${read.toInt()}%", style = MaterialTheme.typography.titleSmall) }; Slider(read, { read = it }, valueRange = 0f..100f, onValueChangeFinished = { vm.run { val n = read.toInt().toDouble(); life.put(if (n >= 100) bookTo(b, "DONE") else b.copy(amount2 = n)) } }, colors = SliderDefaults.colors(thumbColor = tint, activeTrackColor = tint, inactiveTrackColor = tint.copy(alpha = 0.25f))) }
                 b.at?.let { EditRow(Icons.Outlined.PlayCircle, "Started", value = LifeLogic.dayLabel(LifeLogic.dayOf(it)), onClick = { pick = "from" }) }
                 if (b.tag == "DONE") EditRow(Icons.Outlined.CheckCircle, "Finished", value = LifeLogic.dayLabel(b.day), onClick = { pick = "to" })
             }
@@ -204,7 +204,7 @@ private fun BookScreen(vm: AppViewModel, nav: NavHostController, b: LifeItem, it
 @Composable
 internal fun BookEditor(vm: AppViewModel, b: LifeItem, items: List<LifeItem>, onDone: () -> Unit) {
     val people = remember(items) { LifePeople.people(items) }; val context = LocalContext.current; val tint = Shelf.BOOKS.tint
-    var title by remember { mutableStateOf(b.title) }; var author by remember { mutableStateOf(b.extra) }; var state by remember { mutableStateOf(b.tag.ifBlank { "TO_READ" }) }; var cover by remember { mutableStateOf(b.url) }; var stars by remember { mutableIntStateOf(b.amount.toInt()) }; var body by remember { mutableStateOf(TextFieldValue(b.body)) }
+    var title by rememberSaveable { mutableStateOf(b.title) }; var author by rememberSaveable { mutableStateOf(b.extra) }; var state by rememberSaveable { mutableStateOf(b.tag.ifBlank { "TO_READ" }) }; var cover by rememberSaveable { mutableStateOf(b.url) }; var stars by rememberSaveable { mutableIntStateOf(b.amount.toInt()) }; var body by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(b.body)) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) vm.run { cover = Attachments.importImage(context, u) } }
     Editor(if (items.any { it.id == b.id }) "Edit book" else "New book", onDone, { vm.run { vm.app.life.put(bookTo(b.copy(tag = b.tag.ifBlank { "NEW" }), state).copy(title = title.trim(), extra = author.trim(), url = cover, amount = stars.toDouble(), body = body.text.trim())) }; onDone() }, title.isNotBlank(), state = listOf(title, author, state, cover, stars, body.text), tint = tint) {
         Row(Modifier.padding(start = 20.dp, end = 4.dp, top = 8.dp)) {
@@ -246,7 +246,7 @@ internal fun QuotesPage(vm: AppViewModel, nav: NavHostController, startAdd: Bool
 /** A quote over the whole screen, and what can be done with it: shared as a picture, learnt as a flashcard. */
 @Composable
 private fun QuoteScreen(vm: AppViewModel, nav: NavHostController, q: LifeItem, items: List<LifeItem>) {
-    var edit by remember { mutableStateOf(false) }; val (a, b) = ground(q); val who = by(q, items); val context = LocalContext.current; val book = items.firstOrNull { it.id == q.ref }; val people = remember(items) { LifePeople.people(items) }
+    var edit by rememberSaveable { mutableStateOf(false) }; val (a, b) = ground(q); val who = by(q, items); val context = LocalContext.current; val book = items.firstOrNull { it.id == q.ref }; val people = remember(items) { LifePeople.people(items) }
     val person = remember(q.title, people) { LifePeople.find("@" + LifeText.plain(q.title).removePrefix("@"), people).firstOrNull()?.person }
     LifeScaffold("", nav, actions = { IconButton(onClick = { vm.run { vm.app.life.put(q.copy(flag = !q.flag)) } }) { Icon(if (q.flag) Icons.Outlined.Star else Icons.Outlined.StarBorder, if (q.flag) "Favourite" else "Make it a favourite", tint = if (q.flag) Color(0xFFF4A100) else LocalContentColor.current) }; PageMenu("this quote", { edit = true }, { vm.run { vm.app.life.delete(q.id) }; nav.popBackStack() }) }) { pad ->
         LazyColumn(Modifier.padding(pad)) {
@@ -269,7 +269,7 @@ private fun QuoteScreen(vm: AppViewModel, nav: NavHostController, q: LifeItem, i
 
 @Composable
 internal fun QuoteEditor(vm: AppViewModel, q: LifeItem, items: List<LifeItem>, onDone: () -> Unit) {
-    var body by remember { mutableStateOf(q.body) }; var who by remember { mutableStateOf(q.title) }; var ref by remember { mutableStateOf(q.ref) }; var books by remember { mutableStateOf(false) }; var names by remember { mutableStateOf(false) }; val (a, b) = ground(q)
+    var body by rememberSaveable { mutableStateOf(q.body) }; var who by rememberSaveable { mutableStateOf(q.title) }; var ref by rememberSaveable { mutableStateOf(q.ref) }; var books by rememberSaveable { mutableStateOf(false) }; var names by rememberSaveable { mutableStateOf(false) }; val (a, b) = ground(q)
     val white = Color.White
     Editor(if (items.any { it.id == q.id }) "Edit quote" else "New quote", onDone, { vm.run { vm.app.life.put(q.copy(body = body.trim().trim('"', '\u201C', '\u201D'), title = who.trim(), ref = ref)) }; onDone() }, body.isNotBlank(), state = listOf(body, who, ref), tint = Shelf.QUOTES.tint) {
         Column(Modifier.padding(12.dp).fillMaxWidth().heightIn(min = 280.dp).clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(a, b))).padding(24.dp)) {
@@ -428,7 +428,7 @@ private fun findIcon(f: LifeItem): ImageVector { val t = (f.tag + " " + f.url).l
 
 @Composable
 private fun SavedScreen(vm: AppViewModel, nav: NavHostController, f: LifeItem, items: List<LifeItem>) {
-    val life = vm.app.life; val context = LocalContext.current; var edit by remember { mutableStateOf(false) }; val p = rememberPreview(vm, f.url); val image = rememberLinkImage(vm, p); val job = rememberAiJob(vm); val tint = Shelf.SAVED.tint; val people = remember(items) { LifePeople.people(items) }
+    val life = vm.app.life; val context = LocalContext.current; var edit by rememberSaveable { mutableStateOf(false) }; val p = rememberPreview(vm, f.url); val image = rememberLinkImage(vm, p); val job = rememberAiJob(vm); val tint = Shelf.SAVED.tint; val people = remember(items) { LifePeople.people(items) }
     LifeScaffold("", nav, actions = { if (f.url.isNotBlank()) IconButton(onClick = { runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "${f.title}\n${f.url}"), null)) } }) { Icon(Icons.Outlined.Share, "Share") }; PageMenu("\"${LifeText.plain(f.title)}\"", { edit = true }, { vm.run { life.delete(f.id) }; nav.popBackStack() }) }) { pad ->
         LazyColumn(Modifier.padding(pad)) {
             if (image != null) item(key = "image") { Image(image.asImageBitmap(), null, Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(max = 230.dp).clip(RoundedCornerShape(24.dp)).clickable { open(vm, context, f.url) }, contentScale = ContentScale.Crop) }
@@ -453,9 +453,9 @@ private fun SavedScreen(vm: AppViewModel, nav: NavHostController, f: LifeItem, i
 @Composable
 internal fun SavedEditor(vm: AppViewModel, f: LifeItem, items: List<LifeItem>, onDone: () -> Unit) {
     val people = remember(items) { LifePeople.people(items) }; val tint = Shelf.SAVED.tint; val clip = LocalContext.current.getSystemService(android.content.ClipboardManager::class.java)
-    var url by remember { mutableStateOf(f.url) }; var title by remember { mutableStateOf(f.title) }; var tag by remember { mutableStateOf(f.tag) }; var body by remember { mutableStateOf(TextFieldValue(f.body)) }; var pick by remember { mutableStateOf(false) }
+    var url by rememberSaveable { mutableStateOf(f.url) }; var title by rememberSaveable { mutableStateOf(f.title) }; var tag by rememberSaveable { mutableStateOf(f.tag) }; var body by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(f.body)) }; var pick by rememberSaveable { mutableStateOf(false) }
     // Only a finished address is looked up, not every letter of one.
-    var asked by remember { mutableStateOf(f.url) }; LaunchedEffect(url) { kotlinx.coroutines.delay(700); asked = url.trim() }
+    var asked by rememberSaveable { mutableStateOf(f.url) }; LaunchedEffect(url) { kotlinx.coroutines.delay(700); asked = url.trim() }
     val p = rememberPreview(vm, asked); val image = rememberLinkImage(vm, p)
     LaunchedEffect(p) { if (title.isBlank()) p?.title?.let { title = it } }
     Editor(if (items.any { it.id == f.id }) "Edit" else "Save something", onDone, { vm.run { vm.app.life.put(f.copy(title = title.trim().ifBlank { host(url).ifBlank { url.trim() } }, url = url.trim(), tag = tag.trim(), body = body.text.trim())) }; onDone() }, title.isNotBlank() || url.isNotBlank(), state = listOf(url, title, tag, body.text), tint = tint) {

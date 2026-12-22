@@ -56,6 +56,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.rusreader.data.Rus
 import kotlinx.coroutines.delay
 
@@ -101,10 +103,11 @@ fun RussianApp(rus: Rus, links: Links, pace: Float, onLeave: () -> Unit) = RusTh
         snapshotFlow { nav.stack.toSet() }.collect { now -> (was - now).forEach { pages.removeState(it); rus.kept.remove("end/$it") }; was = now }
     }
 
-    LaunchedEffect(Unit) { rus.onOpen() }
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { rus._seen = true; rus.checkKey() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { rus._seen = true; rus.newDay(); rus.onOpen() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { rus._seen = false; rus.onLeave() }
     DisposableEffect(Unit) { rus._seen = true; onDispose { rus._seen = false; rus.voice.close(); rus.onLeave() } }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { delay(20_000); rus.newDay() } } }
     LaunchedEffect(wanted, ready) {
         val w = wanted; if (w == null || !ready) return@LaunchedEffect
         // Looked up before the wish is taken away, which starts this anew.

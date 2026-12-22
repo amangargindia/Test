@@ -110,6 +110,15 @@ data class LifePlan(val place: String = "", val remind: List<Int> = emptyList(),
         /** The event itself behind one of its days: what an editor must change, not the copy. */
         fun original(i: LifeItem, items: List<LifeItem>): LifeItem = items.firstOrNull { it.id == i.id } ?: i
 
+        /** How long before a plan its reminder comes. An all-day plan counts from nine in the morning, where "10 minutes before" means nothing: anything short is that morning itself. */
+        fun lead(min: Int, allDay: Boolean): Int = if (allDay && min < 720) 0 else min
+
+        fun remindName(min: Int, allDay: Boolean): String {
+            if (!allDay) return remindName(min)
+            val at = 9 * 60 - lead(min, true); val days = -Math.floorDiv(at, 1440)
+            return (when (days) { 0 -> "On the day"; 1 -> "The day before"; else -> "$days days before" }) + ", " + LocalTime.ofSecondOfDay(Math.floorMod(at, 1440) * 60L)
+        }
+
         fun remindName(min: Int): String = when { min <= 0 -> "At the time"; min % 1440 == 0 -> "${min / 1440} day${if (min == 1440) "" else "s"} before"; min % 60 == 0 -> "${min / 60} hour${if (min == 60) "" else "s"} before"; else -> "$min minutes before" }
     }
 }

@@ -1,5 +1,6 @@
 package app.focusproject.ui.life
 
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.key
 import app.focusproject.ui.webOr
@@ -140,7 +141,8 @@ fun ReportScreen(vm: AppViewModel, nav: NavHostController, startDay: Long, start
                 IconButton(enabled = LifeReport.range(kind, LifeReport.step(kind, day, 1)).first <= today, onClick = { day = LifeReport.step(kind, day, 1) }) { Icon(Icons.Outlined.ChevronRight, "Later") }
             }
             AnimatedVisibility(job.busy || making) { Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) { Text(if (making) "Making the PDF" else "The AI is writing about this $noun", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp)) } }
-            Box(Modifier.fillMaxWidth().weight(1f)) { html?.let { ReportPage(it, if (dark) 0xFF101010.toInt() else 0xFFF3F3F1.toInt()) } ?: CircularProgressIndicator(Modifier.align(Alignment.Center)) }
+            // Cut to its place: a web page paints its background over everything around it otherwise, the buttons above included.
+            Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) { html?.let { ReportPage(it, if (dark) 0xFF101010.toInt() else 0xFFF3F3F1.toInt()) } ?: CircularProgressIndicator(Modifier.align(Alignment.Center)) }
             Surface(color = MaterialTheme.colorScheme.surfaceContainer) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp)) {
                 Tool(if (review == null) "Write review" else "Edit review", if (review == null) Icons.Outlined.AutoAwesome else Icons.Outlined.EditNote, facts != null && !job.busy) { if (review == null && LifeAi(vm.app).ready) write() else edit = true }
                 Tool("Print", Icons.Outlined.Print, html != null, ::print)
@@ -215,7 +217,8 @@ private fun load(context: Context, html: String, ready: (WebView?) -> Unit) {
 
 private fun printPage(context: Context, html: String, name: String) = load(context, html) { v ->
     if (v == null) android.widget.Toast.makeText(context, "The page could not be made ready for printing", android.widget.Toast.LENGTH_LONG).show()
-    else (context.getSystemService(Context.PRINT_SERVICE) as PrintManager).print(name, v.createPrintDocumentAdapter(name), PdfFile.A4)
+    // Some small phones have nothing to print with at all.
+    else if ((context.getSystemService(Context.PRINT_SERVICE) as? PrintManager)?.let { m -> runCatching { m.print(name, v.createPrintDocumentAdapter(name), PdfFile.A4) }.isSuccess } != true) android.widget.Toast.makeText(context, "This phone cannot print. Save the report as a PDF or share it.", android.widget.Toast.LENGTH_LONG).show()
     printing = null
 }
 

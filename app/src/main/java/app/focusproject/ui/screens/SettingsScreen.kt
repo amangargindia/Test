@@ -1,5 +1,7 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.openFirst
+import app.focusproject.ui.life.bytes
 import app.focusproject.data.unlessCancelled
 import app.focusproject.study.AiSettings
 import app.focusproject.api.ApiService
@@ -219,7 +221,7 @@ private fun BackupPart(vm: AppViewModel) {
                 items(backups) { e ->
                     Column(Modifier.fillMaxWidth().clickable { showRestore = false; pendingRestore = { app.backup.read(e) } }.padding(vertical = 10.dp)) {
                         Text("${formatDate(e.time)} ${formatTime(e.time)}", style = MaterialTheme.typography.titleSmall)
-                        Text("${e.kind} · ${e.location} · ${e.size / 1024} KB", style = MaterialTheme.typography.bodySmall)
+                        Text("${BackupManager.label(e.kind)} · ${e.location} · ${bytes(e.size)}", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -255,7 +257,7 @@ private fun LookPart(vm: AppViewModel) {
             var bubbleOn by remember { mutableStateOf(prefs.bubble && BubbleService.canShow(ctx)) }
             ToggleRow("Floating bubble over other apps (timer, quick card, quick note)", bubbleOn) { on ->
                 if (on && !BubbleService.canShow(ctx)) {
-                    ctx.startActivity(BubbleService.permissionIntent(ctx))
+                    ctx.openFirst(BubbleService.permissionIntent(ctx))
                     prefs.bubble = true // starts once the permission is given and Settings is opened again
                 } else {
                     prefs.bubble = on
@@ -268,7 +270,7 @@ private fun LookPart(vm: AppViewModel) {
             var ballOn by remember { mutableStateOf(prefs.lifeBall && LifeBallService.canShow(ctx)) }
             ToggleRow("Life ball over other apps (journal, money, habits, calendar in one tap)", ballOn) { on ->
                 prefs.lifeBall = on // starts once the permission is given
-                if (on && !LifeBallService.canShow(ctx)) ctx.startActivity(LifeBallService.permissionIntent(ctx)) else if (on) LifeBallService.start(ctx) else LifeBallService.stop(ctx)
+                if (on && !LifeBallService.canShow(ctx)) ctx.openFirst(LifeBallService.permissionIntent(ctx)) else if (on) LifeBallService.start(ctx) else LifeBallService.stop(ctx)
                 ballOn = on && LifeBallService.canShow(ctx)
             }
             var anim by remember { mutableStateOf(prefs.animationScale) }
@@ -478,7 +480,7 @@ private fun TimerPart(vm: AppViewModel) {
             if (!pm.isIgnoringBatteryOptimizations(ctx.packageName)) {
                 Text("Battery optimisation may pause the timer.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = {
-                    runCatching { ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))) }
+                    ctx.openFirst(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")), Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                 }) { Text("Allow unrestricted battery use") }
             } else Text("Unrestricted battery use is allowed.", style = MaterialTheme.typography.bodySmall)
         }

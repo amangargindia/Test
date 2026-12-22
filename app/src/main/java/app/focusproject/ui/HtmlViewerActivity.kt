@@ -15,7 +15,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.widget.FrameLayout
-import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -71,7 +70,7 @@ import java.io.File
  * address (not file://), so pages behave as they do on the web. Only the app's own `sources/` and
  * `attachments/` folders, and a page opened from another app, can be shown.
  */
-class HtmlViewerActivity : ComponentActivity() {
+class HtmlViewerActivity : SteadyActivity() {
 
     companion object {
         const val HOST = "appassets.androidplatform.net"

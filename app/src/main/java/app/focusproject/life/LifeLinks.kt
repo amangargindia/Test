@@ -62,7 +62,7 @@ object LifeLinks {
     /** [keys] are "task/id", "habit/id", "project/id". */
     fun around(items: List<LifeItem>, tx: List<MoneyTx>, keys: Set<String>): Around {
         fun hit(t: String) = ids(t).any { "${it.first}/${it.second}" in keys }
-        return Around(items.filter { hit(it.title) || hit(it.body) }.sortedByDescending { it.day ?: LifeLogic.dayOf(it.createdAt) }, tx.filter { hit(it.note) }.sortedByDescending { it.day })
+        return Around(items.filter { it.kind != LifeKind.PASSWORD && it.kind != LifeKind.DOC && (hit(it.title) || hit(it.body)) }.sortedByDescending { it.day ?: LifeLogic.dayOf(it.createdAt) }, tx.filter { hit(it.note) }.sortedByDescending { it.day })
     }
     /** The words of a thing that lead to one of [keys]: that paragraph of a journal entry, else its name. */
     fun wordsAbout(i: LifeItem, keys: Set<String>): String =

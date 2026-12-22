@@ -87,7 +87,7 @@ object SourceFiles {
         val mime = cr.getType(uri) ?: "application/octet-stream"
         val ext = display.substringAfterLast('.', "").take(8).filter { it.isLetterOrDigit() }.ifBlank { if (mime == "application/pdf") "pdf" else "bin" }
         val name = "$sourceId.$ext"
-        cr.openInputStream(uri)!!.use { input -> File(dir(context), name).outputStream().use { input.copyTo(it) } }
+        app.focusproject.notes.Attachments.copy(context, uri, File(dir(context), name))
         return Triple(name, display, mime)
     }
 

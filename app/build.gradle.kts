@@ -17,7 +17,7 @@ android {
         // The same code as 1.31.0 on purpose, so either can be put over the other: they share a database. The other build called
         // 1.31.0 (pull request #6) has a newer one, which this app cannot open; with an equal code that build can be put back.
         versionCode = 39
-        versionName = "1.32.0"
+        versionName = "1.32.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // Phones (64-bit ARM) and the 64-bit emulator.
@@ -81,6 +81,7 @@ android {
             // -PspeedTest fills a database with three years of made-up data and prints how long the heavy readers take (SpeedTest).
             if (project.hasProperty("speedTest")) it.systemProperty("speedTest", "1")
             if (project.hasProperty("seedTo")) it.systemProperty("seedTo", project.property("seedTo").toString())
+            if (project.hasProperty("speedPages")) it.systemProperty("speedPages", project.property("speedPages").toString())
             // Robolectric downloads Android jars; use Google's Maven Central mirror.
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
             // Optional real Whisper check: -PwhisperDir=<folder with a host libfocuswhisper.so, models and jfk.wav>

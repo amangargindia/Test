@@ -201,7 +201,7 @@ internal fun opening(text: String): String = text.lineSequence().filter { it.isN
 
 @Composable
 private fun TodayCard(vm: AppViewModel, nav: NavHostController, items: List<LifeItem>, f: DayFacts?, today: Long) {
-    val entry = remember(items) { items.firstOrNull { it.kind == LifeKind.JOURNAL && it.day == today } }; val people = remember(items) { LifePeople.people(items) }; val photos = f?.photos.orEmpty()
+    val entry = remember(items, today) { items.firstOrNull { it.kind == LifeKind.JOURNAL && it.day == today } }; val people = remember(items) { LifePeople.people(items) }; val photos = f?.photos.orEmpty()
     LifeCard("Today", icon = LifeArea.JOURNAL.icon, tint = LifeArea.JOURNAL.ink, onClick = { nav.navigate("life/entry/$today") }, action = {
         IconButton(onClick = { nav.navigate("life/entry/$today?voice=1") }) { Icon(Icons.Outlined.Mic, "Speak today's entry") }; TextButton(onClick = { nav.navigate("life/day/$today") }) { Text("Overview") } }) {
         MoodRow(entry?.amount?.toInt() ?: 0) { x -> vm.run { vm.app.life.editEntry(today) { it.copy(amount = x.toDouble()) } } }
@@ -224,7 +224,7 @@ internal fun Thumb(src: String, modifier: Modifier, over: String = "", onClick: 
 /** Money at a glance: what there is, how the month's spending runs, what it went on, and the way to every page of Money. */
 @Composable
 private fun MoneyHome(vm: AppViewModel, nav: NavHostController, m: MoneyData) {
-    var add by remember { mutableStateOf(false) }; val (from, to) = LifeLogic.period("MONTH", LocalDate.now()); val prefs = vm.app.prefs
+    var add by rememberSaveable { mutableStateOf(false) }; val (from, to) = LifeLogic.period("MONTH", LocalDate.now()); val prefs = vm.app.prefs
     val parts = categoryParts(remember(m) { LifeLogic.byCategory(m.items, m.tx, from, to) }, m.cat, 4); val sum = parts.sumOf { it.value }
     MoneyCard(null) {
         Row(Modifier.fillMaxWidth().clickable { nav.toArea("life/money") }.padding(start = 16.dp, end = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -251,8 +251,8 @@ private fun MoneyHome(vm: AppViewModel, nav: NavHostController, m: MoneyData) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HabitsCard(vm: AppViewModel, nav: NavHostController, items: List<LifeItem>, today: Long) {
-    val life = vm.app.life; val touch = LocalHapticFeedback.current; val trackers = remember(items) { items.filter { it.kind == LifeKind.TRACKER } }; val logs = remember(items) { items.filter { it.kind == LifeKind.TRACK && it.day == today }.groupBy { it.ref } }; val wars = remember(items) { items.filter { it.kind == LifeKind.BADHABIT && it.tag == "ACTIVE" } }
-    var logging by remember { mutableStateOf<LifeItem?>(null) }; var warlog by remember { mutableStateOf<LifeItem?>(null) }; val running = LifeLogic.runningTime(items)?.ref
+    val life = vm.app.life; val touch = LocalHapticFeedback.current; val trackers = remember(items) { items.filter { it.kind == LifeKind.TRACKER } }; val logs = remember(items, today) { items.filter { it.kind == LifeKind.TRACK && it.day == today }.groupBy { it.ref } }; val wars = remember(items) { items.filter { it.kind == LifeKind.BADHABIT && it.tag == "ACTIVE" } }
+    var logging by rememberOpen(); var warlog by rememberOpen(); val running = LifeLogic.runningTime(items)?.ref
     LifeCard("Habits", icon = LifeArea.HABITS.icon, tint = LifeArea.HABITS.ink, onClick = { nav.toArea("life/habits") }) {
         if (trackers.isEmpty() && wars.isEmpty()) Text("Track water, sleep or time spent on anything, or declare war on a habit you want to break.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         trackers.take(12).chunked(4).forEach { row -> Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { row.forEach { t -> val mine = logs[t.id].orEmpty(); val v = LifeLogic.trackerDay(t, mine, today); val tint = trackTint(t); val on = running == t.id
@@ -278,7 +278,7 @@ private class Soon(val day: Long, val text: String, val sub: String, val color: 
 /** What is coming, day by day: plans, tasks to tick, payments, birthdays and documents that run out. */
 @Composable
 private fun ComingUp(vm: AppViewModel, nav: NavHostController, items: List<LifeItem>, today: Long) {
-    var add by remember { mutableStateOf(false) }; val hide = LocalHideMoney.current
+    var add by rememberSaveable { mutableStateOf(false) }; val hide = LocalHideMoney.current
     val lines = remember(items, today, hide) { val l = mutableListOf<Soon>()
         LifePlan.expand(items, today, today + 7).filter { it.day != null && (it.kind == LifeKind.EVENT && it.day!! in today..today + 7 || it.kind == LifeKind.TASK && !it.flag && it.day!! <= today + 7) }.forEach { val task = it.kind == LifeKind.TASK
             l += Soon(it.day!!, LifeText.plain(it.title), listOfNotNull(it.at?.let { a -> TimeBlocks.at(a) }, it.url.takeIf { u -> u.isNotBlank() && !task }).joinToString(", "), Color(LifeFacts.eventColor(it)), if (task) Icons.Outlined.TaskAlt else Icons.Outlined.Event, it.takeIf { task }, go = "life/calendar?item=${it.id}") }

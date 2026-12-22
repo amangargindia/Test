@@ -21,9 +21,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.Gravity
-import android.view.KeyEvent
 import android.view.WindowManager
-import android.widget.FrameLayout
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -89,7 +87,7 @@ class LifeBallService : LifecycleService(), SavedStateRegistryOwner {
     override val savedStateRegistry: SavedStateRegistry get() = saved.savedStateRegistry
     private val prefs get() = (application as FocusApp).prefs
     private lateinit var wm: WindowManager
-    private var view: FrameLayout? = null
+    private var view: BackFrame? = null
     private lateinit var params: WindowManager.LayoutParams
     private var open by mutableStateOf(false)
 
@@ -112,10 +110,8 @@ class LifeBallService : LifecycleService(), SavedStateRegistryOwner {
         params = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, CLOSED, PixelFormat.TRANSLUCENT)
             .apply { gravity = Gravity.TOP or Gravity.START }
         place()
-        val v = object : FrameLayout(this) {
-            // Back closes the open balls; the closed ball never takes keys.
-            override fun dispatchKeyEvent(e: KeyEvent): Boolean = if (open && e.keyCode == KeyEvent.KEYCODE_BACK) { if (e.action == KeyEvent.ACTION_UP) toggle(false); true } else super.dispatchKeyEvent(e)
-        }
+        // Back closes the open balls; the closed ball never takes keys.
+        val v = BackFrame(this, { open }) { toggle(false) }
         v.setViewTreeLifecycleOwner(this); v.setViewTreeSavedStateRegistryOwner(this)
         v.addView(ComposeView(this).apply { setContent { FocusTheme { if (open) Balls(::go, prefs.ballLeft) { toggle(false) } else Ball() } } })
         wm.addView(v, params); view = v
@@ -133,7 +129,7 @@ class LifeBallService : LifecycleService(), SavedStateRegistryOwner {
         val v = view ?: return
         if (value) { params.width = WindowManager.LayoutParams.MATCH_PARENT; params.height = WindowManager.LayoutParams.MATCH_PARENT; params.x = 0; params.y = 0; params.flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN }
         else { params.width = WindowManager.LayoutParams.WRAP_CONTENT; params.height = WindowManager.LayoutParams.WRAP_CONTENT; params.flags = CLOSED; place() }
-        runCatching { wm.updateViewLayout(v, params) }
+        runCatching { wm.updateViewLayout(v, params) }; v.listen()
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) { super.onConfigurationChanged(newConfig); if (view != null && !open) toggle(false) }

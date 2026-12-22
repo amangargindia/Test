@@ -1,5 +1,6 @@
 package app.focusproject.ui.life
 
+import app.focusproject.ui.FollowToday
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -73,7 +74,7 @@ import java.util.Locale
 @Composable
 internal fun MoneyPage(vm: AppViewModel, nav: NavHostController, page: String) {
     val m = rememberMoney(vm); val context = LocalContext.current
-    var edit by remember { mutableStateOf<LifeItem?>(null) }; var tx by remember { mutableStateOf<MoneyTx?>(null) }
+    var edit by rememberOpen(); var tx by rememberOpenTx()
     val fresh = when (page) {
         "Wallets" -> LifeItem(kind = LifeKind.WALLET, title = "", extra = m.wallets.firstOrNull()?.extra ?: "INR"); "Budgets" -> LifeItem(kind = LifeKind.BUDGET, title = "", tag = "MONTH")
         "Bills" -> LifeItem(kind = LifeKind.BILL, title = "", tag = "MONTHLY", day = LifeLogic.today()); "Subscriptions" -> LifeItem(kind = LifeKind.SUBSCRIPTION, title = "", tag = "MONTHLY", day = LifeLogic.today())
@@ -108,7 +109,7 @@ private fun Numbers(vararg n: Pair<String, String>, modifier: Modifier = Modifie
 
 @Composable
 private fun WalletsPage(vm: AppViewModel, m: MoneyData, onEdit: (LifeItem) -> Unit) {
-    var fix by remember { mutableStateOf<LifeItem?>(null) }; val (from, to) = LifeLogic.period("MONTH", LocalDate.now())
+    var fix by rememberOpen(); val (from, to) = LifeLogic.period("MONTH", LocalDate.now())
     Page {
         item(key = "total") { Numbers(cash(m.total) to "in all wallets that count") }
         items(m.wallets, key = { it.id }) { w ->
@@ -185,8 +186,8 @@ private fun SubscriptionsPage(vm: AppViewModel, m: MoneyData, onEdit: (LifeItem)
     Page {
         if (all.isEmpty()) item { Empty(Icons.Outlined.Autorenew, "No subscriptions yet", "Streaming, apps, gym, cloud storage: see what it all costs, and be told before each one renews or a free trial ends.", lookColor(6)) }
         if (live.isNotEmpty()) item(key = "sum") { MoneyCard(null, Modifier.appear(0)) { Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-            Row { Column(Modifier.weight(1f)) { Text(cash(counted(month)), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold); Text("a month for ${live.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Column(horizontalAlignment = Alignment.End) { Text(cash(month * 12), style = MaterialTheme.typography.titleLarge); Text("a year", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
-            if (live.size > 1) { Gap(12); PartsBar(topParts(live.map { it.title to LifeLogic.monthly(it) })) { LifeLogic.cash(it) } }
+            Row { Column(Modifier.weight(1f)) { Text(cash(counted(month)), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold); Text("a month, ${live.size} subscription${if (live.size == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Column(horizontalAlignment = Alignment.End) { Text(cash(month * 12), style = MaterialTheme.typography.titleLarge); Text("a year", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+            if (live.size > 1) { Gap(12); val hide = LocalHideMoney.current; PartsBar(topParts(live.map { it.title to LifeLogic.monthly(it) })) { if (hide) "\u2022\u2022\u2022\u2022" else LifeLogic.cash(it) } }
         } } }
         items(live, key = { it.id }) { x ->
             val paid = m.tx.filter { it.billId == x.id }.sumOf { it.amount }; val gap = (x.day ?: today) - today
@@ -225,7 +226,7 @@ private fun everyName(tag: String) = every.firstOrNull { it.first == tag }?.seco
 
 @Composable
 private fun DebtsPage(vm: AppViewModel, nav: NavHostController, m: MoneyData, onEdit: (LifeItem) -> Unit) {
-    val debts = m.items.filter { it.kind == LifeKind.DEBT }; var repay by remember { mutableStateOf<LifeItem?>(null) }
+    val debts = m.items.filter { it.kind == LifeKind.DEBT }; var repay by rememberOpen()
     fun open(tag: String) = debts.filter { it.tag == tag && !it.flag }
     Page {
         if (debts.isEmpty()) item { Empty(Icons.Outlined.Handshake, "Nobody owes anybody", "Write down money you lent or borrowed. Each repayment goes against it, and it stands on the person's page too.", lookColor(7)) }
@@ -281,6 +282,7 @@ private fun CategoriesPage(m: MoneyData, onEdit: (LifeItem) -> Unit) {
 private fun ReportsPage(vm: AppViewModel, nav: NavHostController, m: MoneyData, onEdit: (MoneyTx) -> Unit) {
     val job = rememberAiJob(vm); var advice by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf("MONTH") }; var anchorDay by rememberSaveable { mutableStateOf(LifeLogic.today()) }; var side by rememberSaveable { mutableStateOf(Tx.EXPENSE) }; var drill by rememberSaveable { mutableStateOf<String?>(null) }
+    FollowToday(anchorDay, { it.toEpochDay() }) { anchorDay = it }
     val anchor = LifeLogic.date(anchorDay); val (from, to) = LifeLogic.period(kind, anchor)
     val inRange = remember(m, from, to) { m.tx.filter { it.day in from..to } }; val income = LifeLogic.income(inRange, from, to); val total = LifeLogic.spent(inRange, null, from, to)
     val shift = { n: Long -> anchorDay = when (kind) { "WEEK" -> anchor.plusWeeks(n); "YEAR" -> anchor.plusYears(n); else -> anchor.withDayOfMonth(1).plusMonths(n) }.toEpochDay() }
@@ -361,10 +363,10 @@ fun Bar(fraction: Float, color: Color, modifier: Modifier = Modifier) {
 private fun MoneyItemDialog(vm: AppViewModel, item: LifeItem, m: MoneyData, isNew: Boolean, onTx: (MoneyTx) -> Unit, onDone: () -> Unit) {
     if (item.kind == LifeKind.CATEGORY) { CategoryEditor(vm, item, m.cats, isNew, onDone); return }
     val life = vm.app.life; val prefs = vm.app.prefs; val today = LifeLogic.today()
-    var title by remember { mutableStateOf(item.title) }; var amount by remember { mutableStateOf(if (item.amount != 0.0) LifeLogic.money(item.amount).replace(",", "") else "") }
-    var tag by remember { mutableStateOf(if (item.kind == LifeKind.WALLET && !isNew) MoneyLook.walletKind(item) else item.tag) }; var day by remember { mutableStateOf(item.day ?: today) }; var ref by remember { mutableStateOf(item.ref) }; var flag by remember { mutableStateOf(item.flag) }
-    var extra by remember { mutableStateOf(item.extra) }; var body by remember { mutableStateOf(item.body) }; var url by remember { mutableStateOf(item.url) }; var trial by remember { mutableStateOf(LifeLogic.trial(item)) }
-    var notice by remember { mutableStateOf(prefs.walletNotice == item.id) }; var open by remember { mutableStateOf("") }
+    var title by rememberSaveable { mutableStateOf(item.title) }; var amount by rememberSaveable { mutableStateOf(if (item.amount != 0.0) LifeLogic.money(item.amount).replace(",", "") else "") }
+    var tag by rememberSaveable { mutableStateOf(if (item.kind == LifeKind.WALLET && !isNew) MoneyLook.walletKind(item) else item.tag) }; var day by rememberSaveable { mutableStateOf(item.day ?: today) }; var ref by rememberSaveable { mutableStateOf(item.ref) }; var flag by rememberSaveable { mutableStateOf(item.flag) }
+    var extra by rememberSaveable { mutableStateOf(item.extra) }; var body by rememberSaveable { mutableStateOf(item.body) }; var url by rememberSaveable { mutableStateOf(item.url) }; var trial by rememberSaveable { mutableStateOf(LifeLogic.trial(item)) }
+    var notice by rememberSaveable { mutableStateOf(prefs.walletNotice == item.id) }; var open by rememberSaveable { mutableStateOf("") }
     val amt = LifeLogic.parseAmount(amount); val name = when (item.kind) { LifeKind.WALLET -> "wallet"; LifeKind.BUDGET -> "budget"; LifeKind.BILL -> "bill"; LifeKind.SUBSCRIPTION -> "subscription"; else -> "debt or loan" }
     val canSave = when (item.kind) { LifeKind.BUDGET -> amt != null && amt > 0; LifeKind.WALLET -> title.isNotBlank(); else -> title.isNotBlank() && amt != null && amt > 0 }
     val tint = when (item.kind) { LifeKind.BILL -> if (flag) moneyIn else lookColor(0); LifeKind.SUBSCRIPTION -> lookColor(6); LifeKind.DEBT -> if (tag == "OWE") chartOut else chartIn; LifeKind.WALLET -> walletColor(item.copy(title = title, tag = tag)); else -> LifeArea.MONEY.color }

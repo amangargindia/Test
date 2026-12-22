@@ -1,5 +1,7 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.BoxWithConstraints
 import app.focusproject.ui.appear
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -89,6 +91,7 @@ import java.time.format.DateTimeFormatter
 fun StatsScreen(vm: AppViewModel, nav: NavHostController) {
     var period by rememberSaveable { mutableStateOf(Period.WEEK) }
     var anchor by rememberSaveable { mutableStateOf(LocalDate.now()) }
+    app.focusproject.ui.FollowToday(anchor, { it }) { anchor = it }
     val project by vm.activeProject.collectAsStateWithLifecycle()
     val phase by vm.selectedPhase.collectAsStateWithLifecycle()
     val phases by vm.phases.collectAsStateWithLifecycle()
@@ -399,9 +402,12 @@ fun Heatmap(days: List<Pair<LocalDate, Long>>, color: Color, off: Set<LocalDate>
     val offset = first.dayOfWeek.value - 1
     val weeks = (days.size + offset + 6) / 7; val grow = app.focusproject.ui.grown(days.size)
     Card(Modifier.fillMaxWidth()) {
-        Box(Modifier.padding(16.dp).horizontalScroll(rememberScrollState())) {
-            Canvas(Modifier.width((weeks * 14).dp).height((7 * 14).dp)) {
-                val cell = 12.dp.toPx(); val step = 14.dp.toPx()
+        // A few weeks grow to fill the card; a year keeps small squares and scrolls, with today in view.
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(16.dp)) {
+            val side = ((maxWidth + 2.dp) / weeks).coerceIn(14.dp, 24.dp); val roll = rememberScrollState()
+            LaunchedEffect(roll.maxValue) { roll.scrollTo(roll.maxValue) }
+            Canvas(Modifier.horizontalScroll(roll).width(side * weeks).height(side * 7)) {
+                val step = side.toPx(); val cell = step - 2.dp.toPx()
                 days.forEachIndexed { i, (d, v) ->
                     val idx = i + offset
                     val x = (idx / 7) * step; val y = (idx % 7) * step

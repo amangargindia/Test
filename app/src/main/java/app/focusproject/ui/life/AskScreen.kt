@@ -75,7 +75,7 @@ fun AskScreen(vm: AppViewModel, nav: NavHostController, start: String = "") {
     var notes by remember { mutableStateOf(app.prefs.lifeAskNotes) }
     var hits by remember { mutableStateOf<List<LifeIndex.Hit>>(emptyList()) }; var looked by remember { mutableStateOf("") }
     var how by remember { mutableStateOf<Embeddings.State?>(null) }
-    var pay by remember { mutableStateOf<MoneyTx?>(null) }
+    var pay by rememberOpenTx()
     val list = rememberLazyListState()
     // By words at once; by meaning a moment later, when the typing rests.
     var slow by remember { mutableStateOf(false) }

@@ -1,5 +1,6 @@
 package app.focusproject.ui.life
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -89,24 +90,24 @@ import app.focusproject.ui.calendar.DayPicker
 internal fun TxDialog(vm: AppViewModel, existing: MoneyTx?, wallets: List<LifeItem>, cats: List<LifeItem>, defaultDay: Long? = null, person: String = "", startWallet: String? = null, onDone: () -> Unit) {
     val life = vm.app.life; val prefs = vm.app.prefs; val context = LocalContext.current; val focus = LocalFocusManager.current
     val all by life.tx.collectAsState(); val items by life.items.collectAsState(); val people = remember(items) { LifePeople.people(items) }
-    var kind by remember { mutableStateOf(existing?.kind ?: Tx.EXPENSE) }
-    var amount by remember { mutableStateOf(existing?.amount?.let { LifeLogic.money(it).replace(",", "") } ?: "") }
-    var wallet by remember { mutableStateOf(existing?.walletId ?: startWallet ?: prefs.moneyWallet.takeIf { id -> wallets.any { it.id == id } } ?: wallets.firstOrNull()?.id) }
-    var toWallet by remember { mutableStateOf(existing?.toWalletId) }
-    var cat by remember { mutableStateOf(existing?.categoryId) }
-    var day by remember { mutableStateOf(existing?.day ?: defaultDay ?: LifeLogic.today()) }
-    var note by remember { mutableStateOf(existing?.note.orEmpty().lines().filterNot { LifeText.isMedia(it) }.joinToString("\n").trim()) }
-    var photos by remember { mutableStateOf(LifeText.pictures(existing?.note.orEmpty())) }
-    var who by remember { mutableStateOf(existing?.person ?: person) }
-    var event by remember { mutableStateOf(existing?.eventTag ?: "") }
-    var excluded by remember { mutableStateOf(existing?.excluded ?: false) }
-    var avoidable by remember { mutableStateOf(existing?.avoidable ?: false) }
-    var waste by remember { mutableStateOf(existing?.waste ?: false) }
+    var kind by rememberSaveable { mutableStateOf(existing?.kind ?: Tx.EXPENSE) }
+    var amount by rememberSaveable { mutableStateOf(existing?.amount?.let { LifeLogic.money(it).replace(",", "") } ?: "") }
+    var wallet by rememberSaveable { mutableStateOf(existing?.walletId ?: startWallet ?: prefs.moneyWallet.takeIf { id -> wallets.any { it.id == id } } ?: wallets.firstOrNull()?.id) }
+    var toWallet by rememberSaveable { mutableStateOf(existing?.toWalletId) }
+    var cat by rememberSaveable { mutableStateOf(existing?.categoryId) }
+    var day by rememberSaveable { mutableStateOf(existing?.day ?: defaultDay ?: LifeLogic.today()) }
+    var note by rememberSaveable { mutableStateOf(existing?.note.orEmpty().lines().filterNot { LifeText.isMedia(it) }.joinToString("\n").trim()) }
+    var photos by rememberSaveable { mutableStateOf(LifeText.pictures(existing?.note.orEmpty())) }
+    var who by rememberSaveable { mutableStateOf(existing?.person ?: person) }
+    var event by rememberSaveable { mutableStateOf(existing?.eventTag ?: "") }
+    var excluded by rememberSaveable { mutableStateOf(existing?.excluded ?: false) }
+    var avoidable by rememberSaveable { mutableStateOf(existing?.avoidable ?: false) }
+    var waste by rememberSaveable { mutableStateOf(existing?.waste ?: false) }
     // Until a category is picked by hand, the one used before for the same words is filled in.
-    var picked by remember { mutableStateOf(existing != null) }
-    var keys by remember { mutableStateOf(existing == null) }
-    var more by remember { mutableStateOf(existing != null && (existing.eventTag.isNotBlank() || existing.excluded)) }
-    var open by remember { mutableStateOf("") }
+    var picked by rememberSaveable { mutableStateOf(existing != null) }
+    var keys by rememberSaveable { mutableStateOf(existing == null) }
+    var more by rememberSaveable { mutableStateOf(existing != null && (existing.eventTag.isNotBlank() || existing.excluded)) }
+    var open by rememberSaveable { mutableStateOf("") }
     val job = rememberAiJob(vm)
     val byId = remember(cats) { cats.associateBy { it.id } }
     val sum = MoneyMath.eval(amount)
@@ -119,7 +120,7 @@ internal fun TxDialog(vm: AppViewModel, existing: MoneyTx?, wallets: List<LifeIt
         if (d == null) { note = listOf(note, p).filter { it.isNotBlank() }.joinToString(" "); return }
         kind = d.kind; amount = LifeLogic.money(d.amount).replace(",", ""); note = d.note.replaceFirstChar { it.uppercase() }; day = d.day; wallet = d.walletId; if (d.person.isNotBlank()) who = d.person; d.categoryId?.let { cat = it; picked = true }
     }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(6)) { uris -> if (uris.isNotEmpty()) vm.run { photos = photos + uris.map { Attachments.importImage(context, it) } } }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(6)) { uris -> if (uris.isNotEmpty()) vm.run { uris.forEach { photos = photos + Attachments.importImage(context, it) } } }
     fun read(src: String) = job.start { ai ->
         val r = ai.receipt(Attachments.file(context, src) ?: error("The picture could not be read"), cats)
         if (r.amount > 0) amount = LifeLogic.money(r.amount).replace(",", ""); note = listOf(note, r.shop, r.lines).filter { it.isNotBlank() }.joinToString("\n"); day = r.day; r.category?.let { cat = it; picked = true }; kind = Tx.EXPENSE
@@ -178,7 +179,9 @@ internal fun TxDialog(vm: AppViewModel, existing: MoneyTx?, wallets: List<LifeIt
         if (job.busy) Text("Working", Modifier.padding(start = 60.dp), style = MaterialTheme.typography.bodySmall)
         else if (cat == null && note.isNotBlank() && kind != Tx.TRANSFER && app.focusproject.life.LifeAi(vm.app).ready) TextButton(onClick = { job.start { ai -> ai.category(LifeText.plain(note), sum ?: 0.0, kind, cats)?.let { cat = it.id; picked = true } ?: vm.toast("No category fits that note") } }, Modifier.padding(start = 48.dp)) { Text("Pick category with AI") }
         EditLine()
-        val names = who.split(',').map { it.trim().removePrefix("@") }.filter { it.isNotEmpty() }
+        // Whoever the note mentions is on this payment too, and on that person's page.
+        val said = remember(note, items) { if ('@' in note) LifePeople.find(note, LifePeople.people(items)).mapNotNull { it.person?.title } else emptyList() }
+        val names = (who.split(',').map { it.trim().removePrefix("@") }.filter { it.isNotEmpty() } + said).distinctBy { it.lowercase() }
         EditRow(Icons.Outlined.PersonOutline, "With", value = if (names.isEmpty()) "Nobody" else names.joinToString(", "), onClick = { focus.clearFocus(); open = "people" })
         EditLine()
         EditRow(Icons.Outlined.PhotoCamera, "Photo or receipt", value = if (photos.isEmpty()) "Add" else "${photos.size}", onClick = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
@@ -252,7 +255,7 @@ fun CategorySheet(vm: AppViewModel, cats: List<LifeItem>, kind: String, selected
     val own = remember(cats, kind) { cats.filter { it.tag == kind } }; val byId = remember(cats) { cats.associateBy { it.id } }
     var find by remember { mutableStateOf("") }
     var inside by remember { mutableStateOf(selected?.let { byId[it] }?.let { it.ref ?: it.id }?.takeIf { p -> own.any { it.ref == p } }) }
-    var making by remember { mutableStateOf<LifeItem?>(null) }
+    var making by rememberOpen()
     fun choose(c: LifeItem?) { onDismiss(); onPick(c) }
     Sheet(onDismiss) {
         Column {
@@ -290,8 +293,8 @@ fun CategorySheet(vm: AppViewModel, cats: List<LifeItem>, kind: String, selected
 @Composable
 fun CategoryEditor(vm: AppViewModel, item: LifeItem, cats: List<LifeItem>, isNew: Boolean, onDismiss: () -> Unit, onSaved: (LifeItem) -> Unit = {}) {
     val life = vm.app.life; val byId = remember(cats) { cats.associateBy { it.id } }
-    var name by remember { mutableStateOf(item.title) }; var type by remember { mutableStateOf(item.tag.ifBlank { Tx.EXPENSE }) }; var parent by remember { mutableStateOf(item.ref) }
-    var look by remember { mutableStateOf(MoneyLook.chosen(item.extra)) }; var open by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf(item.title) }; var type by rememberSaveable { mutableStateOf(item.tag.ifBlank { Tx.EXPENSE }) }; var parent by rememberSaveable { mutableStateOf(item.ref) }
+    var look by rememberSaveable { mutableStateOf(MoneyLook.chosen(item.extra)) }; var open by rememberSaveable { mutableStateOf("") }
     val made = item.copy(title = name.trim(), tag = type, ref = parent, extra = look?.let { MoneyLook.write(it) } ?: item.extra.takeUnless { it.startsWith("look:") }.orEmpty())
     val shown = MoneyLook.of(made, byId); val tint = lookColor(shown.color)
     val hasInside = cats.any { it.ref == item.id }

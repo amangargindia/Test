@@ -37,9 +37,11 @@ abstract class AppDatabase : RoomDatabase() {
         /**
          * Never use fallbackToDestructiveMigration: a missing migration must crash loudly
          * (and the pre-update snapshot restores the data) rather than silently wipe it.
+         * For the same reason a damaged file is reported to [onDamaged] and never deleted (see [Damage]).
          */
-        fun build(context: Context): AppDatabase =
+        fun build(context: Context, onDamaged: (String) -> Unit = {}): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, NAME)
+                .openHelperFactory(KeepsDamaged(onDamaged))
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                 .build()
     }

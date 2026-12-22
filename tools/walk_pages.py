@@ -79,7 +79,9 @@ def memory():
     for _ in range(2): sh(f"kill -10 {pid}"); time.sleep(2)  # Collects garbage.
     text = sh(f"dumpsys meminfo {APP}")
     find = lambda k: (re.search(k + r"\s*:?\s+(\d+)", text) or [0, "?"])[1]
-    return ", ".join(f"{k} {find(k)}" for k in ("TOTAL PSS", "Java Heap", "Native Heap", "Views", "ViewRootImpl", "Activities", "WebViews"))
+    # What native code has asked for and not given back; the size of its heap also counts holes, which come and go.
+    asked = (re.search(r"^\s*Native Heap(?:\s+\d+){6}\s+(\d+)", text, re.M) or [0, "?"])[1]
+    return ", ".join(f"{k} {find(k)}" for k in ("TOTAL PSS", "Java Heap", "Native Heap", "Views", "ViewRootImpl", "Activities", "WebViews")) + f", native in use {asked}"
 
 
 def main():

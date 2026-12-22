@@ -12,7 +12,7 @@ import java.time.YearMonth
  */
 object MoneyLook {
     /** [color] is a place in the chart palette, or -1 for grey. */
-    data class Look(val icon: String, val color: Int)
+    data class Look(val icon: String, val color: Int) : java.io.Serializable
 
     /** Every icon, its usual colour, and the words in a name that call for it. The first match wins. */
     val icons: List<Triple<String, Int, String>> = listOf(

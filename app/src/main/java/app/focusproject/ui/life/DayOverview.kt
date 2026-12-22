@@ -62,9 +62,9 @@ fun MoodRow(mood: Int, onPick: (Int) -> Unit) {
 /** A day from above: everything the app knows about it, put together by itself. Things can be added and ticked here too. */
 @Composable
 fun DayOverview(vm: AppViewModel, nav: NavHostController, f: DayFacts?, items: List<LifeItem>, day: Long, onOff: () -> Unit, onPhotos: (List<LifeItem>, Int) -> Unit, onWrite: () -> Unit) {
-    var newTx by remember { mutableStateOf(false) }
-    var editTx by remember { mutableStateOf<MoneyTx?>(null) }
-    var editTask by remember { mutableStateOf<LifeItem?>(null) }
+    var newTx by rememberSaveable { mutableStateOf(false) }
+    var editTx by rememberOpenTx()
+    var editTask by rememberOpen()
     val life = vm.app.life
     // Straight from where days off are kept, so a day that was just marked is not asked about again.
     val off = rememberOffDays(vm.app.prefs)[LifeLogic.date(day)]

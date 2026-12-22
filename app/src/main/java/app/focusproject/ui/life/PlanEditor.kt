@@ -1,5 +1,7 @@
 package app.focusproject.ui.life
 
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import app.focusproject.ui.theme.marker
 import android.content.Intent
 import android.net.Uri
@@ -74,6 +76,11 @@ class PlanDraft(val item: LifeItem, val exists: Boolean, defaults: LifePlan) {
     var body by mutableStateOf(item.body)
     var done by mutableStateOf(item.flag)
 
+    /** What was typed and chosen so far, and back: see [rememberOpen]. */
+    fun typed(): ArrayList<Any?> = arrayListOf(kind, title.text, reading, HashMap(set), hue, body, done)
+    @Suppress("UNCHECKED_CAST")
+    fun retype(l: List<Any?>) { kind = l[0] as String; title = (l[1] as String).let { TextFieldValue(it, TextRange(it.length)) }; reading = l[2] as Boolean; set.putAll(l[3] as Map<String, Any?>); hue = l[4] as Int; body = l[5] as String; done = l[6] as Boolean }
+
     val name get() = if (reading && plan.any) plan.title else title.text.trim()
     val canSave get() = name.isNotBlank()
     val state get() = listOf(kind, title.text, set.toMap(), hue, body, done)
@@ -85,15 +92,16 @@ class PlanDraft(val item: LifeItem, val exists: Boolean, defaults: LifePlan) {
 }
 
 @Composable
-private fun rememberDraft(vm: AppViewModel, item: LifeItem, all: List<LifeItem>): PlanDraft = remember {
-    val prefs = vm.app.prefs; val own = LifePlan.original(item, all); val exists = all.any { it.id == item.id }
-    PlanDraft(own.let { if (!exists && it.kind == LifeKind.EVENT && it.amount <= 0) it.copy(amount = prefs.eventMinutes.toDouble()) else it }, exists, LifePlan(remind = if (item.kind == LifeKind.EVENT && prefs.eventRemind >= 0) listOf(prefs.eventRemind) else emptyList()))
+private fun rememberDraft(vm: AppViewModel, item: LifeItem, all: List<LifeItem>): PlanDraft {
+    fun new(): PlanDraft { val prefs = vm.app.prefs; val own = LifePlan.original(item, all); val exists = all.any { it.id == item.id }
+        return PlanDraft(own.let { if (!exists && it.kind == LifeKind.EVENT && it.amount <= 0) it.copy(amount = prefs.eventMinutes.toDouble()) else it }, exists, LifePlan(remind = if (item.kind == LifeKind.EVENT && prefs.eventRemind >= 0) listOf(prefs.eventRemind) else emptyList())) }
+    return rememberSaveable(saver = Saver<PlanDraft, ArrayList<Any?>>({ it.typed() }, { l -> new().apply { retype(l) } })) { new() }
 }
 
 /** Opens the right editor: an event has a page of its own, a task comes up from the bottom. */
 @Composable
 fun PlanDialog(vm: AppViewModel, item: LifeItem, all: List<LifeItem>, onDone: () -> Unit) {
-    var full by remember { mutableStateOf(item.kind == LifeKind.EVENT) }
+    var full by rememberSaveable { mutableStateOf(item.kind == LifeKind.EVENT) }
     val d = rememberDraft(vm, item, all)
     if (full) EventPage(vm, d, item.day, all, onDone) else TaskSheet(vm, d, all, { full = true; d.kind = LifeKind.EVENT }, onDone)
 }
@@ -178,9 +186,9 @@ private fun overlaps(all: List<LifeItem>, id: String, day: Long, time: LocalTime
 
 @Composable
 private fun Reminders(d: PlanDraft, onAdd: () -> Unit) {
-    val list = d.remind
+    val whole = d.time == null; val list = d.remind.distinctBy { LifePlan.lead(it, whole) }
     if (list.isEmpty()) EditRow(Icons.Outlined.Notifications, "Add a reminder", onClick = onAdd) else {
-        list.forEachIndexed { i, m -> EditRow(if (i == 0) Icons.Outlined.Notifications else null, LifePlan.remindName(m)) { IconButton(onClick = { d.remind = list - m }) { Icon(Icons.Outlined.Close, "Remove this reminder", Modifier.size(20.dp)) } } }
+        list.forEachIndexed { i, m -> EditRow(if (i == 0) Icons.Outlined.Notifications else null, LifePlan.remindName(m, whole)) { IconButton(onClick = { d.remind = d.remind.filter { LifePlan.lead(it, whole) != LifePlan.lead(m, whole) } }) { Icon(Icons.Outlined.Close, "Remove this reminder", Modifier.size(20.dp)) } } }
         EditRow(null, "Add another", onClick = onAdd)
     }
 }
@@ -202,7 +210,7 @@ private fun TaskSheet(vm: AppViewModel, d: PlanDraft, all: List<LifeItem>, onFul
                 if (day != null) {
                     Little(Icons.Outlined.Schedule, time?.toString()?.take(5) ?: "Time", time != null) { pick = "time" }
                     Little(Icons.Outlined.Repeat, if (d.rule == "NONE") "Repeat" else LifePlan.ruleName(d.rule), d.rule != "NONE") { pick = "rule" }
-                    Little(Icons.Outlined.Notifications, d.remind.firstOrNull()?.let { LifePlan.remindName(it) } ?: "Remind me", d.remind.isNotEmpty()) { if (d.remind.isEmpty()) pick = "remind" else d.remind = emptyList() }
+                    Little(Icons.Outlined.Notifications, d.remind.firstOrNull()?.let { LifePlan.remindName(it, d.time == null) } ?: "Remind me", d.remind.isNotEmpty()) { if (d.remind.isEmpty()) pick = "remind" else d.remind = emptyList() }
                 }
             }
             AnimatedVisibility(more) { Writing(d.body, { d.body = it }, "Notes. Type @ to link people, tasks, habits, projects", minLines = 2, icon = Icons.AutoMirrored.Outlined.Notes) }
@@ -233,7 +241,7 @@ private fun PlanPickers(vm: AppViewModel, d: PlanDraft, pick: String, onClose: (
         "time" -> TimePick(time ?: nextHour(), onClose, "Start", clear = { d.time = null }) { d.time = it }
         "end" -> TimePick((time ?: nextHour()).plusMinutes(d.minutes.toLong()), onClose, "End") { e -> val s = (time ?: nextHour()).toSecondOfDay() / 60; d.minutes = (e.toSecondOfDay() / 60 - s).let { if (it <= 0) it + 1440 else it } }
         "length" -> ChoiceSheet("How long?", listOf(15, 30, 45, 60, 90, 120, 180, 240, 480).map { Choice("$it", LifeLogic.minutes(it.toLong())) }, "${d.minutes}", onClose) { d.minutes = it.toInt() }
-        "remind" -> ChoiceSheet("Remind me", listOf(0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080).map { Choice("$it", LifePlan.remindName(it)) }, null, onClose) { d.remind = (d.remind + it.toInt()).distinct().sorted() }
+        "remind" -> ChoiceSheet("Remind me", (if (time == null) listOf(0, 720, 1440, 2880, 10080) else listOf(0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080)).map { Choice("$it", LifePlan.remindName(it, time == null)) }, null, onClose) { d.remind = (d.remind + it.toInt()).distinct().sorted() }
         "rule" -> ChoiceSheet("Repeat", LifePlan.RULES.map { Choice(it.first, it.second) }, d.rule, onClose, footer = {
             Text("On these days", Modifier.padding(start = 24.dp, top = 10.dp), style = MaterialTheme.typography.labelLarge)
             val on = if (d.rule.startsWith("DAYS:")) d.rule.drop(5) else ""

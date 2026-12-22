@@ -132,9 +132,10 @@ private class ReportPage(
     private fun cover() {
         val own = listOfNotNull(if (focus > 0) "${LifeLogic.minutes(focus)} of study" + (if (one) "" else " on ${many(studied, "day")}") else null, if (done > 0) many(done, "task") + " finished" else null,
             if (entries.isNotEmpty() && !one) "${many(entries.size, "day")} written about" else null, if (parts.money && spent > 0) "${LifeLogic.cash(spent)} spent" else null)
+        val nothing = facts.sumOf { it.life.tasks.size }.let { if (it > 0) "${many(it, "plan")}, nothing recorded yet." else "Nothing is recorded for this $noun yet." }
         val chips = listOfNotNull(if (one) first.off?.let { "Day off: $it" } else if (offs.isNotEmpty()) many(offs.size, "day") + " off" else null, if (running) "Day $gone of ${facts.size}" else null, if (prev != null && !one) "Compared with " + (if (running) "the same days of " else "") + was else null)
         out.append("<div class='top'><p class='kick'>${when (kind) { "WEEK" -> "Weekly"; "MONTH" -> "Monthly"; "YEAR" -> "Yearly"; else -> "Daily" }} report</p><h1>${esc(label)}</h1>")
-        out.append("<p class='lead'>${esc(review?.headline?.ifBlank { null } ?: if (own.isEmpty()) "Nothing is recorded for this $noun yet." else own.joinToString(", ") + ".")}</p>")
+        out.append("<p class='lead'>${esc(review?.headline?.ifBlank { null } ?: if (own.isEmpty()) nothing else own.joinToString(", ") + ".")}</p>")
         review?.summary?.ifBlank { null }?.let { out.append("<p class='sum'>${esc(it)}</p>") }
         if (chips.isNotEmpty()) out.append("<div class='chips'>" + chips.joinToString("") { "<span>${esc(it)}</span>" } + "</div>")
         out.append("</div>")
@@ -180,7 +181,11 @@ private class ReportPage(
     private fun glance() {
         if (facts.all { it.isEmpty }) return
         when {
-            one -> section("cal", "clock", "The day from 0 to 24", whole = true) { box("", ReportArt.strip(first, full), "wide") }
+            // Study, plans and tracked time together; a very full day may go on to the next sheet.
+            one -> section("cal", "clock", "The day from 0 to 24", whole = first.blocks.size <= 20) {
+                box("", ReportArt.strip(first, full), "wide")
+                if (first.blocks.isNotEmpty()) box("", first.blocks.joinToString("", "<table class='list'>", "</table>") { "<tr><td class='t'>${ReportArt.hm(it.start)} to ${ReportArt.hm(it.end)}</td><td><i style='background:${hex(it.color)}'></i>${esc(LifeText.plain(it.title))}</td><td class='n'>${LifeLogic.minutes(it.focus.toLong())}</td></tr>" }, "wide long")
+            }
             week -> section("cal", "plans", "The week", whole = true) { box("", ReportArt.week(facts, full), "wide") }
             month -> section("cal", "plans", "The month at a glance", "Darker means more study. The face is how the day felt" + (if (offs.isNotEmpty()) ", and an outline marks a day off." else "."), whole = true) { box("", ReportArt.month(facts, today, full), "wide") }
             else -> {
@@ -221,7 +226,6 @@ private class ReportPage(
             if (month || year) { val h = hours(); box("When you study", ReportArt.hours(h) + strongest(h)) }
             val tasks = facts.flatMap { it.byTask }.groupBy { it.name }.map { (n, l) -> Piece(LifeText.plain(n), l.sumOf { it.minutes }.toDouble(), "var(--s1)") }.filter { it.value > 0 }.sortedByDescending { it.value }
             if (tasks.isNotEmpty() && !(one && tasks.size == 1)) box("Most time on", ReportArt.rows(tasks.take(8), unit = ::min))
-            if (one && first.blocks.isNotEmpty()) box("Hour by hour", first.blocks.joinToString("", "<table class='list'>", "</table>") { "<tr><td class='t'>${ReportArt.hm(it.start)} to ${ReportArt.hm(it.end)}</td><td><i style='background:${hex(it.color)}'></i>${esc(LifeText.plain(it.title))}</td><td class='n'>${LifeLogic.minutes(it.focus.toLong())}</td></tr>" }, "long")
             val logged = facts.flatMap { it.timeLogs }.groupBy { it.name }.map { (n, l) -> Piece(n, l.sumOf { it.minutes }.toDouble(), hex(l.first().color)) }.filter { it.value > 0 }.sortedByDescending { it.value }
             if (logged.isNotEmpty() && !one) box("Other time you tracked", ReportArt.rows(logged.take(8), unit = ::min))
             if (cards > 0 && !one) box("Flashcards", ReportArt.bars(groups.map { g -> val r = g.sumOf { it.cardsRight }; ReportArt.Col(name(g), listOf(r.toDouble() to "var(--s3)", (g.sumOf { it.cards } - r).toDouble() to "var(--s2)")) }, { "${it.toInt()}" }, every, 90.0) + ReportArt.legend(listOf("Remembered" to "var(--s3)", "Forgotten" to "var(--s2)")))

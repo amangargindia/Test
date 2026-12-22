@@ -1,5 +1,10 @@
 package app.focusproject.ui.life
 
+import app.focusproject.data.Repository
+import app.focusproject.data.MoneyTx
+import app.focusproject.data.LifeItem
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Star
@@ -37,14 +42,25 @@ import app.focusproject.ui.TextField
  * [FormDialog]. Neither can be lost by touching beside it: with changes made, leaving asks first.
  */
 
+/*
+ * What is open in an editor, and what has been typed in it so far (its fields are rememberSaveable), outlives the
+ * window: Android may take the app out of memory while the camera or another app is in front, and builds it again from
+ * this. The vault is the exception: its words are never written down anywhere but in the vault.
+ */
+private fun <T : Any> kept(of: kotlinx.serialization.KSerializer<T>) = androidx.compose.runtime.saveable.Saver<T?, String>({ v -> v?.let { Repository.json.encodeToString(of, it) } }, { runCatching { Repository.json.decodeFromString(of, it) }.getOrNull() })
+private val item = kept(LifeItem.serializer())
+private val payment = kept(MoneyTx.serializer())
+@Composable internal fun rememberOpen(): MutableState<LifeItem?> = rememberSaveable(stateSaver = item) { mutableStateOf(null) }
+@Composable internal fun rememberOpenTx(): MutableState<MoneyTx?> = rememberSaveable(stateSaver = payment) { mutableStateOf(null) }
+
 /** A full-screen editor: a cross, a name, and Save. [state] is everything that can be changed in it; when it differs from how it began, leaving asks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Editor(title: String, onDismiss: () -> Unit, onSave: () -> Unit, canSave: Boolean = true, confirm: String = "Save", state: Any? = null, tint: Color = MaterialTheme.colorScheme.primary, ground: Color = MaterialTheme.colorScheme.surface,
            scroll: Boolean = true, actions: @Composable RowScope.() -> Unit = {}, bottom: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
-    val first = remember { state }
+    val first = rememberSaveable { state.hashCode() }
     var leaving by remember { mutableStateOf(false) }
-    val leave = { if (state != first) leaving = true else onDismiss() }
+    val leave = { if (state.hashCode() != first) leaving = true else onDismiss() }
     FullPage(leave) {
         BackHandler { leave() }
         Scaffold(containerColor = ground, topBar = {

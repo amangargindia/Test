@@ -64,8 +64,12 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
     /** Break segments whose "break is over" alert was already shown in this process. */
     val breakOverAnnounced: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
 
-    /** Set when the startup check finds a problem; the UI then shows the recovery screen. */
+    /**
+     * What was wrong with the database file that was put aside; the recovery page shows until a backup was chosen. The new
+     * file is still empty then, so nothing may make a backup of it or sync it.
+     */
     var startupProblem by mutableStateOf<String?>(null); private set
+    private val damage by lazy { app.focusproject.data.Damage(this) }
 
     /** Says when something was written to one of [tables], at once and after each change. What listens then reads only the few rows it needs. */
     fun tables(vararg tables: String) = db.invalidationTracker.createFlow(*tables).conflate()
@@ -91,7 +95,8 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         shared("")
         app.focusproject.data.BreakReasons.init(prefs)
         BackupManager.preUpdateCopy(this, prefs)
-        db = AppDatabase.build(this)
+        startupProblem = damage.putAside()
+        db = AppDatabase.build(this) { damaged(it) }
         repo = Repository(db).also { r -> r.deviceId = prefs.deviceId; r.fsrsParams = { prefs.fsrsParams() } }
         repo.onRestoreOther = { trashBox.restore(it) }
         repo.pulse = object : Repository.Pulse {
@@ -110,11 +115,15 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         app.focusproject.addons.AddOns.all.forEach { it.start(this) }
 
         createChannels()
-        Housekeeping.start(this)
-        drive.schedule()
-        cloud.schedule()
-        app.focusproject.reminders.DueReminders.schedule(this)
-        app.focusproject.life.LifeReminderService.schedule(this)
+        // Alarms and jobs for later. Setting them asks the phone's own services a dozen times, so not on the thread that draws.
+        appScope.launch {
+            Housekeeping.start(this@FocusApp)
+            drive.schedule()
+            cloud.schedule()
+            app.focusproject.reminders.DueReminders.schedule(this@FocusApp)
+            app.focusproject.life.LifeReminderService.schedule(this@FocusApp)
+            WidgetUpdater.start(this@FocusApp)
+        }
         appScope.launch {
             val currency = tables("life_items").map { db.life().firstCurrency().orEmpty() }.distinctUntilChanged()
             kotlinx.coroutines.flow.combine(currency, prefs.changes) { c, _ -> c }.collect { shared(it) }
@@ -125,22 +134,24 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
 
         appScope.launch {
             // Android starts Focus for an alarm, a widget or a job far more often than anyone opens it: only what those need happens here.
-            val versionChanged = prefs.lastVersionCode != BuildConfig.VERSION_CODE
-            if (versionChanged) {
-                if (!healthy()) return@launch
-                if (prefs.lastVersionCode != 0) backup.backup(BackupManager.KIND_PRE_UPDATE)
-                prefs.lastVersionCode = BuildConfig.VERSION_CODE
-            }
             timer.restoreAfterProcessStart()
             if (prefs.calendarId >= 0 && repo.dao.segmentsToSync().isNotEmpty()) calendar.requestSync()
             if (prefs.apiEnabled) app.focusproject.api.ApiService.sync(this@FocusApp)
         }
-        WidgetUpdater.start(this)
+        // The first start of a new version: the file is read through and backed up, once the first page is drawn. (The raw file was put aside before it was opened.)
+        if (prefs.lastVersionCode != BuildConfig.VERSION_CODE) appScope.launch {
+            if (prefs.lastVersionCode != 0) Awake.calm()
+            if (!healthy()) return@launch
+            prefs.checkedAt = System.currentTimeMillis()
+            if (prefs.lastVersionCode != 0) backup.backup(BackupManager.KIND_PRE_UPDATE)
+            prefs.lastVersionCode = BuildConfig.VERSION_CODE
+        }
         // Settings go into the Drive backup too. Only a real change counts, not the notes the jobs keep about themselves.
         appScope.launch { prefs.changes.drop(1).debounce(3_000).collect { runCatching { if (changes.settings(prefs.exportAll().toString())) WidgetUpdater.request(this@FocusApp, setOf(WidgetUpdater.LOOK)) } } }
         appScope.launch {
             var opened = false
             Awake.app.collectLatest { open ->
+                if (open && damage.isFound) app.focusproject.data.Damage.startAgain(this@FocusApp)
                 if (open) { if (!opened) { opened = true; firstScreen() } }
                 else if (opened) { delay(1_200); appScope.launch { leftScreen() }; delay(5 * 60_000L); free() }
             }
@@ -149,19 +160,29 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         if (prefs.lifeBall) app.focusproject.bubble.LifeBallService.start(this)
     }
 
-    /** False when the database is damaged; the recovery page then shows. */
-    private suspend fun healthy(): Boolean {
+    /** Reads the whole database file once through. False when it is damaged: Focus then starts again with the recovery page. */
+    suspend fun healthy(): Boolean {
         val problem = runCatching { backup.integrityCheck() }.getOrElse { it.message ?: "Database could not be opened" }
-        if (problem != null) startupProblem = problem
+        if (problem != null) damaged(problem)
         return problem == null
     }
+
+    /** Called from whatever was reading at that moment. Out of sight nothing is restarted: the file is put aside when Focus is next started or opened. */
+    private fun damaged(what: String) {
+        if (damage.isFound) return
+        damage.found(what)
+        if (Awake.app.value) android.os.Handler(android.os.Looper.getMainLooper()).post { app.focusproject.data.Damage.startAgain(this) }
+    }
+
+    /** A backup is in the new database now, or it is to stay empty: Focus goes on as always. */
+    fun recovered() { damage.over(); startupProblem = null; changed(Changes.STUDY, Changes.NOTES, Changes.LIFE) }
 
     /** Focus is on screen for the first time since it was started: the heavier preparations, which no alarm or widget needs. */
     private fun firstScreen() {
         // The maths fonts, off the main thread, so the first formula draws without a pause.
         Thread({ runCatching { app.focusproject.ui.MathRender.init(this) } }, "math-fonts").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
         appScope.launch {
-            if (!healthy()) return@launch
+            if (startupProblem != null) return@launch
             runCatching { repo.convertCardsToFsrs() }
             if (prefs.shrinkFrom == 0L) prefs.shrinkFrom = System.currentTimeMillis()
             runCatching { app.focusproject.notes.Shrink.run { if (working.value.isEmpty()) tidy(this@FocusApp); if (prefs.shrinkQueue.isNotBlank()) goOn(this@FocusApp) } }

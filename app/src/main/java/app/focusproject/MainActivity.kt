@@ -1,8 +1,8 @@
 package app.focusproject
 
+import app.focusproject.ui.SteadyActivity
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import android.content.res.Configuration
@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
 import app.focusproject.ui.AppRoot
 import app.focusproject.ui.theme.FocusTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : SteadyActivity() {
     /** Request coming from the notification: open the timer, optionally with resume or end. */
     data class TimerRequest(val resume: Boolean, val end: Boolean, val nonce: Long = System.nanoTime())
 
@@ -34,7 +34,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handle(intent)
+        // Built again by Android, or opened from the list of recent apps, it still carries what it was first opened for:
+        // that was done then, and doing it again would jump to a widget's page out of nowhere.
+        if (savedInstanceState == null && (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) handle(intent)
         app.focusproject.addons.AddOns.pin(this)
         windowed.value = app.focusproject.strict.StrictLock.of(this).active && (isInMultiWindowMode || isInPictureInPictureMode)
         setContent {
@@ -48,6 +50,15 @@ class MainActivity : ComponentActivity() {
                 } else AppRoot(this)
             }
         }
+    }
+
+    /**
+     * Turning the phone, dark mode in the evening or a larger font do not build the window again (see the manifest):
+     * everything on it follows by itself, and nothing half written is lost. Only the icons of the status bar are asked for here.
+     */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        enableEdgeToEdge()
     }
 
     /** True while a focus lock runs and Focus is in a pop-up, split screen or picture in picture. */

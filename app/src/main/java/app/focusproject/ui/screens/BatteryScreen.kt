@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.openFirst
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -105,7 +106,7 @@ fun BatteryScreen(vm: AppViewModel, nav: NavHostController) {
                     Line("Study bubble", "A small window over other apps. It moves only while a session runs and the screen is on.", prefs.bubble) { on -> prefs.bubble = on; if (on) BubbleService.start(context) else BubbleService.stop(context) }
                     HorizontalDivider()
                     Line("Life ball", "A still picture over other apps: it costs memory, hardly any battery.", prefs.lifeBall) { on ->
-                        if (on && !LifeBallService.canShow(context)) context.startActivity(LifeBallService.permissionIntent(context))
+                        if (on && !LifeBallService.canShow(context)) context.openFirst(LifeBallService.permissionIntent(context))
                         prefs.lifeBall = on; if (on) LifeBallService.start(context) else LifeBallService.stop(context)
                     }
                     HorizontalDivider()

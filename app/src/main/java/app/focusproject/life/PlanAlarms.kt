@@ -32,7 +32,7 @@ object PlanAlarms {
             val day = i.day ?: return@flatMap emptyList()
             // An all-day plan is reminded of from nine in the morning.
             val start = i.at ?: (LifeLogic.startOf(day) + 9 * 3_600_000L)
-            LifePlan.of(i).remind.map { Due(start - it * 60_000L, i, it) }
+            LifePlan.of(i).remind.map { Due(start - LifePlan.lead(it, i.at == null) * 60_000L, i, it) }.distinctBy { it.at }
         }.filter { it.at in (from + 1)..to }.sortedBy { it.at }
     }
 

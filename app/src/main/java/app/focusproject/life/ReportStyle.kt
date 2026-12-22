@@ -73,7 +73,7 @@ section{border-radius:0;padding:12px 0 6px;margin:0 0 6px;border-top:2px solid v
 .grid{grid-template-columns:1fr 1fr;grid-auto-flow:row dense;gap:2px 26px}.box{padding-top:10px}.say{font-size:9pt}h3{font-size:9.5pt}h4{font-size:9pt}.rows .n,.t{font-size:9pt}.trio{grid-template-columns:repeat(3,1fr);gap:10px}.trio>div,.moment,.call{border-radius:8px;padding:9px 12px}.trio .pt{font-size:9pt}
 td{padding-top:3px;padding-bottom:3px}.list td{padding-top:4px;padding-bottom:4px}.photos{grid-template-columns:repeat(4,1fr)}.photos.few{grid-template-columns:repeat(3,1fr)}figure img{border-radius:6px}.months{grid-template-columns:repeat(6,1fr)}blockquote{font-size:10.5pt}.words,.cols{columns:2;column-gap:26px}.words.one{columns:1}.grp{break-inside:avoid}.grp:first-child h4{margin-top:0}
 footer{padding-top:8px}}
-@supports not (aspect-ratio:1){.hd>*+*,h2>*+*,h3>svg+*,.day>*+*,.pie>*+*,.moment>*+*,.rings>div>*+*,.key>*+*{margin-left:8px}.chips>*,.legend>*,.rings>*,.nums>*{margin-right:14px;margin-bottom:4px}figure img{height:150px}}
+@supports not (aspect-ratio:1){.hd>*+*,.pie>*+*,.moment>*+*,.rings>div>*+*{margin-left:8px}h2>.dot,h3>svg,.day>svg{margin-right:8px}.key svg{margin:0 2px}.chips>*,.legend>*,.rings>*,.nums>*{margin-right:14px;margin-bottom:4px}figure img{height:150px}}
 @media print{@supports not (aspect-ratio:1){.grid{display:block;columns:2;column-gap:26px}.wide{column-span:all}}}
 </style></head><body>$body</body></html>"""
 }

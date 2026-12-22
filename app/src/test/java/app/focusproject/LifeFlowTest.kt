@@ -99,6 +99,14 @@ class LifeFlowTogetherTest : LifeFlowBase() {
     @Test fun studyAndLifeAreOneApp() { start(); together() }
 }
 
+/** Android builds the window again (out of memory while the camera was in front, another language): nothing half written is lost, and nothing is done twice. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34])
+class LifeFlowKeptTest : LifeFlowBase() {
+    @Test fun halfWrittenThingsAreStillThere() { start(); kept() }
+}
+
 @OptIn(ExperimentalTestApi::class)
 abstract class LifeFlowBase {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
@@ -159,7 +167,7 @@ abstract class LifeFlowBase {
         val time = app.life.items.value.first { it.kind == LifeKind.TRACKER && it.tag == "TIME" }.id; val war = app.life.items.value.first { it.kind == LifeKind.BADHABIT }.id
         val pages = listOf(
             "life/entry/today" to "Woke up early", "life/day/today" to "things done", "life/person/$asha" to "Asha Rao", "life/tracker/$time" to "Reading", "life/war/$war" to "Sugar",
-            "life/journal" to "days in a row", "life/journal?tab=Entries&q=morning" to "Woke up early", "life/journal?tab=People" to "Asha Rao", "life/journal?tab=Photos" to "By month", "life/journal?tab=Books" to "Dune", "life/journal?tab=Quotes" to "Stay hungry", "life/journal?tab=Lists" to "Shopping", "life/journal?tab=Lists&q=Shopping" to "Milk", "life/journal?tab=Collections" to "A good read",
+            "life/journal" to "in a row", "life/journal?tab=Entries&q=morning" to "Woke up early", "life/journal?tab=People" to "Asha Rao", "life/journal?tab=Photos" to "By month", "life/journal?tab=Books" to "Dune", "life/journal?tab=Quotes" to "Stay hungry", "life/journal?tab=Lists" to "Shopping", "life/journal?tab=Lists&q=Shopping" to "Milk", "life/journal?tab=Collections" to "A good read",
             "life/item/${of(LifeKind.BOOK)}" to "Read so far", "life/item/${of(LifeKind.QUOTE)}" to "Share as a picture", "life/item/${of(LifeKind.FIND)}" to "What it says", "life/photos?at=att:test1.jpg" to "of 9",
             "life/money" to "Total balance", "life/money?tab=Transactions" to "Dinner out", "life/money?tab=Reports" to "Food", "life/money?tab=Budgets" to "Budget", "life/money?tab=Subscriptions" to "Music", "life/money?tab=Bills" to "Rent", "life/money?tab=Debts" to "Asha Rao", "life/money?tab=Wallets" to "Cash", "life/money?tab=Categories" to "Food",
             "life/habits?tab=Trackers" to "Reading", "life/habits?tab=War%20mode" to "Sugar", "life/habits?tab=Goals" to "Run 10 km",
@@ -206,6 +214,30 @@ abstract class LifeFlowBase {
         // Closing Life brings back Stats, as it was.
         rule.onAllNodesWithContentDescription("Close Life").fetchSemanticsNodes().isNotEmpty().let { if (it) rule.onAllNodesWithContentDescription("Close Life").onFirst().performClick() else rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() } }
         waitText("Statistics"); shot("stats-again")
+    }
+
+    protected fun kept() {
+        fun again() { rule.activityRule.scenario.recreate(); rule.waitForIdle(); Thread.sleep(200); rule.waitForIdle() }
+        val today = LifeLogic.today()
+        // A plan: the sentence, and what was chosen by hand.
+        go("life/calendar?add=1"); rule.waitUntil(20_000) { rule.onAllNodes(androidx.compose.ui.test.hasTestTag("plan title")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodes(androidx.compose.ui.test.hasTestTag("plan title")).onFirst().performTextInput("Piano lesson tomorrow at 5 pm"); rule.waitForIdle(); again()
+        waitText("Piano lesson tomorrow at 5 pm"); shot("kept-plan"); rule.onAllNodesWithText("Save").onFirst().performClick(); rule.waitForIdle()
+        rule.waitUntil(20_000) { app.life.items.value.any { it.kind == LifeKind.EVENT && it.title == "Piano lesson" && it.day == today + 1 } }
+
+        // A payment, with its amount, its note and what it was marked as.
+        go("life/money?add=1"); waitText("New transaction"); click("7"); click("5"); type("Note, @", "Taxi with @Asha Rao")
+        rule.onAllNodesWithText("Avoidable").onLast().performScrollTo().performClick(); rule.waitForIdle(); again()
+        waitText("New transaction"); waitText("Taxi with @Asha Rao"); shot("kept-payment"); click("Save"); gone("New transaction")
+        rule.waitUntil(20_000) { app.life.tx.value.any { it.amount == 75.0 && it.avoidable && "Taxi" in it.note } }
+
+        // A quote; leaving it still asks first.
+        go("life/journal?tab=Quotes&add=1"); waitText("New quote"); rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Little by little"); rule.waitForIdle(); again(); waitText("Little by little")
+        rule.onAllNodesWithContentDescription("Cancel").onLast().performClick(); waitText("Leave without saving?"); click("Leave"); gone("New quote")
+
+        // The page a widget asked for was opened once: a window built again stays where it is.
+        go("home"); rule.runOnUiThread { rule.activity.intent.putExtra(MainActivity.EXTRA_ROUTE, "life/money") }; again()
+        assertEquals(null, rule.activity.routeRequest.value); assertTrue(rule.onAllNodesWithText("Total balance").fetchSemanticsNodes().isEmpty())
     }
 
     protected fun together() {

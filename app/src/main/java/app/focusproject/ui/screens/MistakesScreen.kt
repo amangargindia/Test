@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import app.focusproject.data.unlessCancelled
 import app.focusproject.ui.ConfirmDelete
@@ -168,7 +169,7 @@ fun MistakeDialog(vm: AppViewModel, existing: Mistake?, projectId: String, prese
         runCatching { Attachments.importImage(context, uri) }.unlessCancelled().onSuccess { pictures = pictures + it }.onFailure { vm.toast(it.message ?: "The picture could not be added") }
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris -> uris.forEach { addPicture(it) } }
-    var cameraUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var cameraUri by rememberSaveable { mutableStateOf<android.net.Uri?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) cameraUri?.let { addPicture(it) } }
     var lesson by remember { mutableStateOf(existing?.lesson ?: "") }
     var taskId by remember { mutableStateOf(existing?.taskId ?: presetTask) }

@@ -168,6 +168,6 @@ object LifeWhen {
     fun say(p: Plan): String = listOfNotNull(
         p.day?.let { LifeLogic.dayLabel(it) + (p.endDay?.let { e -> " to " + LifeLogic.dayLabel(e) } ?: "") },
         p.time?.let { t -> "$t" + (p.minutes?.let { " to ${t.plusMinutes(it.toLong())}" } ?: "") } ?: p.minutes?.let { LifeLogic.minutes(it.toLong()) },
-        p.rule?.let { LifePlan.ruleName(it).lowercase() + (p.until?.let { u -> " until " + LifeLogic.dayLabel(u) } ?: "") }, p.place.takeIf { it.isNotBlank() }, p.remind?.let { "reminder " + LifePlan.remindName(it).lowercase() },
+        p.rule?.let { LifePlan.ruleName(it).lowercase() + (p.until?.let { u -> " until " + LifeLogic.dayLabel(u) } ?: "") }, p.place.takeIf { it.isNotBlank() }, p.remind?.let { "reminder " + LifePlan.remindName(it, p.time == null && p.day != null).lowercase() },
     ).joinToString("  ·  ")
 }

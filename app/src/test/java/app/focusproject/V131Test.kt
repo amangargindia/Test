@@ -1,5 +1,15 @@
 package app.focusproject
 
+import app.focusproject.notes.Attachments
+import android.view.KeyEvent
+import app.focusproject.bubble.BackFrame
+import org.robolectric.shadows.ShadowToast
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.Robolectric
+import android.content.Intent
+import androidx.activity.result.contract.ActivityResultContracts
+import app.focusproject.ui.openFirst
+import app.focusproject.ui.SteadyActivity
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -101,6 +111,9 @@ class V131Test {
         assertEquals(listOf("Run" to at(day, 6, 45), "Meeting" to at(day, 9), "Holiday" to at(day, 9), "Meeting" to at(day, 9, 50)), l.map { it.item.title to it.at }.sortedWith(compareBy({ it.second }, { it.first != "Meeting" })))
         val (a, b) = at(day, 8) to at(day, 9, 30); val all = PlanAlarms.due(listOf(meet, daily), at(day, 0), at(day + 2, 0))
         assertEquals("cut anywhere, none is lost and none comes twice", all, PlanAlarms.due(listOf(meet, daily), at(day, 0), a) + PlanAlarms.due(listOf(meet, daily), a, b) + PlanAlarms.due(listOf(meet, daily), b, at(day + 2, 0)))
+        val trip = event(day, p = LifePlan(remind = listOf(10, 720)), title = "Trip")
+        assertEquals("a few minutes before mean nothing for a whole day", listOf(at(day - 1, 21), at(day, 9)), PlanAlarms.due(listOf(trip), at(day - 1, 0), at(day + 1, 0)).map { it.at })
+        assertEquals(listOf("On the day, 09:00", "The day before, 21:00", "The day before, 09:00", "7 days before, 09:00"), listOf(10, 720, 1440, 10080).map { LifePlan.remindName(it, true) })
         assertEquals("a day before, for a plan a week away", at(day - 1, 10), PlanAlarms.due(listOf(event(day, 10, p = LifePlan(remind = listOf(1440)))), at(day - 2, 0), at(day - 1, 12)).single().at)
     }
 
@@ -324,4 +337,40 @@ class V131Test {
         val w = FocusFacts.window(today); val f = FocusFacts.of(rows.filter { it.startedAt < w.to && it.endedAt!! > w.from }, rows.map { FocusSpan(it.startedAt, it.endedAt) }, w, emptySet(), now); val whole = Stats.compute(rows, emptyList(), emptyMap(), Stats.window(Period.DAY, today), now)
         assertEquals(FocusFacts.DAYS, f.days.size); assertEquals(today, f.days.last().first); assertEquals(whole.focusMs, f.todayMs); assertEquals(Stats.streaks(rows, today, now).first, f.streak)
     }
+
+    @Test fun backClosesTheOpenBallAndIsLeftToTheAppBelowOtherwise() {
+        var open = true; var closed = 0; val f = BackFrame(app, { open }) { closed++; open = false }
+        fun back(what: Int) = f.dispatchKeyEvent(KeyEvent(what, KeyEvent.KEYCODE_BACK))
+        assertTrue(back(KeyEvent.ACTION_DOWN)); assertEquals("on letting go, as everywhere", 0, closed); assertTrue(back(KeyEvent.ACTION_UP)); assertEquals(1, closed)
+        assertFalse(back(KeyEvent.ACTION_DOWN)); assertFalse(back(KeyEvent.ACTION_UP)); assertEquals(1, closed)
+        // In a window: it asks when it opens and stops asking when it closes, as often as wanted.
+        val c = Robolectric.buildActivity(android.app.Activity::class.java).setup(); c.get().setContentView(f); shadowOf(android.os.Looper.getMainLooper()).idle()
+        repeat(3) { open = !open; f.listen() }; c.pause().stop().destroy()
+    }
+
+    @Test fun aFullPhoneLeavesNoHalfOfAPicture() {
+        val f = File(app.cacheDir, "new.jpg"); fun fails(write: (java.io.OutputStream) -> Boolean) = runCatching { Attachments.whole(f, write) }.exceptionOrNull()?.message
+        // Android's picture writer answers false; a plain copy throws.
+        assertEquals("There is not enough free space on this phone", fails { it.write(ByteArray(500)); false }); assertFalse(f.exists())
+        assertEquals("ENOSPC", fails { it.write(ByteArray(500)); throw java.io.IOException("ENOSPC") }); assertFalse(f.exists())
+        assertNull(fails { it.write(ByteArray(500)); true }); assertEquals(500, f.length())
+    }
+
+    @Test fun aPhoneWithoutAFileAppOrACameraSaysSo() {
+        shadowOf(app as android.app.Application).checkActivities(true)
+        val a = Robolectric.buildActivity(PickActivity::class.java).setup().get(); fun idle() = shadowOf(android.os.Looper.getMainLooper()).idle()
+        a.pick.launch(null); idle(); assertEquals("It is as if the person had gone back", listOf<Any?>(null), a.got); assertTrue(ShadowToast.getTextOfLatestToast().contains("No app for files"))
+        a.pick.launch(null); idle(); assertEquals("And can be asked again", listOf<Any?>(null, null), a.got)
+        a.camera.launch(android.net.Uri.parse("content://x/y")); idle(); assertEquals(false, a.got.last()); assertTrue(ShadowToast.getTextOfLatestToast().contains("camera"))
+        // Whoever has another way still gets to know.
+        for (i in listOf<() -> Unit>({ a.admin.launch(Intent("no.such").putExtra(SteadyActivity.OWN_WAY, true)) }, { a.startActivity(Intent("no.such")) })) assertTrue(runCatching { i() }.exceptionOrNull() is android.content.ActivityNotFoundException)
+        assertFalse(a.openFirst(Intent("no.such"), Intent("no.such.either"))); assertTrue(a.openFirst(Intent("no.such"), Intent(a, MainActivity::class.java)))
+    }
+}
+
+class PickActivity : SteadyActivity() {
+    val got = mutableListOf<Any?>()
+    val pick = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { got += it }
+    val camera = registerForActivityResult(ActivityResultContracts.TakePicture()) { got += it }
+    val admin = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { got += it }
 }

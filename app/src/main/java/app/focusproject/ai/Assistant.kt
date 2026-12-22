@@ -85,7 +85,8 @@ class AssistantPrefs(context: Context) {
  * (plus read-only SQL over every table) and acts through the same command layer as the UI. Every tool it runs
  * is written to the assistant log; every change is also in the event log with source "ai".
  */
-class Assistant(private val app: FocusApp, private val actions: Actions = Actions(app)) {
+class Assistant(private val app: FocusApp, given: Actions? = null) {
+    private val actions by lazy { given ?: Actions(app) }
     val settings = AiSettings(app)
     val prefs = AssistantPrefs(app)
     private val dao get() = app.repo.dao
