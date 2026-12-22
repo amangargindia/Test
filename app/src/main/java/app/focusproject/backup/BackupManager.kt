@@ -94,7 +94,7 @@ class BackupManager(
         "sources" to File(context.filesDir, "sources"),
         "recordings" to File(context.filesDir, "recordings"),
         "life-docs" to File(context.filesDir, "life-docs"),
-    )
+    ) + app.focusproject.addons.AddOns.files(context).toList()
 
     private fun subdir(parent: DocumentFile, name: String): DocumentFile? =
         children(parent).firstOrNull { it.name == name && it.dir }?.let { DocumentFile.fromTreeUri(context, it.uri) } ?: parent.createDirectory(name)
@@ -138,10 +138,12 @@ class BackupManager(
     }
 
     /** Brings back attachments, sources and recordings from the backup folder that this phone does not have. Returns how many. */
-    suspend fun restoreFiles(): Int = withContext(Dispatchers.IO) {
-        val dir = folder() ?: return@withContext 0
+    suspend fun restoreFiles(): Int = withContext(Dispatchers.IO) { app.focusproject.addons.AddOns.restoring { bringFiles() } }
+
+    private fun bringFiles(): Int {
+        val dir = folder() ?: return 0
         fun find(d: DocumentFile, name: String) = children(d).firstOrNull { it.name == name && it.dir }?.let { DocumentFile.fromTreeUri(context, it.uri) }
-        val root = find(dir, FILES_DIR) ?: return@withContext 0
+        val root = find(dir, FILES_DIR) ?: return 0
         var n = 0
         fun walk(d: DocumentFile, into: File) {
             for (c in children(d)) {
@@ -157,7 +159,7 @@ class BackupManager(
             }
         }
         for ((name, local) in fileRoots()) find(root, name)?.let { local.mkdirs(); walk(it, local) }
-        n
+        return n
     }
 
     /** Writes a full copy to a document the user picked, for example in Google Drive. */

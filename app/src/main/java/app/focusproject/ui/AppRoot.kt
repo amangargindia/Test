@@ -1,6 +1,9 @@
 package app.focusproject.ui
 
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.navigationBarsPadding
+import app.focusproject.addons.AddOn
+import app.focusproject.addons.AddOns
 import app.focusproject.data.Repository.EarnedReward
 import app.focusproject.ui.life.LifeLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -187,19 +190,23 @@ fun AppRoot(activity: MainActivity) {
 
     // Notification taps open the timer.
     LaunchedEffect(request) {
-        if (request != null && vm.repo.dao.runningSession() != null && route != Routes.TIMER) nav.navigate(Routes.TIMER)
+        if (request != null && vm.repo.dao.runningSession() != null) { AddOns.hide(); if (route != Routes.TIMER) nav.navigate(Routes.TIMER) }
     }
     // Widget taps open a screen.
     val routeRequest = activity.routeRequest.value
     LaunchedEffect(routeRequest) {
         val r = routeRequest ?: return@LaunchedEffect
         if (!app.prefs.onboardingDone) return@LaunchedEffect
+        if (r.route.startsWith(AddOns.ROUTE)) { vm.closeLife(); AddOns.follow(r.route); return@LaunchedEffect }
+        AddOns.hide()
         if (r.route.startsWith("life")) vm.openLife(r.route)
         else if (r.route.startsWith("start/") && vm.repo.dao.runningSession() != null) nav.navigate(Routes.TIMER)
         else nav.navigate(r.route) { launchSingleTop = true }
     }
     // Life lies on top of this screen; going anywhere else on the study side puts it away.
     val lifeOpen by vm.life.collectAsStateWithLifecycle()
+    // So does an add-on, a project with an interface of its own.
+    val addOn = AddOns.all.firstOrNull { it.open.collectAsStateWithLifecycle().value && app.prefs.onboardingDone }
     LaunchedEffect(Unit) { vm.appRoutes.collect { nav.navigate(it) { launchSingleTop = true } } }
     androidx.compose.runtime.DisposableEffect(nav) {
         var first = true
@@ -207,6 +214,8 @@ fun AppRoot(activity: MainActivity) {
             // A review that opens by itself waits underneath; it does not shut what is being written in Life.
             if (!first && d.route?.startsWith("review") != true) vm.closeLife()
             first = false
+            val top = nav.currentBackStackEntry?.id
+            vm.fromAddOn?.let { vm.fromAddOn = null; vm.underAddOn = nav.previousBackStackEntry?.id to it } ?: vm.underAddOn?.let { (at, a) -> if (top == at) { vm.underAddOn = null; AddOns.show(a) } }
             // A page opened from Life (a study task on its calendar, a link in the journal): Back from it leads to Life again.
             val here = nav.currentBackStackEntry?.id
             if (vm.cameFromLife) { vm.cameFromLife = false; vm.underLife = nav.previousBackStackEntry?.id } else if (vm.underLife != null && here == vm.underLife) { vm.underLife = null; vm.openLife() }
@@ -217,9 +226,9 @@ fun AppRoot(activity: MainActivity) {
 
     // A finished session always gets its review screen, opened automatically once per session
     // (the database flow can briefly lag behind a just-saved review).
-    LaunchedEffect(unreviewed?.id, route, lifeOpen == null) {
+    LaunchedEffect(unreviewed?.id, route, lifeOpen == null, addOn == null) {
         val s = unreviewed ?: return@LaunchedEffect
-        if (lifeOpen != null) return@LaunchedEffect
+        if (lifeOpen != null || addOn != null) return@LaunchedEffect
         // The timer screen opens the review itself when its session ends.
         if (route != null && !route.startsWith("review") && route != Routes.ONBOARDING && route != Routes.TIMER &&
             vm.autoOpenedReviews.add(s.id)
@@ -238,7 +247,7 @@ fun AppRoot(activity: MainActivity) {
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     // While Life covers it, the screen underneath stays alive but is hidden from screen readers.
     Scaffold(
-        modifier = if (lifeOpen != null) Modifier.clearAndSetSemantics { } else Modifier,
+        modifier = if (lifeOpen != null || addOn != null) Modifier.clearAndSetSemantics { } else Modifier,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (showBar) Column {
@@ -355,6 +364,7 @@ fun AppRoot(activity: MainActivity) {
         if (aiOpen) AssistantSheet(vm, nav) { vm.assistantOpen.value = false }
     }
     LifeLayer(vm, lifeOpen) { running?.let { s -> RunningBar(s.state == SessionState.BREAK, vm) { vm.openInApp(Routes.TIMER) } } }
+    AddOnLayer(vm, addOn, pace) { running?.let { s -> RunningBar(s.state == SessionState.BREAK, vm) { addOn?.let { vm.leaveAddOn(it, Routes.TIMER) } } } }
     // Messages show over Life too; a full-screen editor has its own place for them.
     if (lifeOpen != null && !overlay.covered) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 80.dp))
     OverlayPages(overlay, snackbar)
@@ -395,6 +405,21 @@ internal fun AiButton(vm: AppViewModel, modifier: Modifier, edge: Boolean) {
         modifier = modifier.then(drag),
         containerColor = MaterialTheme.colorScheme.tertiaryContainer,
     ) { Icon(Icons.Outlined.AutoAwesome, "Assistant") }
+}
+
+/** An add-on over the whole of Focus. What it was showing is kept while it is away. */
+@Composable
+private fun AddOnLayer(vm: AppViewModel, open: AddOn?, pace: Float, timer: @Composable () -> Unit) {
+    val kept = androidx.compose.runtime.saveable.rememberSaveableStateHolder(); val ms = (pace * 600).toInt()
+    val projects by vm.projects.collectAsStateWithLifecycle()
+    androidx.compose.animation.AnimatedContent(open, transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(ms / 2)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(ms / 2)) }, label = "add-on") { a ->
+        if (a != null) kept.SaveableStateProvider(a.id) {
+            fun leave(route: String? = null) { a.hide(); route?.let { vm.appRoutes.tryEmit(it) } }
+            a.Screen(AddOn.Host(
+                projects.filter { it.deletedAt == null && it.status != app.focusproject.data.ProjectStatus.COMPLETED }.sortedBy { it.name.lowercase() },
+                { id -> vm.run { vm.repo.activateProject(id); vm.appRoutes.tryEmit(Routes.HOME); a.hide() } }, { leave(Routes.PROJECTS) }, { leave(Routes.PROJECTS + "?create=1") }, pace, timer))
+        }
+    }
 }
 
 @Composable

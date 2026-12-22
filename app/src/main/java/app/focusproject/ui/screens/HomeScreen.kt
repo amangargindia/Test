@@ -339,6 +339,9 @@ private fun ProjectSwitcher(vm: AppViewModel, nav: NavHostController, project: a
                     onClick = { open = false; if (!here) vm.run { vm.repo.activateProject(p.id) } },
                 )
             }
+            app.focusproject.addons.AddOns.all.forEach { a ->
+                DropdownMenuItem(leadingIcon = { app.focusproject.ui.ColorDot(a.color, 12) }, text = { Text(a.name) }, onClick = { open = false; app.focusproject.addons.AddOns.show(a) })
+            }
             androidx.compose.material3.HorizontalDivider()
             DropdownMenuItem(leadingIcon = { Icon(Icons.Outlined.Add, null) }, text = { Text("New project") },
                 onClick = { open = false; nav.navigate(Routes.PROJECTS + "?create=1") })

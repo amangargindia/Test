@@ -1,5 +1,6 @@
 package app.focusproject.ui
 
+import app.focusproject.addons.AddOns
 import app.focusproject.life.LifeLinks
 import app.focusproject.ai.AssistantSession
 import android.app.Application
@@ -125,7 +126,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Life is drawn on top of whatever screen is open while this is set. Closing it shows that screen as it was. */
     val life = kotlinx.coroutines.flow.MutableStateFlow<LifeOpen?>(null)
     /** Opens Life at [route], or with no route where it was left. */
-    fun openLife(route: String = "") { life.value = LifeOpen(route) }
+    fun openLife(route: String = "") { AddOns.hide(); life.value = LifeOpen(route) }
     fun closeLife() { life.value = null }
 
     /** Goes from Life to a screen of the study side: Life closes and the screen opens. */
@@ -135,6 +136,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var cameFromLife = false
     /** The page that was under Life then: coming back down to it opens Life again. */
     var underLife: String? = null
+
+    /** From an add-on to a screen of Focus, such as the running timer; coming back down to where it lay opens it again. */
+    fun leaveAddOn(a: app.focusproject.addons.AddOn, route: String) { fromAddOn = a; a.hide(); appRoutes.tryEmit(route) }
+    var fromAddOn: app.focusproject.addons.AddOn? = null
+    var underAddOn: Pair<String?, app.focusproject.addons.AddOn>? = null
 
     /** Opens a link written in a text (`focus:task/...`). False when it is not one of the app's own. */
     fun openLink(uri: String): Boolean {

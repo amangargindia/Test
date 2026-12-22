@@ -18,3 +18,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = "FocusProject"
 include(":app")
+// The Russian project (docs/RUSSIAN_PROJECT.md says how to take it out).
+include(":russian")

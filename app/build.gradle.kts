@@ -14,8 +14,8 @@ android {
         applicationId = "app.focusproject"
         minSdk = 26
         targetSdk = 36
-        versionCode = 38
-        versionName = "1.30.0"
+        versionCode = 40
+        versionName = "1.32.0"
         ndk {
             // Phones (64-bit ARM) and the 64-bit emulator.
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -67,6 +67,8 @@ android {
             it.maxParallelForks = (project.findProperty("testForks") ?: "1").toString().toInt()
             // Optional: -PlifeShots=<folder> makes LifeFlowTest save a picture of every Life screen.
             it.systemProperty("life.shots", (project.findProperty("lifeShots") ?: "").toString())
+            // -PfocusShots=<folder>: pictures of the project switcher and the Russian project (V132Test).
+            it.systemProperty("focus.shots", (project.findProperty("focusShots") ?: "").toString())
             // The Life screen walk-through shares the on-disk app data with AppFlowTest, so the two cannot run in one JVM.
             // Run it on its own: ./gradlew testDebugUnitTest -PlifeFlow -PtestForks=3 --tests "app.focusproject.LifeFlow*"
             // Each walk starts a fresh app, so each has a process of its own.
@@ -107,6 +109,8 @@ ksp {
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.10.01")
+    // The project "Russian"; see docs/RUSSIAN_PROJECT.md for taking it out.
+    implementation(project(":russian"))
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
