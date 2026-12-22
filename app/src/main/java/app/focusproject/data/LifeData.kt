@@ -61,6 +61,10 @@ data class MoneyTx(
     val debtId: String? = null,
     /** Left out of reports and budgets (a loan, a refund, a mistake), but the wallet still moves. */
     @androidx.room.ColumnInfo(defaultValue = "0") val excluded: Boolean = false,
+    /** Marked by the user: this did not have to be spent. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val avoidable: Boolean = false,
+    /** Marked by the user: this was money wasted. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val wastage: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val deletedAt: Long? = null,
@@ -88,9 +92,49 @@ object LifeKind {
     const val DEBT = "debt"              // title = person, amount = total, tag = OWE|OWED, flag = closed, body = note
     const val DOC = "doc"                // title, extra = stored file name, tag = mime
     const val PASSWORD = "password"      // title, url, extra = encrypted {user, password, note}
+    // Version 17
+    const val SUBSCRIPTION = "subscription" // title, amount, day = next renewal, tag = repeat, flag = log the payment by itself, ref = wallet, extra = category id, url = where to manage it, at = started, amount2 = state (see Sub)
+    const val WARLOG = "warlog"          // ref = bad habit, at, day, body, tag = URGE|WIN|NOTE, amount = strength 1-5
+    const val TIMING = "timing"          // a running time tracker: ref = tracker, at = when it started
+    const val INSIGHT = "insight"        // something the AI wrote, kept so it is not paid for twice: ref = key, body, day
+    const val BIN = "bin"                // a removed thing that has no table of its own: tag = what it was, title, extra = JSON to put it back
 
-    val searchable = listOf(JOURNAL, PERSON, BOOK, QUOTE, FIND, LISTITEM, TASK, EVENT, TRACKER, BADHABIT, GOAL, DOC, PASSWORD, BILL, DEBT)
+    val searchable = listOf(JOURNAL, PERSON, BOOK, QUOTE, FIND, LISTITEM, TASK, EVENT, TRACKER, BADHABIT, GOAL, DOC, PASSWORD, BILL, DEBT, SUBSCRIPTION, WARLOG)
+
+    /** What a kind is called when one is shown to the user. */
+    fun label(kind: String): String = when (kind) {
+        JOURNAL -> "Journal entry"; PERSON -> "Person"; BOOK -> "Book"; QUOTE -> "Quote"; FIND -> "Saved find"; LISTITEM -> "List item"; LISTNAME -> "List"
+        TASK -> "Life task"; EVENT -> "Event"; TRACKER -> "Tracker"; TRACK -> "Tracker entry"; BADHABIT -> "War"; SLIP -> "Slip"; GOAL -> "Goal"
+        WALLET -> "Wallet"; CATEGORY -> "Category"; BUDGET -> "Budget"; BILL -> "Bill"; DEBT -> "Debt"; DOC -> "Document"; PASSWORD -> "Password"
+        SUBSCRIPTION -> "Subscription"; WARLOG -> "War log"; TIMING -> "Running timer"; INSIGHT -> "AI insight"; else -> kind.replaceFirstChar { it.uppercase() }
+    }
 }
+
+/** The state of a subscription, kept in its amount2. */
+object Sub { const val ACTIVE = 0; const val PAUSED = 1; const val CANCELLED = 2; const val TRIAL = 3 }
+
+/**
+ * The search index behind "Ask your life": one row per passage of Life, with its meaning vector when the AI service
+ * gives one. It is rebuilt from the data, so it is not part of backups. Passwords and documents never go in.
+ */
+@Entity(tableName = "life_chunks", indices = [Index("source"), Index("day")])
+data class LifeChunk(
+    @PrimaryKey val id: String,
+    /** The document this passage is from, for example "item:<id>" or "day:<epoch day>". */
+    val source: String,
+    val kind: String,
+    val title: String,
+    val text: String,
+    val day: Long? = null,
+    /** The row to open when the passage is tapped. */
+    val ref: String? = null,
+    /** A fingerprint of the document, to see whether it changed. */
+    val stamp: String = "",
+    val vector: ByteArray? = null,
+    val model: String = "",
+)
+
+data class LifeChunkState(val source: String, val stamp: String, val embedded: Int, val model: String)
 
 object Tx {
     const val EXPENSE = "EXPENSE"
@@ -118,10 +162,14 @@ interface LifeDao {
     @Query("SELECT * FROM money_tx WHERE deletedAt IS NULL ORDER BY day DESC, createdAt DESC") suspend fun liveTx(): List<MoneyTx>
     @Query("SELECT * FROM life_items") suspend fun allItems(): List<LifeItem>
     @Query("SELECT * FROM money_tx") suspend fun allTx(): List<MoneyTx>
+    @Query("SELECT * FROM life_chunks") suspend fun chunks(): List<LifeChunk>
+    @Query("SELECT source, MIN(stamp) AS stamp, MIN(CASE WHEN vector IS NULL THEN 0 ELSE 1 END) AS embedded, MAX(model) AS model FROM life_chunks GROUP BY source") suspend fun chunkState(): List<LifeChunkState>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertChunks(x: List<LifeChunk>)
+    @Query("DELETE FROM life_chunks WHERE source = :source") suspend fun dropChunks(source: String)
     @Query("DELETE FROM life_items") suspend fun clearItems()
     @Query("DELETE FROM money_tx") suspend fun clearTx()
 
-    @Query("""SELECT * FROM life_items WHERE deletedAt IS NULL AND kind != 'password'
+    @Query("""SELECT * FROM life_items WHERE deletedAt IS NULL AND kind NOT IN ('password','insight','bin','timing')
         AND (title LIKE :q OR body LIKE :q OR tag LIKE :q OR url LIKE :q) ORDER BY updatedAt DESC LIMIT 120""")
     suspend fun search(q: String): List<LifeItem>
 

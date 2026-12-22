@@ -585,7 +585,7 @@ fun AssistantSettingsScreen(vm: AppViewModel, nav: NavHostController) {
                     memories.forEach { m ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(m.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                            IconButton(onClick = { prefs.memories = prefs.memories.filter { it.id != m.id }; memories = prefs.memories }) { Icon(Icons.Outlined.Delete, "Forget") }
+                            app.focusproject.ui.DeleteIcon("this memory", "Forget", m.text) { vm.run { app.focusproject.life.Bin.memory(vm.app, m); memories = prefs.memories } }
                         }
                     }
                 }

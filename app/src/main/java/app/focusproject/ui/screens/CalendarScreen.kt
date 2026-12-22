@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.WbTwilight
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
@@ -96,6 +97,9 @@ fun CalendarScreen(vm: AppViewModel, nav: NavHostController, start: String? = nu
     val tasks = remember(taskById, pid) { taskById.values.filter { it.projectId == pid && it.deletedAt == null } }
     val due = remember(tasks) { DayTotals.dueByDay(tasks) }
     val done = remember(tasks) { DayTotals.doneByDay(tasks) }
+    val prefChanges by vm.app.prefs.changes.collectAsState()
+    val off = remember(prefChanges) { app.focusproject.data.OffDays.load(vm.app.prefs) }
+    var offAsk by remember { mutableStateOf(false) }
 
     Scaffold(topBar = {
         TopAppBar(title = { Text("Calendar") },
@@ -125,7 +129,7 @@ fun CalendarScreen(vm: AppViewModel, nav: NavHostController, start: String? = nu
                             level = DayTotals.level(focus[d] ?: 0L),
                             dueOpen = due[d].orEmpty().count { it.status != TaskStatus.DONE },
                             overdue = d.isBefore(today) && due[d].orEmpty().any { it.status != TaskStatus.DONE },
-                            modifier = Modifier.weight(1f)) {
+                            off = off[d], modifier = Modifier.weight(1f)) {
                             selected = d
                             if (d.month != month.month) month = YearMonth.from(d)
                         }
@@ -138,6 +142,11 @@ fun CalendarScreen(vm: AppViewModel, nav: NavHostController, start: String? = nu
                 SectionTitle(selected.format(DateTimeFormatter.ofPattern("EEEE d MMMM")))
                 Text(if (ms > 0) "Focused ${formatDuration(ms)}" else if (selected.isAfter(today)) "Not yet" else "No focus time",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                app.focusproject.ui.life.OffBanner(vm.app, selected, Modifier.padding(vertical = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { vm.openLife("life/day/${selected.toEpochDay()}") }) { Icon(Icons.Outlined.WbTwilight, null, Modifier.size(18.dp)); Text("  The whole day") }
+                    if (selected !in off) TextButton(onClick = { offAsk = true }) { Icon(app.focusproject.ui.life.OffIcon, null, Modifier.size(18.dp)); Text("  Make it an off day") }
+                }
             }
             val dueHere = due[selected].orEmpty().sortedBy { it.status == TaskStatus.DONE }
             val doneHere = done[selected].orEmpty().filter { t -> dueHere.none { it.id == t.id } }
@@ -151,6 +160,7 @@ fun CalendarScreen(vm: AppViewModel, nav: NavHostController, start: String? = nu
             items(doneHere, key = { "f" + it.id }) { t -> TaskLine(t, habitById[t.habitId]?.name, habitById[t.habitId]?.color?.asColor()) { nav.navigate(Routes.task(t.id)) } }
         }
     }
+    if (offAsk) app.focusproject.ui.life.OffSheet(vm.app, selected) { offAsk = false }
 }
 
 /** The shade for a heat level, from the theme's primary colour. */
@@ -167,13 +177,14 @@ fun heatColor(level: Int): Color {
 }
 
 @Composable
-private fun DayCell(d: LocalDate, inMonth: Boolean, isToday: Boolean, isSelected: Boolean, level: Int, dueOpen: Int, overdue: Boolean,
+private fun DayCell(d: LocalDate, inMonth: Boolean, isToday: Boolean, isSelected: Boolean, level: Int, dueOpen: Int, overdue: Boolean, off: String?,
                     modifier: Modifier, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(8.dp)
-    var m = modifier.padding(2.dp).aspectRatio(1f).clip(shape).background(heatColor(level)).clickable(onClick = onClick)
+    var m = modifier.padding(2.dp).aspectRatio(1f).clip(shape).background(if (off != null && level == 0) app.focusproject.ui.life.offTint() else heatColor(level)).clickable(onClick = onClick)
     if (isSelected) m = m.border(2.dp, scheme.tertiary, shape) else if (isToday) m = m.border(1.5.dp, scheme.primary, shape)
     Box(m, contentAlignment = Alignment.Center) {
+        if (off != null) Icon(app.focusproject.ui.life.OffIcon, "Off day: $off", Modifier.align(Alignment.TopEnd).padding(3.dp).size(13.dp), tint = if (level >= 3) scheme.onPrimary else scheme.tertiary)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("${d.dayOfMonth}", style = MaterialTheme.typography.labelLarge,
                 fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
@@ -203,6 +214,10 @@ private fun Legend() {
         Box(Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiary))
         HGap(4)
         Text("Due", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        HGap(12)
+        Icon(app.focusproject.ui.life.OffIcon, null, Modifier.size(13.dp), tint = MaterialTheme.colorScheme.tertiary)
+        HGap(3)
+        Text("Off", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

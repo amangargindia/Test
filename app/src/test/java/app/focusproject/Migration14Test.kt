@@ -29,7 +29,7 @@ class Migration14Test {
             close()
         }
         helper.runMigrationsAndValidate(name, 14, true).close()
-        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name).allowMainThreadQueries().build()
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name).addMigrations(app.focusproject.data.MIGRATION_17_18).allowMainThreadQueries().build()
         runBlocking {
             val n = db.dao().allNotes().single()
             assertEquals("Formulas", n.title); assertFalse(n.cardsMade); assertEquals("", n.practice)

@@ -16,6 +16,8 @@ names. Everything needed to keep working is here or in the repo.
   ```
   Commit and push only to that branch: `git push -u origin claude/vibrant-newton-eni1lp`. On a network error,
   retry up to 4 times with backoff.
+- **If the session names its own branch,** work there, start it from the newest code (see section 7), and open a draft
+  pull request into `claude/vibrant-newton-eni1lp`.
 - **Pull request:** #1 (that branch into `main`) is the running release log. Never merge or approve it.
 - **First message idea:** "Read docs/HANDOFF.md and CLAUDE.md, then <the task>." The chat needs nothing else.
 
@@ -40,7 +42,10 @@ if [ ! -d "$SDK/platforms/android-36" ]; then
   cd - >/dev/null
 fi
 if [ -d Test ]; then echo "sdk.dir=$SDK" > Test/local.properties; fi
-command -v luajit >/dev/null || apt-get install -y -q luajit >/dev/null
+if ! command -v luajit >/dev/null; then
+  apt-get update -q >/dev/null 2>&1 || true
+  apt-get install -y -q luajit >/dev/null || echo "luajit not installed"
+fi
 for d in RusReader rusreader; do if [ -d "$d" ]; then (cd "$d" && npm install --silent); fi; done
 ```
 
@@ -113,7 +118,7 @@ Other facts:
 | App | `app/`, package `app.focusproject`, Kotlin 2.2, Compose Material3, Room, WorkManager, minSdk 26 |
 | Hierarchy | Project > Phase > Habit > Task > Subtask |
 | Data | `data/`: `Entities.kt`, `EntitiesV2.kt`, the DAO, `Repository.kt` (every change goes through `command(...)`, which writes the event log) |
-| Database | Room, currently version 13. Add columns with an `AutoMigration` and commit the generated schema JSON in `app/schemas/` |
+| Database | Room, currently version 18. Add columns with an `AutoMigration` and commit the generated schema JSON in `app/schemas/` |
 | AI actions | `ai/`: the action registry the in-app assistant and the local REST/MCP API use. New features get actions too |
 | AI writer | `study/CardWriter.kt` (OpenAI-compatible; each user enters their own key in Settings) |
 | Screens | `ui/screens/*.kt`. Navigation is in `ui/AppRoot.kt` (`Routes`) |
@@ -122,6 +127,23 @@ Other facts:
 | Kindle sync | `cloud/` (`StackDoc.kt`, `CloudSync.kt`), rules in `docs/SYNC.md` |
 | Tests | `app/src/test/java/app/focusproject/`, Robolectric |
 | Docs | `docs/`: one file per feature, plus `IDEAS.md` for saved ideas and `LIFE_PROJECT.md` for the next big project |
+
+### Life, since 1.31.0
+
+| What | Where |
+|---|---|
+| Pages | `ui/life/`: `LifeShell.kt` (layer, routes, page frames), `LifeStyle.kt` (theme, charts, faces), `LifeKit.kt`, `LifeBits.kt`, then one file per place |
+| What the study side shows of Life | `ui/life/LifeOutside.kt` (card on Home, off days in Stats, Home and Calendar) |
+| One snapshot of everything | `life/World.kt`: `World`, `DayFacts` (one day), `TimeBlocks`, `PersonLinks`. `life/Period.kt` for reports |
+| Mentions, sections | `life/Mentions.kt`, `life/Sections.kt`, `ui/MentionUi.kt` |
+| Search by meaning | `life/LifeIndex.kt` (table `life_chunks`, words and vectors together) |
+| AI | `life/LifeAi.kt` (`Capture` works without a key), `life/LifeActions.kt` for the assistant |
+| Deleting | `life/Bin.kt` for things without a table of their own; `ConfirmDelete` in `ui/Common.kt` for every delete |
+| Round button | `bubble/BallMenu.kt` (what is in it), `bubble/BallService.kt` |
+| Widgets | `widget/LifeWidgets.kt` |
+
+Look at the pages: `./gradlew testDebugUnitTest -Pshots=<folder> -PshotsOnly=home,money -PshotsZone=Etc/GMT-12 --tests app.focusproject.LifeShotsLightTest`
+saves pictures (leave `-PshotsOnly` out for all of them; `LifeShotsDarkTest` for the dark).
 
 ### Compiler gotchas seen before
 
@@ -152,13 +174,13 @@ Other facts:
   and screenshots with `SendUserFile`.
 - **Long commands:** run builds in the background, or with a timeout up to 10 minutes.
 
-## 7. Where things stand (end of the first long chat)
+## 7. Where things stand
 
-- **Latest release:** 1.26.0 (versionCode 33).
-  - Notes, mistakes and sources link in every direction.
-  - Each has a "Linked" swipe page, plus a new source page.
-  - Link dots on cards.
-  - "Add a picture" in notes can use the camera.
-- **CI:** green on PR #1.
-- **Next big piece:** the Life project, in `docs/LIFE_PROJECT.md`. Not started. Its open questions are listed there.
-- **Other saved ideas:** `docs/IDEAS.md`.
+- **Two versions of the new Life exist,** made by two chats from the same list. The owner chooses which one goes on; until
+  then merge neither.
+  - 1.31.0 (versionCode 39, database 18), branch `claude/inspiring-galileo-0iz6b1`, `docs/RELEASE_1_31.md`. Opens data from both.
+  - 1.30.0 (versionCode 38, database 17), branch `claude/busy-ride-gyfs9w`, pull request #5.
+  - Whichever goes on must open data from the other, and needs a higher versionCode and database version than both.
+- **To look at on a phone:** the round button over other apps, both new widgets, answers with a real AI key.
+- **Next ideas:** `docs/IDEAS.md`, encryption of journal and money rows, Kindle highlights into Books,
+  the Russian project (`docs/RUSSIAN_PROJECT.md`).

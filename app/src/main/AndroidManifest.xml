@@ -185,6 +185,15 @@
         </service>
 
         <service
+            android:name=".bubble.BallService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Round button the user turns on to open any part of the app from anywhere on the phone" />
+        </service>
+
+        <service
             android:name=".timer.TimerService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
@@ -260,5 +269,23 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_calendar" />
         </receiver>
+        <receiver android:name=".widget.WalletWidgetReceiver" android:exported="true" android:label="@string/widget_wallet_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_wallet" />
+        </receiver>
+        <receiver android:name=".widget.QuoteWidgetReceiver" android:exported="true" android:label="@string/widget_quote_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quote" />
+        </receiver>
+        <!-- Opened by the launcher when a wallet widget is placed or reconfigured. -->
+        <activity android:name=".widget.WalletWidgetSetup" android:exported="true" android:excludeFromRecents="true" android:theme="@style/Theme.Focus">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

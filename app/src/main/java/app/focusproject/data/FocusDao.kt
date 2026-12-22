@@ -363,6 +363,9 @@ interface FocusDao {
     suspend fun lastEndedSessionOfTask(taskId: String): Session?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertSubtasks(l: List<Subtask>)
     @Query("DELETE FROM subtasks") suspend fun clearSubtasks()
+    @Query("SELECT * FROM subtasks WHERE deletedAt IS NOT NULL") suspend fun deletedSubtasks(): List<Subtask>
+    @Query("SELECT * FROM segments WHERE deletedAt IS NOT NULL") suspend fun deletedSegments(): List<Segment>
+    @Query("SELECT * FROM rewards WHERE deletedAt IS NOT NULL") suspend fun deletedRewards(): List<Reward>
 
     // ----- KPIs (version 9) -----
     @Query("SELECT * FROM kpis WHERE deletedAt IS NULL ORDER BY sortOrder, createdAt") fun observeKpis(): kotlinx.coroutines.flow.Flow<List<Kpi>>

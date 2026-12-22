@@ -1163,8 +1163,29 @@ class Repository(private val db: AppDatabase) {
         dao.allKpis().filter { it.deletedAt != null }.forEach { k -> out += TrashItem(TrashKind.KPI, k.id, k.name, habits[k.habitId]?.name ?: inProject(k.projectId), k.deletedAt!!, who(k.id, k.deletedAt, false)) }
         dao.allMistakes().filter { it.deletedAt != null }.forEach { x -> out += TrashItem(TrashKind.MISTAKE, x.id, x.title, habits[x.habitId]?.name ?: inProject(x.projectId), x.deletedAt!!, who(x.id, x.deletedAt, false)) }
         dao.allSources().filter { it.deletedAt != null }.forEach { x -> out += TrashItem(TrashKind.SOURCE, x.id, x.title, inProject(x.projectId), x.deletedAt!!, who(x.id, x.deletedAt, false)) }
+        dao.deletedSubtasks().filter { st -> tasks[st.taskId]?.deletedAt == null }.forEach { st -> out += TrashItem(TrashKind.SUBTASK, st.id, st.title, tasks[st.taskId]?.title.orEmpty(), st.deletedAt!!, who(st.id, st.deletedAt, false)) }
+        val sess = dao.allSessions().associateBy { it.id }
+        dao.deletedSegments().filter { sg -> sess[sg.sessionId]?.deletedAt == null }.forEach { sg ->
+            out += TrashItem(TrashKind.SEGMENT, sg.id, (if (sg.type == SegmentType.FOCUS) "Focus" else "Break") + " in " + (tasks[sess[sg.sessionId]?.taskId]?.title ?: "a session"),
+                java.text.DateFormat.getDateTimeInstance().format(java.util.Date(sg.startedAt)), sg.deletedAt!!, who(sg.id, sg.deletedAt, false))
+        }
+        dao.deletedRewards().forEach { r -> out += TrashItem(TrashKind.REWARD, r.id, r.text, (tasks[r.targetId]?.title ?: habits[r.targetId]?.name ?: inProject(r.projectId)), r.deletedAt!!, who(r.targetId, r.deletedAt, false)) }
+        // Life: everything except what belongs to something deleted with it (a list's items, a category's subcategories).
+        val life = db.life().allItems(); val lifeById = life.associateBy { it.id }
+        val lists = life.filter { it.kind == LifeKind.LISTNAME && it.deletedAt != null }
+        life.filter { i -> i.deletedAt != null && i.kind != LifeKind.TIMING && i.kind != LifeKind.INSIGHT && !(i.kind == LifeKind.LISTITEM && lists.any { it.title == i.tag && it.deletedAt == i.deletedAt }) &&
+            !(i.kind == LifeKind.CATEGORY && lifeById[i.ref]?.deletedAt == i.deletedAt) }.forEach { i ->
+            val where = when (i.kind) { LifeKind.BIN -> i.tag; LifeKind.LISTITEM -> i.tag; LifeKind.TRACK, LifeKind.SLIP, LifeKind.WARLOG -> i.day?.let { app.focusproject.life.LifeLogic.dayLabel(it) }.orEmpty(); else -> i.day?.let { app.focusproject.life.LifeLogic.dayLabel(it) }.orEmpty() }
+            out += TrashItem(if (i.kind == LifeKind.BIN) TrashKind.OTHER else TrashKind.LIFE, i.id, i.title.ifBlank { i.body.take(60) }.ifBlank { LifeKind.label(i.kind) }, listOf(if (i.kind == LifeKind.BIN) "" else LifeKind.label(i.kind), where).filter { it.isNotBlank() }.joinToString(" · "), i.deletedAt!!, who(i.id, i.deletedAt, false))
+        }
+        db.life().allTx().filter { it.deletedAt != null }.forEach { t ->
+            out += TrashItem(TrashKind.MONEY, t.id, (t.note.ifBlank { lifeById[t.categoryId]?.title ?: t.kind.lowercase().replaceFirstChar { it.uppercase() } }) + "  " + app.focusproject.life.LifeLogic.money(t.amount), app.focusproject.life.LifeLogic.dayLabel(t.day), t.deletedAt!!, who(t.id, t.deletedAt, false))
+        }
         out.sortedByDescending { it.deletedAt }
     }
+
+    /** Set by the app: puts a Life row (or a thing kept in the bin as one) back. */
+    var restoreLife: (suspend (id: String, money: Boolean) -> Unit)? = null
 
     /** Puts a deleted item back, with whatever was deleted together with it. */
     suspend fun restoreItem(kind: TrashKind, id: String, source: String = SRC_USER) = command("restore${kind.name.lowercase().replaceFirstChar { it.uppercase() }}", source, mapOf("id" to id)) {
@@ -1198,6 +1219,15 @@ class Repository(private val db: AppDatabase) {
             TrashKind.KPI -> dao.kpi(id)?.let { dao.upsertKpi(it.copy(deletedAt = null, updatedAt = t)) }
             TrashKind.SOURCE -> dao.source(id)?.let { dao.upsertSource(it.copy(deletedAt = null, updatedAt = t)) }
             TrashKind.MISTAKE -> dao.mistake(id)?.let { dao.upsertMistake(it.copy(deletedAt = null, updatedAt = t)) }
+            TrashKind.SUBTASK -> dao.subtask(id)?.let { dao.upsertSubtask(it.copy(deletedAt = null, updatedAt = t)) }
+            TrashKind.SEGMENT -> dao.segment(id)?.let { sg ->
+                dao.upsertSegment(sg.copy(deletedAt = null, syncState = SyncState.NONE, updatedAt = t))
+                dao.session(sg.sessionId)?.let { dao.upsertSession(recomputed(it).copy(updatedAt = t)) }
+                onSegmentsChanged?.invoke()
+            }
+            TrashKind.REWARD -> dao.deletedRewards().firstOrNull { it.id == id }?.let { dao.upsertReward(it.copy(deletedAt = null, updatedAt = t)) }
+            TrashKind.LIFE, TrashKind.OTHER -> restoreLife?.invoke(id, false)
+            TrashKind.MONEY -> restoreLife?.invoke(id, true)
         }
         Unit
     }
@@ -1323,7 +1353,8 @@ data class SyncBatch(
 @kotlinx.serialization.Serializable
 data class SyncResult(val accepted: Int, val cursor: Long, val rescheduled: Int)
 
-enum class TrashKind(val label: String) { NOTE("Note"), CARD("Flashcard"), DECK("Deck"), TASK("Task"), HABIT("Habit"), PHASE("Phase"), SESSION("Session"), PROJECT("Project"), KPI("KPI"), SOURCE("Source"), MISTAKE("Mistake") }
+enum class TrashKind(val label: String) { NOTE("Note"), CARD("Flashcard"), DECK("Deck"), TASK("Task"), HABIT("Habit"), PHASE("Phase"), SESSION("Session"), PROJECT("Project"), KPI("KPI"), SOURCE("Source"), MISTAKE("Mistake"),
+    SUBTASK("Subtask"), SEGMENT("Part of a session"), REWARD("Reward"), LIFE("Life"), MONEY("Transaction"), OTHER("Other") }
 
 /** One deleted thing in the recycle bin. [deletedBy] says who removed it, from the event log. */
 data class TrashItem(val kind: TrashKind, val id: String, val title: String, val where: String, val deletedAt: Long, val deletedBy: String)

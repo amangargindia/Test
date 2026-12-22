@@ -36,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Arrangement
+import app.focusproject.bubble.BallService
 import app.focusproject.bubble.BubbleService
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -192,6 +193,8 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                     }
                     var bubbleSecs by remember { mutableStateOf(prefs.bubbleSeconds) }
                     if (bubbleOn) ToggleRow("Show seconds on the bubble's timer", bubbleSecs) { bubbleSecs = it; prefs.bubbleSeconds = it }
+                    var ballOn by remember { mutableStateOf(prefs.ball) }
+                    ToggleRow("Round button over every app: opens the journal, money and every other part (hold it to say something)", ballOn) { on -> BallService.set(ctx, on); ballOn = on }
                     var anim by remember { mutableStateOf(prefs.animationScale) }
                     Text("Screen animations", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

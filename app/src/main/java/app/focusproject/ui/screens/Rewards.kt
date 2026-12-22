@@ -43,6 +43,8 @@ fun RewardDialog(vm: AppViewModel, spot: RewardSpot, onDismiss: () -> Unit) {
         RewardTarget.HABIT, RewardTarget.PHASE -> "every task in ${spot.name}"
         else -> spot.name
     }
+    var removing by remember { mutableStateOf(false) }
+    if (removing) app.focusproject.ui.ConfirmDelete("this reward", original, onDismiss = { removing = false }) { vm.run { vm.repo.setReward(spot.type, spot.id, "") }; onDismiss() }
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Outlined.EmojiEvents, null) },
@@ -56,7 +58,7 @@ fun RewardDialog(vm: AppViewModel, spot: RewardSpot, onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = { vm.run { vm.repo.setReward(spot.type, spot.id, t) }; onDismiss() }) { Text("Save") } },
         dismissButton = {
-            if (original.isNotBlank()) TextButton(onClick = { vm.run { vm.repo.setReward(spot.type, spot.id, "") }; onDismiss() }) { Text("Remove") }
+            if (original.isNotBlank()) TextButton(onClick = { removing = true }) { Text("Remove") }
             else TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )

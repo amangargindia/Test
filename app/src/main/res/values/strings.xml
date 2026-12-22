@@ -12,4 +12,8 @@
     <string name="widget_calendar_description">This month as a heat map of the time you focused each day, with a dot on days that have tasks due. Tap to open the calendar.</string>
     <string name="widget_quick_name">Quick actions</string>
     <string name="widget_quick_description">One tap to write a note, dictate a voice note, study cards or see what is due.</string>
+    <string name="widget_wallet_name">Wallet balance</string>
+    <string name="widget_wallet_description">The balance of a wallet you choose, or of all of them, with what you spent today and this month. The plus adds a transaction.</string>
+    <string name="widget_quote_name">Quote</string>
+    <string name="widget_quote_description">A random quote from your own list. Tap it for another one.</string>
 </resources>

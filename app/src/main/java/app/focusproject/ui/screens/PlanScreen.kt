@@ -190,7 +190,7 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
                             DropdownMenuItem(text = { Text("Delete phase") }, onClick = {
                                 phaseMenu = false
                                 val ph = phase!!
-                                confirmDelete = "Delete ${ph.name}? Its habits and tasks are hidden. Logged sessions are kept." to { vm.run { vm.repo.deletePhase(ph.id) } }
+                                confirmDelete = "Delete ${ph.name}? Its habits and tasks are hidden. Logged sessions are kept, and the recycle bin can bring it back." to { vm.run { vm.repo.deletePhase(ph.id) } }
                             })
                         }
                     }
@@ -247,7 +247,7 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
                         onReward = { rewardSpot = RewardSpot(app.focusproject.data.RewardTarget.HABIT, h.id, h.name) },
                         onMove = { up -> vm.run { vm.repo.moveHabit(h.id, up) } },
                         isFirst = idx == 0, isLast = idx == habits.lastIndex,
-                        onDelete = { confirmDelete = "Delete ${h.name} and its tasks? Logged sessions are kept." to { vm.run { vm.repo.deleteHabit(h.id) } } },
+                        onDelete = { confirmDelete = "Delete ${h.name} and its tasks? Logged sessions are kept, and the recycle bin can bring them back." to { vm.run { vm.repo.deleteHabit(h.id) } } },
                         onAddTask = { newTaskFor = h },
                         onAddSeries = { seriesFor = h },
                         onToggle = { t -> vm.toggleTask(t) },
@@ -567,7 +567,9 @@ private fun SubtaskEditor(subs: androidx.compose.runtime.snapshots.SnapshotState
             if (i > 0) IconButton(onClick = { subs.removeAt(i); subs.add(i - 1, d) }, modifier = Modifier.size(32.dp)) {
                 Icon(Icons.Outlined.ExpandLess, "Move up", Modifier.size(18.dp))
             }
-            IconButton(onClick = { subs.removeAt(i) }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Close, "Remove subtask", Modifier.size(18.dp)) }
+            // A subtask that is not saved yet is only a draft; a saved one asks first and goes to the recycle bin on Save.
+            if (d.id == null) IconButton(onClick = { subs.removeAt(i) }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Close, "Remove subtask", Modifier.size(18.dp)) }
+            else app.focusproject.ui.DeleteIcon("this subtask", "Remove subtask", d.title, icon = Icons.Outlined.Close, modifier = Modifier.size(32.dp), iconSize = 18) { subs.remove(d) }
         }
     }
     if (adding || subs.isNotEmpty()) {

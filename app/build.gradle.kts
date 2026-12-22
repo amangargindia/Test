@@ -14,8 +14,8 @@ android {
         applicationId = "app.focusproject"
         minSdk = 26
         targetSdk = 36
-        versionCode = 37
-        versionName = "1.29.0"
+        versionCode = 39
+        versionName = "1.31.0"
         ndk {
             // Phones (64-bit ARM) and the 64-bit emulator.
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -69,6 +69,10 @@ android {
             // Robolectric downloads Android jars; use Google's Maven Central mirror.
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
             // Optional real Whisper check: -PwhisperDir=<folder with a host libfocuswhisper.so, models and jfk.wav>
+            // Optional pictures of every Life page: -Pshots=<folder> --tests "app.focusproject.LifeShots*"
+            it.systemProperty("shots.dir", (project.findProperty("shots") ?: "").toString())
+            if (project.hasProperty("shots")) it.systemProperty("user.timezone", (project.findProperty("shotsZone") ?: "UTC").toString())
+            it.systemProperty("shots.only", (project.findProperty("shotsOnly") ?: "").toString())
             it.systemProperty("whisper.dir", (project.findProperty("whisperDir") ?: "").toString())
         }
     }

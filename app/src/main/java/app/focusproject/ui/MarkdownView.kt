@@ -86,6 +86,8 @@ fun MarkdownView(
 ) {
     val blocks = remember(text) { Markdown.parse(text) }
     val scheme = MaterialTheme.colorScheme
+    val people = if ('@' in text) rememberPeople() else emptyList()
+    val openPerson = LocalOpenPerson.current
     val uri = LocalUriHandler.current
     val linkStyles = TextLinkStyles(SpanStyle(color = scheme.primary, textDecoration = TextDecoration.Underline))
 
@@ -113,7 +115,7 @@ fun MarkdownView(
                             PlaceholderVerticalAlign.TextCenter)) { MathImage(d) }
                     }
                 }
-                is Markdown.Plain -> append(s.text)
+                is Markdown.Plain -> if ('@' in s.text) appendMentions(s.text, people, scheme.primary, openPerson) else append(s.text)
                 is Markdown.InlineCode -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = scheme.surfaceVariant)) { append(" ${s.text} ") }
                 is Markdown.Styled -> withStyle(
                     when (s.style) {

@@ -4,6 +4,7 @@ import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import app.focusproject.data.MIGRATION_17_18
 import app.focusproject.data.AppDatabase
 import app.focusproject.data.LifeItem
 import app.focusproject.data.LifeKind
@@ -38,7 +39,7 @@ class V129Test {
             close()
         }
         helper.runMigrationsAndValidate("m16.db", 16, true).close()
-        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, "m16.db").allowMainThreadQueries().build()
+        val db = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, "m16.db").addMigrations(MIGRATION_17_18).allowMainThreadQueries().build()
         runBlocking { val t = db.life().liveTx().single(); assertEquals(5.0, t.amount, 0.0); assertFalse(t.excluded) }
         db.close()
     }

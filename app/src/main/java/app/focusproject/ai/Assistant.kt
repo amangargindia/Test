@@ -1,5 +1,6 @@
 package app.focusproject.ai
 
+import app.focusproject.life.Bin
 import app.focusproject.life.LifeActions
 import app.focusproject.study.CardWriter
 import android.content.Context
@@ -162,7 +163,7 @@ class Assistant(private val app: FocusApp, private val actions: Actions = Action
             - Rewards can be attached to tasks, habits, phases and projects. A recycle bin keeps every deleted item for ever (it is never emptied). There is also a phone focus lock, calendar sync and backups, which the user runs themselves.
 
             THE LIFE PROJECT
-            - Besides the study projects there is one permanent, separate project: Life. It holds the journal, money (wallets, categories, expenses, income, budgets, bills, debts), people and birthdays, custom trackers, habits the user is breaking ("war mode"), books and quotes, collections, lists, life tasks and goals. It is NOT part of Project > Phase > Habit > Task: never file Life things under the study project, and never file study things in Life.
+            - Besides the study projects there is one permanent, separate project: Life. It holds the journal, money (wallets, categories, expenses, income, budgets, bills, debts), people and birthdays, custom trackers, habits the user is breaking ("war mode"), subscriptions, books and quotes, collections, lists, life tasks and goals. People are tagged with @Name anywhere (journal, events, payments, notes), and each person has a page that gathers it. For anything about the user's past use life_recall, and about_person for a person. It is NOT part of Project > Phase > Habit > Task: never file Life things under the study project, and never file study things in Life.
             - You work for the user by voice and text: when they say something like "spent 450 on dinner, slept 7 hours, no smoking today", log it straight away with the Life tools (log_expense, track, ...), then give a one-line summary of what you logged. Do not ask first unless something is unclear. Start with life_overview when the user asks about their life, money or day. Life tools never delete; deletions are done by the user in the app.
             - Life now: ${runCatching { LifeActions.summary(app) }.getOrDefault("(unavailable)").trim()}
 
@@ -273,7 +274,7 @@ class Assistant(private val app: FocusApp, private val actions: Actions = Action
                 "forget" -> {
                     val id = args["memory_id"]?.jsonPrimitive?.contentOrNull
                     val before = prefs.memories
-                    prefs.memories = before.filter { it.id != id }
+                    before.firstOrNull { it.id == id }?.let { Bin.memory(app, it) }
                     buildJsonObject { put("ok", before.size != prefs.memories.size) }.toString()
                 }
                 "search_notes_by_meaning" -> buildJsonArray {
@@ -313,7 +314,7 @@ class Assistant(private val app: FocusApp, private val actions: Actions = Action
                 "delete_scheduled_task" -> {
                     val t = dao.aiSchedule(args.s("task_id") ?: "") ?: throw IllegalArgumentException("Scheduled task not found")
                     if (t.kind == AiScheduler.ADVICE) { dao.upsertAiSchedule(t.copy(enabled = false)); AiScheduler.sync(app); buildJsonObject { put("ok", true); put("message", "The daily advice was paused (it cannot be deleted)") }.toString() }
-                    else { dao.deleteAiSchedule(t.id); AiScheduler.sync(app); buildJsonObject { put("ok", true) }.toString() }
+                    else { Bin.schedule(app, t); buildJsonObject { put("ok", true) }.toString() }
                 }
                 else -> actions.call(name, args, allowWrites = prefs.mode != AssistantMode.READ).toString()
             }

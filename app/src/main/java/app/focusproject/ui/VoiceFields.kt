@@ -57,8 +57,24 @@ private fun FieldMic(onPhrase: (String) -> Unit) {
 }
 
 @Composable
-private fun withMic(show: Boolean, trailing: (@Composable () -> Unit)?, onPhrase: (String) -> Unit): (@Composable () -> Unit)? =
-    if (!show) trailing else ({ Row(verticalAlignment = Alignment.CenterVertically) { FieldMic(onPhrase); trailing?.invoke() } })
+private fun withMic(show: Boolean, trailing: (@Composable () -> Unit)?, value: TextFieldValue, onPick: (TextFieldValue) -> Unit, onPhrase: (String) -> Unit): (@Composable () -> Unit)? =
+    if (!show) trailing else ({ Row(verticalAlignment = Alignment.CenterVertically) {
+        // Typing @ in any text box offers the people you know.
+        MentionPopup(value.text, value.selection.end) { t, c -> onPick(TextFieldValue(t, TextRange(c))) }
+        FieldMic(onPhrase); trailing?.invoke()
+    } })
+
+/** Keeps the cursor for a text box whose text is a plain string, so a name or a phrase can be put in where it stands. */
+@Composable
+private fun rememberField(value: String, onValueChange: (String) -> Unit): Pair<TextFieldValue, (TextFieldValue) -> Unit> {
+    var held by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val current by rememberUpdatedState(value)
+    val change by rememberUpdatedState(onValueChange)
+    val shown = if (held.text == value) held else held.copy(text = value, selection = TextRange(held.selection.start.coerceAtMost(value.length), held.selection.end.coerceAtMost(value.length)), composition = null)
+    return shown to { v -> held = v; if (v.text != current) change(v.text) }
+}
+
+private fun withPhrase(v: TextFieldValue, p: String): TextFieldValue = insertPhrase(v.text, v.selection.end.coerceIn(0, v.text.length), p).let { (t, c) -> TextFieldValue(t, TextRange(c)) }
 
 @Composable
 fun OutlinedTextField(
@@ -71,10 +87,10 @@ fun OutlinedTextField(
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE, minLines: Int = 1, interactionSource: MutableInteractionSource? = null,
     shape: Shape = OutlinedTextFieldDefaults.shape, colors: TextFieldColors = OutlinedTextFieldDefaults.colors(), voice: Boolean = true,
 ) {
-    val current by rememberUpdatedState(value)
-    val change by rememberUpdatedState(onValueChange)
-    androidx.compose.material3.OutlinedTextField(value, onValueChange, modifier, enabled, readOnly, textStyle, label, placeholder, leadingIcon,
-        withMic(wantsVoice(voice, enabled, readOnly, keyboardOptions, visualTransformation), trailingIcon) { p -> change(insertPhrase(current, current.length, p).first) },
+    val (field, change) = rememberField(value, onValueChange)
+    val now by rememberUpdatedState(field)
+    androidx.compose.material3.OutlinedTextField(field, change, modifier, enabled, readOnly, textStyle, label, placeholder, leadingIcon,
+        withMic(wantsVoice(voice, enabled, readOnly, keyboardOptions, visualTransformation), trailingIcon, field, change) { p -> change(withPhrase(now, p)) },
         prefix, suffix, supportingText, isError, visualTransformation, keyboardOptions, keyboardActions, singleLine, maxLines, minLines, interactionSource, shape, colors)
 }
 
@@ -92,9 +108,7 @@ fun OutlinedTextField(
     val current by rememberUpdatedState(value)
     val change by rememberUpdatedState(onValueChange)
     androidx.compose.material3.OutlinedTextField(value, onValueChange, modifier, enabled, readOnly, textStyle, label, placeholder, leadingIcon,
-        withMic(wantsVoice(voice, enabled, readOnly, keyboardOptions, visualTransformation), trailingIcon) { p ->
-            val (t, c) = insertPhrase(current.text, current.selection.end.coerceIn(0, current.text.length), p); change(TextFieldValue(t, TextRange(c)))
-        },
+        withMic(wantsVoice(voice, enabled, readOnly, keyboardOptions, visualTransformation), trailingIcon, value, { change(it) }) { p -> change(withPhrase(current, p)) },
         prefix, suffix, supportingText, isError, visualTransformation, keyboardOptions, keyboardActions, singleLine, maxLines, minLines, interactionSource, shape, colors)
 }
 
@@ -109,10 +123,10 @@ fun TextField(
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE, minLines: Int = 1, interactionSource: MutableInteractionSource? = null,
     shape: Shape = TextFieldDefaults.shape, colors: TextFieldColors = TextFieldDefaults.colors(), voice: Boolean = true,
 ) {
-    val current by rememberUpdatedState(value)
-    val change by rememberUpdatedState(onValueChange)
-    androidx.compose.material3.TextField(value, onValueChange, modifier, enabled, readOnly, textStyle, label, placeholder, leadingIcon,
-        withMic(wantsVoice(voice, enabled, readOnly, keyboardOptions, visualTransformation), trailingIcon) { p -> change(insertPhrase(current, current.length, p).first) },
+    val (field, change) = rememberField(value, onValueChange)
+    val now by rememberUpdatedState(field)
+    androidx.compose.material3.TextField(field, change, modifier, enabled, readOnly, textStyle, label, placeholder, leadingIcon,
+        withMic(wantsVoice(voice, enabled, readOnly, keyboardOptions, visualTransformation), trailingIcon, field, change) { p -> change(withPhrase(now, p)) },
         prefix, suffix, supportingText, isError, visualTransformation, keyboardOptions, keyboardActions, singleLine, maxLines, minLines, interactionSource, shape, colors)
 }
 
@@ -130,8 +144,6 @@ fun TextField(
     val current by rememberUpdatedState(value)
     val change by rememberUpdatedState(onValueChange)
     androidx.compose.material3.TextField(value, onValueChange, modifier, enabled, readOnly, textStyle, label, placeholder, leadingIcon,
-        withMic(wantsVoice(voice, enabled, readOnly, keyboardOptions, visualTransformation), trailingIcon) { p ->
-            val (t, c) = insertPhrase(current.text, current.selection.end.coerceIn(0, current.text.length), p); change(TextFieldValue(t, TextRange(c)))
-        },
+        withMic(wantsVoice(voice, enabled, readOnly, keyboardOptions, visualTransformation), trailingIcon, value, { change(it) }) { p -> change(withPhrase(current, p)) },
         prefix, suffix, supportingText, isError, visualTransformation, keyboardOptions, keyboardActions, singleLine, maxLines, minLines, interactionSource, shape, colors)
 }

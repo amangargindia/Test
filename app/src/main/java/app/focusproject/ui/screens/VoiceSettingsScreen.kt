@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.DeleteIcon
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -118,7 +119,7 @@ fun VoiceSettingsScreen(vm: AppViewModel, nav: NavHostController) {
                                     enabled = download !is DownloadState.Running) { Icon(Icons.Outlined.Download, "Download ${m.label}") }
                                 else -> {}
                             }
-                            if (installed) IconButton(onClick = { if (cfg.model == m.id) app.whisper.release(); app.models.delete(m) }) { Icon(Icons.Outlined.Delete, "Delete ${m.label}") }
+                            if (installed) DeleteIcon("the voice model ${m.label}", "Delete ${m.label}", note = "It is a download, not your data: it is removed from the phone to free the space, and you can download it again any time.") { if (cfg.model == m.id) app.whisper.release(); app.models.delete(m) }
                         }
                     }
                     Text("Downloads continue where they stopped. Models stay on this phone and are not included in backups; they can always be downloaded again.",
