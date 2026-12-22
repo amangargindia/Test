@@ -36,7 +36,7 @@ class Rus(
     private val fetch: (String) -> String = { HttpCloud.page(it) },
     val nowMs: () -> Long = { System.currentTimeMillis() },
     private val main: CoroutineDispatcher = Dispatchers.Main.immediate,
-    private val back: CoroutineDispatcher = Dispatchers.IO,
+    internal val back: CoroutineDispatcher = Dispatchers.IO,
     /** For tests: whether there is a network, given that it must be an unmetered one. */
     private val net: ((Boolean) -> Boolean)? = null,
 ) {

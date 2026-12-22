@@ -113,10 +113,13 @@ private fun SittingPage(s: Sitting) {
             Round(Icons.AutoMirrored.Outlined.Undo, "Undo the last answer", enabled = remember(tick, s.at) { s.canUndo }) { s.undo() }
         }
         if (voice == RussianVoice.State.NO_RUSSIAN && look.sayCard) VoiceMissing(Modifier.padding(horizontal = 16.dp))
-        if (word == null) SittingEnd(s) else Column(Modifier.weight(1f).widthIn(max = 640.dp).align(Alignment.CenterHorizontally)) {
+        if (word == null) SittingEnd(s) else BoxWithConstraints(Modifier.weight(1f).align(Alignment.CenterHorizontally)) {
+            // On a phone held sideways the buttons go beside the card, or nothing would be left of it.
+            val low = maxHeight < 420.dp && maxWidth > 560.dp
             val kind = remember(s.at, tick) { s.kind(word) }
-            AnimatedContent(s.at, Modifier.weight(1f).fillMaxWidth(), transitionSpec = { (fadeIn(tween(ms(160))) + scaleIn(tween(ms(200)), 0.96f)) togetherWith fadeOut(tween(ms(80))) }, label = "card") { at -> s.queue.getOrNull(at)?.let { FlashCard(s, it, at == s.at, stories, kind) } }
-            Answers(s, word, kind)
+            val card: @Composable (Modifier) -> Unit = { m -> AnimatedContent(s.at, m, transitionSpec = { (fadeIn(tween(ms(160))) + scaleIn(tween(ms(200)), 0.96f)) togetherWith fadeOut(tween(ms(80))) }, label = "card") { at -> s.queue.getOrNull(at)?.let { FlashCard(s, it, at == s.at, stories, kind) } } }
+            if (low) Row(Modifier.widthIn(max = 900.dp).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)), verticalAlignment = Alignment.CenterVertically) { card(Modifier.weight(1f).fillMaxHeight()); Box(Modifier.width(290.dp)) { Answers(s, word, kind) } }
+            else Column(Modifier.widthIn(max = 640.dp)) { card(Modifier.weight(1f).fillMaxWidth()); Answers(s, word, kind) }
         }
     }
 }

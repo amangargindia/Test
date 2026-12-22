@@ -43,7 +43,6 @@ import app.rusreader.core.*
 import app.rusreader.data.HttpCloud
 import app.rusreader.data.Jobs
 import app.rusreader.data.RussianVoice
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -155,7 +154,7 @@ fun ProgressPage() {
             T("${p.mature} of them remembered for three weeks or longer", style = Letters.small, color = t.soft); T("${p.learningNow} learning now, ${p.queued} waiting for a place", style = Letters.small, color = t.soft)
         }
         item { Row(Modifier.padding(horizontal = 16.dp).height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) { Small("${p.streak}", if (p.streak == 1) "day in a row" else "days in a row", "Best: ${p.best}", Modifier.weight(1f)); Small("${p.learnedSince(30)}", "words learned", "in 30 days", Modifier.weight(1f)); Small(p.recall?.let { "$it%" } ?: "-", "recalled", "in 30 days", Modifier.weight(1f)) } }
-        part { Head("The last two weeks"); Gap(12); Bars(p.last14); Gap(10); T("${many(p.sum(14) { it.reviews }, "card")} answered, ${many(p.sum(14) { it.stories }, "story", "stories")} read, ${many(p.sum(14) { it.minutes }, "minute")} read on this phone", style = Letters.small, color = t.soft) }
+        part { Head("The last two weeks"); Gap(12); Bars(p.last14); Gap(10); T("${many(p.sum(14) { it.reviews }, "card")} answered, ${many(p.sum(14) { it.stories }, "story", "stories")} read${p.sum(14) { it.minutes }.let { if (it > 0) ", ${many(it, "minute")} read on this phone" else "" }}", style = Letters.small, color = t.soft) }
         if (p.months.isNotEmpty()) part { Head("Month by month"); Row(Modifier.padding(top = 8.dp)) { T("", Modifier.weight(1.3f), Letters.small); listOf("Learned", "Cards", "Stories").forEach { T(it, Modifier.weight(1f), Letters.small, t.soft, align = TextAlign.End) } }
             p.months.forEach { m -> Row(Modifier.padding(vertical = 5.dp)) { T(Days.month(m.month), Modifier.weight(1.3f)); listOf(m.learned, m.reviews, m.stories).forEach { T("$it", Modifier.weight(1f), align = TextAlign.End) } } } }
         if (p.hardest.isNotEmpty()) part { Head("Hardest words"); p.hardest.forEach { h -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { nav.go("word/${h.word.key}") }.padding(vertical = 8.dp)) { Column(Modifier.weight(1f)) { T(h.word.word, style = Letters.word); T(h.word.meaning, style = Letters.small, color = t.soft, lines = 1) }; T("forgotten ${many(h.word.count("lapses").toInt(), "time")}", style = Letters.small, color = t.red) } } }
@@ -164,7 +163,7 @@ fun ProgressPage() {
 }
 
 @Composable
-private fun Small(n: String, a: String, b: String, modifier: Modifier) = Sheet(modifier.fillMaxHeight(), pad = PaddingValues(14.dp)) { T(n, style = Letters.title, color = LocalTones.current.blue); T(a, style = Letters.small); T(b, style = Letters.tiny, color = LocalTones.current.soft) }
+private fun Small(n: String, a: String, b: String, modifier: Modifier) = Sheet(modifier.fillMaxHeight(), pad = PaddingValues(14.dp)) { T(n, style = Letters.title, color = LocalTones.current.blue); if (" " in a) T(a, style = Letters.small) else Fit(a, style = Letters.small); T(b, style = Letters.tiny, color = LocalTones.current.soft) }
 
 /** Cards answered on each of the last days; a dot marks a story read. */
 @Composable
@@ -172,10 +171,10 @@ private fun Bars(days: List<Progress.Day>) {
     val t = LocalTones.current; val top = days.maxOf { it.reviews }.coerceAtLeast(1)
     Row(Modifier.fillMaxWidth().height(124.dp), Arrangement.spacedBy(5.dp), Alignment.Bottom) { days.forEach { d ->
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "${Days.short(d.day)}: ${many(d.reviews, "card")}, ${many(d.stories, "story", "stories")}" }, Arrangement.Bottom, Alignment.CenterHorizontally) {
-            if (d.reviews > 0) T("${d.reviews}", style = Letters.tiny.copy(fontSize = Letters.tiny.fontSize * 0.88f), color = t.soft, lines = 1)
+            if (d.reviews > 0) Fit("${d.reviews}", style = Letters.tiny.copy(fontSize = Letters.tiny.fontSize * 0.88f), color = t.soft)
             Box(Modifier.fillMaxWidth().height((74f * d.reviews / top).coerceAtLeast(3f).dp).clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)).background(if (d.reviews > 0) t.blue else t.line))
             Box(Modifier.padding(top = 5.dp).size(7.dp).clip(RoundedCornerShape(4.dp)).background(if (d.stories > 0) t.amber else androidx.compose.ui.graphics.Color.Transparent))
-            T(d.day.takeLast(2).trimStart('0'), style = Letters.tiny.copy(fontSize = Letters.tiny.fontSize * 0.88f), color = t.soft, lines = 1)
+            Fit(d.day.takeLast(2).trimStart('0'), style = Letters.tiny.copy(fontSize = Letters.tiny.fontSize * 0.88f), color = t.soft)
         } } }
     Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(9.dp).clip(RoundedCornerShape(2.dp)).background(t.blue)); T(" cards", style = Letters.tiny, color = t.soft); Wide(12); Box(Modifier.size(7.dp).clip(RoundedCornerShape(4.dp)).background(t.amber)); T(" a story read", style = Letters.tiny, color = t.soft) }
 }
@@ -195,7 +194,7 @@ fun LogPage() {
 @Composable
 fun HandbookPage() {
     val rus = LocalRus.current; val nav = LocalNav.current; val t = LocalTones.current; var error by remember { mutableStateOf<String?>(null) }; var again by remember { mutableIntStateOf(0) }
-    val file by produceState<File?>(null, again) { val f = File(rus.box.cloud, "handbook.html"); value = withContext(Dispatchers.IO) { try { rus.box.write(f, HttpCloud.page(HttpCloud.HANDBOOK)); f } catch (e: Exception) { if (f.isFile) f else null.also { error = RrError.of(e).message } } } }
+    val file by produceState<File?>(null, again) { val f = File(rus.box.cloud, "handbook.html"); value = withContext(rus.back) { try { rus.box.write(f, HttpCloud.page(HttpCloud.HANDBOOK)); f } catch (e: Exception) { if (f.isFile) f else null.also { error = RrError.of(e).message } } } }
     Column(Modifier.fillMaxSize()) {
         TopLine("Handbook", nav::back)
         val f = file

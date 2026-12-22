@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.rusreader.core.*
 import app.rusreader.data.Rus
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
@@ -65,7 +64,7 @@ fun WordsTab() {
     val counts = remember(tick) { View.entries.associateWith { viewOf(core, it).size } }
     val q = query.trim()
     // A form such as "улице" finds its dictionary word too.
-    val byForm by produceState(emptyList<String>(), q) { val f = Ru.norm(q); value = emptyList(); if (f.length >= 2 && f.all { Ru.isLetter(it) || it == '-' }) { delay(250); value = withContext(Dispatchers.IO) { rus.forms.find(setOf(f))[f].orEmpty() } } }
+    val byForm by produceState(emptyList<String>(), q) { val f = Ru.norm(q); value = emptyList(); if (f.length >= 2 && f.all { Ru.isLetter(it) || it == '-' }) { delay(250); value = withContext(rus.back) { rus.forms.find(setOf(f))[f].orEmpty() } } }
     val list = remember(tick, view, q, byForm) {
         if (q.isEmpty()) viewOf(core, view) else { val f = Ru.norm(q); val en = q.lowercase()
             core.everyWord().filter { core.row(it.key) == null || core.row(it.key) === it }.mapNotNull { w -> val m = w.meaning.lowercase()
@@ -74,7 +73,7 @@ fun WordsTab() {
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp)) {
         item("top") { Column(Modifier.padding(bottom = 8.dp), Arrangement.spacedBy(12.dp)) {
-            Field(query, { query = it }, "Search Russian or English, in any form", icon = Icons.Outlined.Search, action = ImeAction.Search)
+            Field(query, { query = it }, "Search, in any form", icon = Icons.Outlined.Search, action = ImeAction.Search)
             if (q.isEmpty()) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { View.entries.forEach { v -> if ((counts[v] ?: 0) > 0 || v == view || v == View.LEARNING || v == View.NEW) Tab(v.label, v == view, counts[v]) { view = v } } }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { if ((counts[View.NEW] ?: 0) > 0) Quiet("Sort new words", Modifier.weight(1f), Icons.Outlined.SwapHoriz) { nav.go("sort") }; Quiet("Add a word", Modifier.weight(1f), Icons.Outlined.Add) { adding = true } }
@@ -92,7 +91,7 @@ private fun WordRow(w: Word, tick: Long, modifier: Modifier, onClick: () -> Unit
     val core = LocalRus.current.core; val t = LocalTones.current; val s = remember(tick, w) { core.status(w.key) }; val c = remember(tick, w) { core.card(w.key) }
     Row(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(width = 4.dp, height = 34.dp).clip(CircleShape).background(if (s == Status.NEW) t.line else s.ink)); Wide(14)
-        Column(Modifier.weight(1f)) { T(w.word, style = Letters.word, lines = 1); core.meaning(w.key).ifEmpty { w.meaning }.let { if (it.isNotEmpty()) T(it, style = Letters.small, color = t.soft, lines = 1) } }
+        Column(Modifier.weight(1f)) { T(w.word, style = Letters.word, lines = 1); core.meaning(w.key).ifEmpty { w.meaning }.let { if (it.isNotEmpty()) T(it, style = Letters.small, color = t.soft, lines = 2) } }
         Wide(10)
         when { c.status == "learning" -> Pips(c.reps, core.needed); core.raw(w.key) == Status.QUEUED -> T("in line", style = Letters.small, color = t.gold); s == Status.NEW -> w.rank?.let { T("$it", style = Letters.small, color = t.soft) }; else -> T(s.label, style = Letters.small, color = s.ink) }
     }
@@ -114,7 +113,7 @@ fun WordPage(l: String) {
     val w = core.row(l); val word = w?.word ?: l; val s = remember(tick) { core.status(l) }; val card = remember(tick) { core.card(l) }; val raw = core.raw(l); val today = rus.today()
     class Found(val story: Story, val sentence: Sentence, val at: IntRange)
     val found by produceState<List<Found>?>(null, l) { val all = rus.allStories().sortedByDescending { it.created }; value = all.flatMap { st -> st.tokens.filter { core.lemma(st, it.form) == l }.distinctBy { it.sentence }.map { Found(st, st.sentences[it.sentence], it.start until it.end) } }.take(60) }
-    val forms by produceState(emptyList<String>(), l) { value = withContext(Dispatchers.IO) { rus.forms.of(setOf(l))[l].orEmpty() } }
+    val forms by produceState(emptyList<String>(), l) { value = withContext(rus.back) { rus.forms.of(setOf(l))[l].orEmpty() } }
     var editing by rememberSaveable { mutableStateOf(false) }; var all by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         TopLine("", nav::back) { Round(Icons.Outlined.EditNote, "Your note") { editing = true }; Round(Icons.AutoMirrored.Outlined.VolumeUp, "Say it") { rus.voice.say(word) } }

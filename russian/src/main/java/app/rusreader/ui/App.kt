@@ -177,7 +177,7 @@ private fun TabButton(p: Place, on: Boolean, modifier: Modifier, onClick: () -> 
     val t = LocalTones.current
     Column(modifier.clip(RoundedCornerShape(16.dp)).clickable(role = Role.Tab, onClick = onClick).semantics { selected = on }.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(width = 52.dp, height = 28.dp).clip(CircleShape).background(if (on) t.wash else Color.Transparent), Alignment.Center) { Icon(if (on) p.on else p.off, null, Modifier.size(22.dp), tint = if (on) t.blue else t.soft) }
-        T(p.name, Modifier.padding(top = 3.dp), Letters.tiny.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Normal), if (on) t.blue else t.soft, 1)
+        Fit(p.name, Modifier.padding(top = 3.dp, start = 2.dp, end = 2.dp), Letters.tiny.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Normal), if (on) t.blue else t.soft)
     }
 }
 

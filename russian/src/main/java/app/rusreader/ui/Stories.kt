@@ -56,9 +56,9 @@ fun StoriesTab() {
     val unread = remember(tick, shelf) { shelf.values.count { !Shelf.isDone(core, it) } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item("top") { Column(Modifier.padding(bottom = 4.dp), Arrangement.spacedBy(12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Solid("Make a story", Modifier.weight(1f), Icons.Outlined.AutoAwesome, enabled = !locked) { rus.makeStory(); nav.go("making") }
-                Quiet("Add a text", Modifier.weight(1f), Icons.Outlined.ContentPaste) { nav.go("addtext") }
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Solid("Make a story", Modifier.weight(1f).fillMaxHeight(), Icons.Outlined.AutoAwesome, enabled = !locked) { rus.makeStory(); nav.go("making") }
+                Quiet("Add a text", Modifier.weight(1f).fillMaxHeight(), Icons.Outlined.ContentPaste) { nav.go("addtext") }
             }
             making?.let { if (!it.quiet || it.over) MakingCard(it) }
             Field(query, { query = it }, "Find a story or tag", icon = Icons.Outlined.Search, action = ImeAction.Search)

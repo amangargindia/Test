@@ -364,7 +364,7 @@ fun AppRoot(activity: MainActivity) {
         if (aiOpen) AssistantSheet(vm, nav) { vm.assistantOpen.value = false }
     }
     LifeLayer(vm, lifeOpen) { running?.let { s -> RunningBar(s.state == SessionState.BREAK, vm) { vm.openInApp(Routes.TIMER) } } }
-    AddOnLayer(vm, addOn, pace) { running?.let { s -> RunningBar(s.state == SessionState.BREAK, vm) { addOn?.let { vm.leaveAddOn(it, Routes.TIMER) } } } }
+    AddOnLayer(vm, addOn, pace) { running?.let { s -> RunningBar(s.state == SessionState.BREAK, vm) { addOn?.let { vm.leaveAddOn(it, Routes.TIMER) } }; Spacer(Modifier.height(10.dp)) } }
     // Messages show over Life too; a full-screen editor has its own place for them.
     if (lifeOpen != null && !overlay.covered) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 80.dp))
     OverlayPages(overlay, snackbar)

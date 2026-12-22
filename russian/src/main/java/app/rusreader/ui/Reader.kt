@@ -79,7 +79,6 @@ import app.rusreader.core.*
 import app.rusreader.data.Look
 import app.rusreader.data.Rus
 import app.rusreader.data.RussianVoice
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -174,7 +173,7 @@ private fun Reading(rus: Rus, story: Story) {
             val gap = with(density) { (look.size * 0.42f).sp.toPx() }
             // Laid out away from the screen's thread: a pasted chapter can be long.
             val book by produceState<Book?>(null, story, w, h, changes, density.fontScale, t.dark) {
-                value = withContext(Dispatchers.Default) { Book.make(story, TextMeasurer(fonts, density, dir, 0), Letters.hero.copy(color = t.ink, fontSize = (look.size * 1.55f).sp, lineHeight = (look.size * 1.8f).sp), look.body(t.ink), w, h, gap) }
+                value = withContext(rus.back) { Book.make(story, TextMeasurer(fonts, density, dir, 0), Letters.hero.copy(color = t.ink, fontSize = (look.size * 1.55f).sp, lineHeight = (look.size * 1.8f).sp), look.body(t.ink), w, h, gap) }
             }
             var top0 by remember { mutableFloatStateOf(0f) }; val mid = with(density) { maxHeight.toPx() } * 0.52f
             Box(Modifier.fillMaxSize().onGloballyPositioned { top0 = it.positionInRoot().y }) {

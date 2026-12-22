@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
@@ -31,18 +32,19 @@ fun Sprig(modifier: Modifier = Modifier, seed: Int = 7, onTile: Boolean = false)
 internal fun DrawScope.sprig(seed: Int, r: Float, at: Offset, deep: Color, pale: Color, ground: Color) {
     val rnd = Random(seed * 31 + 17)
     repeat(3) { rnd.nextInt() }
-    val kind = rnd.nextInt(4); val petals = (if (kind == 2) 8 else 5) + rnd.nextInt(3); val turn = rnd.nextFloat() * 360f; val leaves = 3 + rnd.nextInt(2); val curl = if (rnd.nextBoolean()) 1f else -1f
+    val kind = rnd.nextInt(4); val petals = when (kind) { 0 -> 5; 1 -> 6; 2 -> 12; else -> 7 }; val small = r < 30.dp.toPx(); val f = if (small) 1.45f else 1f; val turn = rnd.nextFloat() * 360f; val leaves = 3 + rnd.nextInt(2); val curl = if (rnd.nextBoolean()) 1f else -1f
     translate(at.x, at.y) {
         // Tendrils first, under everything.
-        repeat(leaves) { i -> rotate(turn + 25f + i * 360f / leaves, Offset.Zero) { tendril(r, curl, deep, pale) } }
+        // In a small picture they would only be noise: the flower itself is larger there.
+        if (!small) repeat(leaves) { i -> rotate(turn + 25f + i * 360f / leaves, Offset.Zero) { tendril(r, curl, deep, pale) } }
         repeat(leaves) { i -> rotate(turn + 60f + i * 360f / leaves, Offset.Zero) { leaf(r * 0.34f, r * (0.86f + 0.1f * rnd.nextFloat()), r * 0.17f, curl * r * 0.16f, deep, pale) } }
         val w = r * 0.62f / petals * 3.1f
         when (kind) {
             // Notched like a wild rose; pointed; many narrow ones like a daisy; and a full one with a second ring.
-            0 -> repeat(petals) { i -> rotate(turn + i * 360f / petals, Offset.Zero) { petal(r * 0.5f, w, deep, pale, ground) } }
-            1 -> repeat(petals) { i -> rotate(turn + i * 360f / petals, Offset.Zero) { petal(r * 0.56f, w * 0.92f, deep, pale, ground, 1.12f) } }
-            2 -> repeat(petals) { i -> rotate(turn + i * 360f / petals, Offset.Zero) { petal(r * 0.5f, w * 1.05f, deep, pale, ground, 1.03f) } }
-            else -> { repeat(petals) { i -> rotate(turn + i * 360f / petals, Offset.Zero) { petal(r * 0.54f, w, pale, deep, ground) } }; repeat(petals) { i -> rotate(turn + (i + 0.5f) * 360f / petals, Offset.Zero) { petal(r * 0.34f, w * 0.7f, deep, pale, ground) } } }
+            0 -> repeat(petals) { i -> rotate(turn + i * 360f / petals, Offset.Zero) { petal(r * 0.5f * f, w * f, deep, pale, ground, 0.8f) } }
+            1 -> repeat(petals) { i -> rotate(turn + i * 360f / petals, Offset.Zero) { petal(r * 0.58f * f, w * 0.72f * f, deep, pale, ground, 1.3f) } }
+            2 -> repeat(petals) { i -> rotate(turn + i * 360f / petals, Offset.Zero) { petal(r * 0.52f * f, w * 1.05f * f, pale, deep, ground, 1.03f) } }
+            else -> { repeat(petals) { i -> rotate(turn + i * 360f / petals, Offset.Zero) { petal(r * 0.54f * f, w * f, pale, deep, ground) } }; repeat(petals) { i -> rotate(turn + (i + 0.5f) * 360f / petals, Offset.Zero) { petal(r * 0.34f * f, w * 0.7f * f, deep, pale, ground) } } }
         }
         // The heart: a light middle with a ring of dots.
         drawCircle(ground, r * 0.135f, Offset.Zero); drawCircle(deep, r * 0.135f, Offset.Zero, style = Stroke(r * 0.028f)); drawCircle(deep, r * 0.045f, Offset.Zero)

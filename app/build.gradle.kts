@@ -14,7 +14,9 @@ android {
         applicationId = "app.focusproject"
         minSdk = 26
         targetSdk = 36
-        versionCode = 40
+        // 38 on purpose, as 1.30.0: 1.31.0 (39, pull request #6) has a newer database this build cannot open, and Android
+        // refuses to put a lower code over it. Go past 39 only once the two lines of work are one.
+        versionCode = 38
         versionName = "1.32.0"
         ndk {
             // Phones (64-bit ARM) and the 64-bit emulator.

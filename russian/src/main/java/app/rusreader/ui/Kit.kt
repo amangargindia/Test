@@ -105,7 +105,7 @@ object Letters {
     val serif = FontFamily(Font(R.font.rr_serif), Font(R.font.rr_serif_bold, FontWeight.Bold), Font(R.font.rr_serif_italic, FontWeight.Normal, FontStyle.Italic))
     val display = FontFamily(Font(R.font.rr_display))
 
-    val hero = TextStyle(fontFamily = display, fontSize = 34.sp, lineHeight = 38.sp)
+    val hero = TextStyle(fontFamily = display, fontSize = 34.sp, lineHeight = 38.sp, lineBreak = androidx.compose.ui.text.style.LineBreak.Heading)
     val title = TextStyle(fontFamily = display, fontSize = 27.sp, lineHeight = 32.sp)
     val head = TextStyle(fontFamily = display, fontSize = 22.sp, lineHeight = 27.sp)
     val word = TextStyle(fontFamily = serif, fontSize = 19.sp, lineHeight = 25.sp)
@@ -152,6 +152,11 @@ fun many(n: Int, one: String, more: String = one + "s") = "$n ${if (n == 1) one 
 fun T(text: String, modifier: Modifier = Modifier, style: TextStyle = Letters.text, color: Color = LocalTones.current.ink, lines: Int = Int.MAX_VALUE, align: TextAlign? = null) =
     Text(text, modifier, color, style = style, maxLines = lines, overflow = TextOverflow.Ellipsis, textAlign = align)
 
+/** One line that gets smaller rather than breaking a word or losing its end: for labels in a narrow place. */
+@Composable
+fun Fit(text: String, modifier: Modifier = Modifier, style: TextStyle = Letters.text, color: Color = LocalTones.current.ink) =
+    Text(text, modifier, color, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(style.fontSize * 0.5f, style.fontSize, 0.5.sp))
+
 /** Gives a little under the finger. */
 @Composable
 fun Modifier.press(enabled: Boolean = true, label: String? = null, role: Role = Role.Button, onClick: () -> Unit): Modifier {
@@ -183,7 +188,7 @@ fun Solid(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null
 
 @Composable
 fun Quiet(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, color: Color = LocalTones.current.blue, onClick: () -> Unit) =
-    Row(modifier.heightIn(min = 48.dp).graphicsLayer { alpha = if (enabled) 1f else 0.45f }.clip(RoundedCornerShape(16.dp)).border(BorderStroke(1.5.dp, color.copy(alpha = 0.35f)), RoundedCornerShape(16.dp)).press(enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.Center, Alignment.CenterVertically) {
+    Row(modifier.heightIn(min = 52.dp).graphicsLayer { alpha = if (enabled) 1f else 0.45f }.clip(RoundedCornerShape(16.dp)).border(BorderStroke(1.5.dp, color.copy(alpha = 0.35f)), RoundedCornerShape(16.dp)).press(enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.Center, Alignment.CenterVertically) {
         if (icon != null) { Icon(icon, null, Modifier.size(19.dp), tint = color); Wide(8) }
         T(text, style = Letters.strong.copy(fontSize = 15.sp), color = color, lines = 2, align = TextAlign.Center)
     }
@@ -207,7 +212,8 @@ fun <V> Choice(options: List<Pair<V, String>>, value: V, modifier: Modifier = Mo
             val on = v == value; val c = ink(v)
             val back by animateColorAsState(if (on) c else Color.Transparent, tween(ms(180)), label = "choice")
             Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(11.dp)).background(back).clickable(role = Role.RadioButton) { onPick(v) }.semantics { selected = on }.padding(horizontal = 4.dp, vertical = 6.dp), Alignment.Center) {
-                T(label, style = Letters.small.copy(fontWeight = FontWeight.Bold), color = if (on) over(c) else t.soft, lines = 2, align = TextAlign.Center)
+                val style = Letters.small.copy(fontWeight = FontWeight.Bold); val color = if (on) over(c) else t.soft
+                if (' ' in label) T(label, style = style, color = color, lines = 2, align = TextAlign.Center) else Fit(label, style = style, color = color)
             }
         }
     }

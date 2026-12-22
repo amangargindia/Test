@@ -34,14 +34,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.rusreader.core.*
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
 fun GrammarTab() {
     val rus = LocalRus.current; val nav = LocalNav.current; val t = LocalTones.current; val studies by rus.studies.collectAsState(); val shelf by rus.shelf.collectAsState(); val tick by rus.tick.collectAsState()
     var adding by rememberSaveable { mutableStateOf(false) }
-    val met by produceState(emptyMap<String, Int>(), shelf.size, tick == 0L) { val all = rus.allStories(); value = withContext(Dispatchers.Default) { val notes = all.flatMap { s -> s.sentences.flatMap { it.notes } }; Topic.all.associate { tp -> tp.id to notes.count(tp.fits) } } }
+    val met by produceState(emptyMap<String, Int>(), shelf.size, tick == 0L) { val all = rus.allStories(); value = withContext(rus.back) { val notes = all.flatMap { s -> s.sentences.flatMap { it.notes } }; Topic.all.associate { tp -> tp.id to notes.count(tp.fits) } } }
     val done = studies.values.count { it.state == Study.State.DONE }; val own = studies.values.filter { it.own }.sortedBy { it.title }
     val groups = Topic.groups.map { g -> g to Topic.all.filter { it.group == g }.map { it.id to it.title } } + if (own.isEmpty()) emptyList() else listOf("Your topics" to own.map { it.id to it.title })
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 28.dp), Arrangement.spacedBy(14.dp)) {
@@ -84,7 +83,7 @@ private val Marks2 = mapOf("nom" to "кто", "acc-object" to "-у", "acc-where-
 @Composable
 fun TopicPage(id: String) {
     val rus = LocalRus.current; val nav = LocalNav.current; val t = LocalTones.current; val studies by rus.studies.collectAsState(); val s = studies[id] ?: Study(id); val topic = Topic.by[id]
-    val examples by produceState<List<Practice.Example>?>(null, id) { val all = rus.allStories().sortedByDescending { it.created }; value = if (topic == null) emptyList() else withContext(Dispatchers.Default) { Practice.examples(topic, all) } }
+    val examples by produceState<List<Practice.Example>?>(null, id) { val all = rus.allStories().sortedByDescending { it.created }; value = if (topic == null) emptyList() else withContext(rus.back) { Practice.examples(topic, all) } }
     var editing by rememberSaveable { mutableStateOf(false) }; var more by rememberSaveable { mutableStateOf(false) }; var sure by remember { mutableStateOf(false) }
     if (topic == null && !s.own) { LaunchedEffect(Unit) { nav.back() }; return }
     fun set(to: Study.State) = rus.study(id) { it.copy(state = to, since = if (to == Study.State.STUDYING) rus.today() else it.since, done = if (to == Study.State.DONE) rus.today() else "") }
@@ -137,8 +136,8 @@ fun PracticePage(id: String) {
     val seed = rememberSaveable(round) { rus.nowMs() }
     val qs by produceState<List<Practice.Question>?>(null, round) { val all = rus.allStories(); val by = all.associateBy { it.id }
         // Dictionary words are looked up here, on the screen's thread, where the word list lives.
-        val ex = withContext(Dispatchers.Default) { Practice.examples(topic, all) }; val words = ex.map { e -> Ru.tokenize(e.sentence.ru).associate { it.form to core.lemma(by[e.story], it.form) } }; val index = ex.withIndex().associate { it.value to words[it.index] }
-        value = withContext(Dispatchers.IO) { Practice.questions(topic, ex, rus.forms::of, { e, f -> index.getValue(e)[f] ?: Ru.norm(f) }, 10, kotlin.random.Random(seed)) } }
+        val ex = withContext(rus.back) { Practice.examples(topic, all) }; val words = ex.map { e -> Ru.tokenize(e.sentence.ru).associate { it.form to core.lemma(by[e.story], it.form) } }; val index = ex.withIndex().associate { it.value to words[it.index] }
+        value = withContext(rus.back) { Practice.questions(topic, ex, rus.forms::of, { e, f -> index.getValue(e)[f] ?: Ru.norm(f) }, 10, kotlin.random.Random(seed)) } }
     val on = if (t.dark) t.ground else Color.White
     Column(Modifier.fillMaxSize()) {
         TopLine(topic.title, nav::back)

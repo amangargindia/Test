@@ -108,7 +108,7 @@ private fun LearningNow(tick: Long) {
         if (words.isEmpty()) T("Tap a word in a story, or sort some new words, and it takes a place here.", Modifier.padding(horizontal = 18.dp, vertical = 8.dp), Letters.small, t.soft)
         words.take(maxOf(cap, 10)).forEach { l -> val c = core.card(l)
             Row(Modifier.fillMaxWidth().clickable { nav.go("word/$l") }.padding(horizontal = 18.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { T(core.row(l)?.word ?: l, style = Letters.word, lines = 1); core.meaning(l).let { if (it.isNotEmpty()) T(it, style = Letters.small, color = t.soft, lines = 1) } }
+                Column(Modifier.weight(1f)) { T(core.row(l)?.word ?: l, style = Letters.word, lines = 1); core.meaning(l).let { if (it.isNotEmpty()) T(it, style = Letters.small, color = t.soft, lines = 2) } }
                 Wide(12); Pips(c.reps, need)
             }
         }
