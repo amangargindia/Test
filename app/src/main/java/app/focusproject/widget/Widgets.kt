@@ -1,5 +1,7 @@
 package app.focusproject.widget
 
+import app.focusproject.life.LifeText
+import app.focusproject.life.LifePlan
 import app.focusproject.data.quietly
 import android.app.AlarmManager
 import android.app.PendingIntent
@@ -903,7 +905,7 @@ class QuoteWidget : GlanceAppWidget() {
         val colors = colors(context)
         provideContent { Themed(colors) {
             val step = currentState(QUOTE_STEP) ?: 0L
-            val list = rememberWidgetData { app(context).db.life().liveItems().let { all -> val byId = all.associateBy { it.id }; all.filter { it.kind == LifeKind.QUOTE && it.body.isNotBlank() }.sortedBy { it.id }.map { it.body to it.title.ifBlank { it.ref?.let { r -> byId[r]?.title }.orEmpty() } } } } ?: return@Themed Loading()
+            val list = rememberWidgetData { app(context).db.life().liveItems().let { all -> val byId = all.associateBy { it.id }; all.filter { it.kind == LifeKind.QUOTE && it.body.isNotBlank() }.sortedBy { it.id }.map { LifeText.plain(it.body) to it.title.ifBlank { it.ref?.let { r -> byId[r]?.title }.orEmpty() } } } } ?: return@Themed Loading()
             val tall = LocalSize.current.height
             if (list.isEmpty()) Panel(GlanceModifier.clickable(openApp(context, route = "life/journal?tab=Quotes&add=1"))) { Label("Save a quote in Life and it shows here. Tap to add one.", 14.sp, GlanceTheme.colors.onSurface, lines = 3) }
             else {
@@ -931,13 +933,14 @@ class QuoteWidgetReceiver : FocusWidgetReceiver() { override val glanceAppWidget
 class LifeTodayWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
-    private suspend fun load(context: Context): Pair<String?, List<Pair<String, String>>> {
-        val a = app(context); val items = a.db.life().liveItems(); val today = LifeLogic.today()
+    internal suspend fun load(context: Context): Pair<String?, List<Pair<String, String>>> {
+        // Plans that repeat or last several days are laid out first, so today's turn of a weekly class is there too.
+        val a = app(context); val today = LifeLogic.today(); val items = LifePlan.expand(a.db.life().liveItems(), today, today)
         val off = OffDays.load(a.prefs)[LocalDate.now()]
         val birthdays = items.filter { it.kind == LifeKind.PERSON && LifeLogic.nextBirthday(it)?.first == LocalDate.now() }.map { "Birthday" to it.title }
         val plans = items.filter { (it.kind == LifeKind.EVENT && it.day == today) || (it.kind == LifeKind.TASK && !it.flag && it.day != null && it.day <= today) }.sortedBy { it.at ?: 0L }
-            .map { (it.at?.takeIf { _ -> it.day == today }?.let { t -> TimeBlocks.at(t) } ?: if (it.day!! < today) "Late" else if (it.kind == LifeKind.EVENT) "Event" else "Task") to it.title }
-        val dues = LifeLogic.dues(items).filter { it.day != null && it.day <= today }.map { "Due" to "${it.title} ${LifeLogic.money(it.amount)}" }
+            .map { (it.at?.takeIf { _ -> it.day == today }?.let { t -> TimeBlocks.at(t) } ?: if (it.day!! < today) "Late" else if (it.kind == LifeKind.EVENT) "Event" else "Task") to LifeText.plain(it.title) }
+        val dues = LifeLogic.dues(items).filter { it.day != null && it.day <= today }.map { "Due" to "${LifeText.plain(it.title)} ${LifeLogic.money(it.amount)}" }
         return off to birthdays + plans + dues
     }
 

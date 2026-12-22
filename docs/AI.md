@@ -73,9 +73,11 @@ tasks) and takes care of the obvious. Chats are saved (`assistant_chats`) and ca
 
 - Notes are cut into passages (`note_chunks`, about 1200 characters, by paragraph) and embedded with the
   service's embedding model (Gemini `gemini-embedding-001`, OpenAI `text-embedding-3-small`, OpenRouter
-  `openai/text-embedding-3-small`; Groq has none). The index updates in the background 20 seconds after a change.
+  `openai/text-embedding-3-small`; Groq has none). The index is brought up to date with
+  the other work that can wait (`power/Housekeeping.kt`), and before a search.
 - Search mixes meaning (cosine similarity, 65%) with words (BM25 with prefix matching, 35%). Without an embedding
-  model, or if the service refuses it (remembered for 24 hours), it is word search only.
+  model it is word search only. "This service has no embeddings" is remembered for 24 hours; a lost connection, a
+  time-out or a busy service is not, so the next search tries again.
 - Notes > AI search ranks notes this way; "Ask your notes" answers from the best eight passages and cites them as
   [1], [2], each a link to the note. The assistant has `search_notes_by_meaning`.
 - Assistant settings > Notes search by meaning: the embedding model and "Rebuild index".

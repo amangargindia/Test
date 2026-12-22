@@ -379,6 +379,14 @@ fun LifeRow(title: String, subtitle: String = "", trailing: String = "", onClick
     )
 }
 
+/** A sentence to tap. Unlike a chip it has room for two lines. */
+@Composable
+fun Idea(text: String, onClick: () -> Unit) {
+    Surface(onClick, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Text(text, Modifier.padding(horizontal = 14.dp, vertical = 9.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 @Composable
 fun Hint(text: String) {
     Text(text, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

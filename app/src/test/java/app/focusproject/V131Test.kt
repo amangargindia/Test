@@ -23,6 +23,7 @@ import app.focusproject.ui.putLink
 import app.focusproject.ui.showsPage
 import app.focusproject.ui.theme.marker
 import app.focusproject.ui.wholeLinks
+import app.focusproject.widget.LifeTodayWidget
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamicColorScheme
 import kotlinx.coroutines.TimeoutCancellationException
@@ -135,6 +136,14 @@ class V131Test {
         val s = LifeItem(id = "s", kind = LifeKind.TRACKER, tag = "SCALE"); assertEquals("of a scale the last answer counts", 4.0, LifeLogic.trackerDays(s, listOf(log(5, 9.0, "s", 1), log(5, 4.0, "s", 2)))[5]!!, 0.0)
         val day = LifeLogic.today(); assertEquals("saved today", "saved " + LifeLogic.dayWords(day)); assertEquals("tomorrow", LifeLogic.dayWords(day + 1))
         assertEquals(listOf("Stress" to 3, "Bored after lunch" to 1), triggers(listOf("Stress", "stress.", "Long day, a lot of stress at work and no sleep", "Bored after lunch").map { LifeItem(kind = LifeKind.WARLOG, body = it) }))
+    }
+
+    @Test fun theTodayWidgetShowsRepeatsAndPlainWords() = runBlocking<Unit> {
+        val life = app.life; val today = LifeLogic.today()
+        life.put(event(today - 14, 7, p = LifePlan(rule = "WEEKLY"), title = "Class with [Asha](focus:person/p1)").copy(id = "w1"))
+        life.put(event(today - 1, title = "Fair", p = LifePlan(endDay = today + 1)).copy(id = "w2")); life.put(event(today - 13, 8, p = LifePlan(rule = "WEEKLY"), title = "Other day").copy(id = "w3"))
+        val shown = LifeTodayWidget().load(app).second.map { it.second }
+        assertTrue("$shown", "Class with Asha" in shown && "Fair (day 2 of 3)" in shown && "Other day" !in shown)
     }
 
     @Test fun theMorningMessageNamesPapersThatRunOut() {

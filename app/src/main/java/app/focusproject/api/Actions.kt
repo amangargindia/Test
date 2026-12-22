@@ -132,7 +132,7 @@ class Actions(private val app: FocusApp) {
         val times = dao.taskTimes().associateBy { it.taskId }
         val locks = Unlocks.locks(tasks, dao.dependencies(), times)
         val deps = dao.dependencies().groupBy { it.taskId }
-        val notes = dao.allNotes().filter { it.deletedAt == null && it.taskId != null }.groupingBy { it.taskId!! }.eachCount()
+        val notes = dao.noteCounts().associate { it.taskId to it.n }
         return buildJsonArray {
             tasks.sortedWith(compareBy({ it.habitId }, { it.sortOrder })).forEach { t ->
                 add(buildJsonObject {

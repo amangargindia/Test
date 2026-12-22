@@ -184,6 +184,8 @@ interface LifeDao {
     @Query("SELECT * FROM life_items WHERE deletedAt IS NULL AND ((kind = 'event' AND day <= :day AND (day = :day OR extra LIKE '{%')) OR (kind = 'task' AND flag = 0 AND day = :day))") fun observePlansNear(day: Long): Flow<List<LifeItem>>
     @Query("SELECT extra FROM life_items WHERE kind = 'wallet' AND deletedAt IS NULL ORDER BY createdAt LIMIT 1") suspend fun firstCurrency(): String?
     @Query("SELECT * FROM life_items WHERE deletedAt IS NULL") suspend fun liveItems(): List<LifeItem>
+    /** Deleted ones too, for the names of things that point at them. */
+    @Query("SELECT * FROM life_items WHERE kind = :kind") suspend fun everyOf(kind: String): List<LifeItem>
     @Query("SELECT * FROM money_tx WHERE deletedAt IS NULL ORDER BY day DESC, createdAt DESC") suspend fun liveTx(): List<MoneyTx>
     @Query("SELECT * FROM life_items") suspend fun allItems(): List<LifeItem>
     @Query("SELECT * FROM money_tx") suspend fun allTx(): List<MoneyTx>

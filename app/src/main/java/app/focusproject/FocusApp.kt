@@ -104,7 +104,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         speaker = Speaker(this, prefs, voices)
         timer = TimerController(this)
         links = app.focusproject.notes.LinkPreviews(this, db.dao())
-        repo.onDataChanged = { name -> changed(*if (alsoNotes.containsMatchIn(name)) arrayOf(Changes.STUDY, Changes.NOTES) else arrayOf(Changes.STUDY)); if (name == "restore") changed(Changes.LIFE); if (name.endsWith("Project")) WidgetUpdater.request(this, setOf(WidgetUpdater.LOOK)) }
+        repo.onDataChanged = { name -> changed(*if (alsoNotes.containsMatchIn(name)) arrayOf(Changes.STUDY, Changes.NOTES) else arrayOf(Changes.STUDY)); if (name in ofLife) changed(Changes.LIFE); if (name.endsWith("Project")) WidgetUpdater.request(this, setOf(WidgetUpdater.LOOK)) }
         repo.onSegmentsChanged = { if (prefs.calendarId >= 0) calendar.requestSync() }
 
         createChannels()
@@ -183,6 +183,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
 
     fun free() {
         app.focusproject.ui.life.PictureCache.clear()
+        links.clear()
         speaker.rest()
         appScope.launch { runCatching { whisper.rest() } }
     }
@@ -212,6 +213,8 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         const val CH_TIMER = "timer"
         const val CH_ALERTS = "alerts"
         const val CH_API = "api"
+        /** Commands of the study side that put something of Life back: its widgets and its search index must hear of it. */
+        private val ofLife = setOf("restore", "restoreLife", "restoreMoney", "restoreOther")
         /** Commands that change notes as well: the notes index has something to do after them. */
         private val alsoNotes = Regex("ote|^delete|^move|^sync|^cloud|^restore|^setToLearn", RegexOption.IGNORE_CASE)
     }

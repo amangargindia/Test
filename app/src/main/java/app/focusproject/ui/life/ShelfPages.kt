@@ -232,8 +232,9 @@ internal fun QuotesPage(vm: AppViewModel, nav: NavHostController, startAdd: Bool
             if (all.size > 6) item { OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(16.dp, 4.dp), singleLine = true, placeholder = { Text("Find a quote") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, shape = CircleShape) }
             items(shown, key = { it.id }) { x -> val (a, b) = ground(x)
                 Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).appear(shown.indexOf(x)).clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(a, b))).clickable { nav.navigate("life/item/${x.id}") }) {
-                    Icon(Icons.Outlined.FormatQuote, null, Modifier.align(Alignment.TopEnd).size(84.dp).padding(8.dp), tint = Color.White.copy(alpha = 0.16f))
-                    Column(Modifier.padding(20.dp)) { Text(LifeText.plain(x.body), style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Normal, color = Color.White, maxLines = 8, overflow = TextOverflow.Ellipsis); by(x, items).takeIf { it.isNotBlank() }?.let { Text(it, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.88f)) } }
+                    // Beside the words, never under them.
+                    Icon(Icons.Outlined.FormatQuote, null, Modifier.padding(start = 14.dp, top = 14.dp).size(30.dp), tint = Color.White.copy(alpha = 0.55f))
+                    Column(Modifier.padding(start = 56.dp, end = 20.dp, top = 18.dp, bottom = 18.dp)) { Text(LifeText.plain(x.body), style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Normal, color = Color.White, maxLines = 8, overflow = TextOverflow.Ellipsis); by(x, items).takeIf { it.isNotBlank() }?.let { Text(it, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.88f)) } }
                     if (x.flag) Icon(Icons.Outlined.Star, "Favourite", Modifier.align(Alignment.BottomEnd).padding(16.dp).size(20.dp), tint = Color(0xFFFFD54F))
                 } }
             item { Gap(90) }
@@ -250,8 +251,8 @@ private fun QuoteScreen(vm: AppViewModel, nav: NavHostController, q: LifeItem, i
     LifeScaffold("", nav, actions = { IconButton(onClick = { vm.run { vm.app.life.put(q.copy(flag = !q.flag)) } }) { Icon(if (q.flag) Icons.Outlined.Star else Icons.Outlined.StarBorder, if (q.flag) "Favourite" else "Make it a favourite", tint = if (q.flag) Color(0xFFF4A100) else LocalContentColor.current) }; PageMenu("this quote", { edit = true }, { vm.run { vm.app.life.delete(q.id) }; nav.popBackStack() }) }) { pad ->
         LazyColumn(Modifier.padding(pad)) {
             item(key = "quote") { Box(Modifier.fillMaxWidth().padding(12.dp).heightIn(min = 340.dp).clip(RoundedCornerShape(30.dp)).background(Brush.linearGradient(listOf(a, b)))) {
-                Icon(Icons.Outlined.FormatQuote, null, Modifier.size(120.dp).padding(12.dp), tint = Color.White.copy(alpha = 0.18f))
-                Column(Modifier.fillMaxWidth().align(Alignment.Center).padding(horizontal = 28.dp, vertical = 64.dp)) { Text(LifeText.plain(q.body), style = if (q.body.length < 140) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Normal, color = Color.White); if (who.isNotBlank()) Text(who, Modifier.padding(top = 24.dp), style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.9f)) }
+                Icon(Icons.Outlined.FormatQuote, null, Modifier.padding(20.dp).size(56.dp), tint = Color.White.copy(alpha = 0.45f))
+                Column(Modifier.fillMaxWidth().align(Alignment.Center).padding(start = 28.dp, end = 28.dp, top = 88.dp, bottom = 56.dp)) { Text(LifeText.plain(q.body), style = if (q.body.length < 140) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Normal, color = Color.White); if (who.isNotBlank()) Text(who, Modifier.padding(top = 24.dp), style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.9f)) }
             } }
             item(key = "do") {
                 EditRow(Icons.Outlined.Image, "Share as a picture", tint = Shelf.QUOTES.tint, onClick = { runCatching { shareFile(context, quotePicture(context, LifeText.plain(q.body), who, a, b), "image/png") }.onFailure { vm.toast("The picture could not be made") } })

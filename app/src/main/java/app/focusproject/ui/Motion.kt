@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -75,10 +74,6 @@ fun Modifier.sink(source: InteractionSource): Modifier = composed {
     val s by animateFloatAsState(if (down && LocalMotion.current > 0f) 0.965f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), label = "press")
     graphicsLayer { scaleX = s; scaleY = s }
 }
-
-/** Grows and shrinks smoothly when what is inside does. */
-@Composable
-fun Modifier.smooth(): Modifier { val ms = (LocalMotion.current * 480).toInt(); return if (ms == 0) this else animateContentSize(tween(ms, easing = FastOutSlowInEasing)) }
 
 /** For the entries of a lazy list with keys: a new one fades in, one that leaves fades out, and the others glide to their new places. */
 @Composable

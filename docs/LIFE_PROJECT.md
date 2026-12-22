@@ -1,7 +1,7 @@
-# The Life project (built; the first part is the original plan)
+# The Life project
 
-Everything discussed so far about the Life project lives here, so the ideas are in one place when work starts.
-Nothing on this page is built yet.
+Built since 1.28 and reworked in 1.30 and 1.31. **What is built, and how, is at the end of this page** (the Status
+sections). Everything before that is the plan as it was discussed, kept because it says why things are as they are.
 
 ## The idea
 
@@ -14,7 +14,7 @@ driven entirely through the AI.
 
 ## Added from the voice call of 21 Dec 2026
 
-These are the owner's own words, tidied. Still ideas; nothing is built.
+These are the owner's own words, tidied.
 
 ### Where things live (tabs)
 - **Journal tab** is the home base. Inside it, as mini tabs:
@@ -269,3 +269,43 @@ See `docs/RELEASE_1_30.md`. Reminders and search by meaning are built. Not built
 - `life/LifeIndex.kt`: the search index (table `life_chunks`), rebuilt for what changed.
 - `life/TrashBox.kt`: what was deleted outside Life's own tables, and how to put it back. A new Delete button must use `ConfirmDelete` and something the recycle bin can restore.
 - `bubble/LifeBallService.kt`: the round ball. Its pages come from `LifeArea.minis`.
+
+## Status: reworked in 1.31.0
+
+See `docs/RELEASE_1_31.md`. Still not built: encryption of journal and money rows, Kindle highlight sync.
+
+### Shared parts: use these, do not copy them
+| For | Use | Where |
+|---|---|---|
+| Any calendar | `MonthCalendar`, `WeekStrip`, `DayPicker`, `TimePick` | `ui/calendar/MonthCalendar.kt` |
+| A page or sheet to write in | `FullPage`, `Sheet`; never a small dialog with a text field | `ui/Overlay.kt` |
+| A Life page, a card, a number | `LifeScaffold`, `LifeCard`, `Stat`, `Segments`, `Idea`, `Hint` | `ui/life/LifeKit.kt`, `Editors.kt` |
+| Movement | `glide()`, `appear()`, `FoldingRows`, `rememberTick`, `counted`; all follow `LocalMotion` | `ui/Motion.kt` |
+| Text with names and links | `MentionText`, `LifeText.plain` for previews | `ui/life/LifeKit.kt`, `life/` |
+| A text field | `app.focusproject.ui.OutlinedTextField` and `TextField`, not Material's: they have the microphone, offer names on @, and keep links whole | `ui/VoiceFields.kt` |
+| "Where else is this?" | `InLife`, `NextPlan`, `LifeLinks.around` | `ui/life/InLife.kt`, `life/` |
+| A web page | `SteadyClient`, `webOr` | `ui/WebPages.kt` |
+
+### Links between things
+Any text can hold `[name](focus:kind/id)`. Kinds: task, habit, project, note, event, todo, book, goal, tracker, find,
+list, person, day. Writing @ offers them. `LifeLinks.route` turns one into a page, and a thing's page lists every text
+that links to it, so nothing about a link is stored twice.
+
+### Plans
+A plan is a `LifeItem` (event or task). What Google Calendar would keep beside it is JSON in `extra` (`LifePlan`): place,
+reminders, repeat rule, last day, days left out. `LifeWhen` reads dates, times, lengths, repeats and reminders from a
+sentence; `LifeQuick` reads one whole line of any kind. Both are tested word by word in `WordsTest`.
+
+### Reports
+`LifeReport` collects, `ReportArt` draws every chart as SVG, `ReportStyle` is the page. The AI's words are a REVIEW row
+(JSON) and are drawn like the rest. The PDF is made by Android's own print code through `android.print.PdfFile`.
+Old phones have old web views: the page must not depend on flex gaps, `inset` or `aspect-ratio`.
+
+### Search
+`LifeIndex` and `NoteIndex` share `Embeddings`. Words are looked for at once, meaning a moment later. When the service
+says it has no embeddings, that is remembered for a day; when the connection fails, or it is busy, it is not.
+Passwords and vault documents never reach the index.
+
+### Safe changes
+A change that first reads and then writes goes through `LifeStore`, inside a transaction or a lock (`setDone`,
+`payBill`, `skipDue`, `repay`), and looks at the row as it is stored now, not as the screen had it.

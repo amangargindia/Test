@@ -24,7 +24,9 @@ class LinkPreviews(private val context: Context, private val dao: FocusDao) {
     private val locks = HashMap<String, Mutex>()
     /** When an address could not be reached. */
     private val missed = java.util.concurrent.ConcurrentHashMap<String, Long>()
-    private val memory = object : android.util.LruCache<String, Bitmap>(24) {}
+    /** Pictures of the last pages looked at, 12 MB of them at most. */
+    private val memory = object : android.util.LruCache<String, Bitmap>(12_000) { override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount / 1024 }
+    fun clear() = memory.evictAll()
 
     private fun lockFor(url: String) = synchronized(locks) { locks.getOrPut(url) { Mutex() } }
 

@@ -201,9 +201,11 @@ fun LogDetailScreen(vm: AppViewModel, nav: NavHostController, sessionId: String)
             Text("${h?.name ?: ""} · ${(taskById[s.taskId]?.title ?: if (app.focusproject.data.Repository.isReviewTask(s.taskId)) "Flashcard study" else "")}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(formatDay(s.startedAt.toLocalDate()), style = MaterialTheme.typography.headlineSmall)
             Text("${formatDuration(s.focusMs)} focus · ${formatDuration(s.breakMs)} breaks", style = MaterialTheme.typography.bodyLarge)
-            Gap(12)
-            Text("Goal", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            Text(s.goal)
+            if (s.goal.isNotBlank()) {
+                Gap(12)
+                Text("Goal", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(s.goal)
+            }
             SectionTitle("Review")
             if (review != null) {
                 val r = review!!

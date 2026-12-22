@@ -36,7 +36,7 @@ import java.time.LocalDate
 
 /** The pages of the Life settings. Every part of Life has its own, and the gear on that part's page leads straight to it. */
 enum class LifeSet(val label: String, val sub: String, val icon: ImageVector, val tint: Color) {
-    HOME("Front page and reminders", "The cards you see first, the morning message, the round ball, what the AI may read", Icons.Outlined.Tune, Color(0xFF5E35B1)),
+    HOME("Front page and reminders", "First cards, morning message, round ball, what the AI may read", Icons.Outlined.Tune, Color(0xFF5E35B1)),
     JOURNAL("Journal", "Mood, the day's facts, recordings", LifeArea.JOURNAL.icon, LifeArea.JOURNAL.color),
     FILES("Attachments", "Size of photos, videos and recordings, and making old ones smaller", Icons.Outlined.Compress, Color(0xFFD81B60)),
     MONEY("Money", "Wallets, categories, currency, balance in the notifications", LifeArea.MONEY.icon, LifeArea.MONEY.color),
@@ -163,7 +163,7 @@ private fun MoneySet(vm: AppViewModel, nav: NavHostController) {
             if (it.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= 33 && !app.focusproject.life.WalletNotice.allowed(vm.app)) ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
     }
     LifeCard("Money", icon = LifeArea.MONEY.icon, tint = LifeArea.MONEY.color) {
-        ChoiceLine("New payments start with", "The wallet used last is offered otherwise", listOf(Choice("", "The one used last")) + wallets.map { Choice(it.id, it.title, icon = walletIcon(it), tint = walletColor(it)) }, first) { first = it; p.moneyWallet = it }
+        ChoiceLine("Wallet for a new payment", "Filled in when you add one", listOf(Choice("", "The one used last")) + wallets.map { Choice(it.id, it.title, icon = walletIcon(it), tint = walletColor(it)) }, first) { first = it; p.moneyWallet = it }
         DoorLine("Currency sign", "Before every amount", sign.ifBlank { LifeLogic.cash(0.0).filter { !it.isDigit() && it != '.' && it != ',' }.ifBlank { "none" } }) { typeSign = true }
         SwitchLine("Hide amounts", "Dots instead of numbers until you tap the eye", hide) { hide = it; p.moneyHidden = it }
         DoorLine("Wallets", "Cash, bank, cards", "${wallets.size}") { nav.navigate("life/money?tab=Wallets") }
