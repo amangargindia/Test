@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import app.focusproject.FocusApp
+import app.focusproject.power.Awake
 import app.focusproject.MainActivity
 import app.focusproject.R
 import app.focusproject.data.LifeItem
@@ -18,6 +19,7 @@ import app.focusproject.data.MoneyTx
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -40,7 +42,9 @@ object WalletNotice {
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     fun start(app: FocusApp) {
         app.appScope.launch {
-            combine(app.life.items, app.life.tx, app.prefs.changes) { i, t, _ -> if (i.isEmpty() && app.prefs.walletNotice.isNotBlank()) Text("", "") else text(app.prefs.walletNotice, i, t) }
+            // Looked at again when the screen comes on in a new day, as "today" starts from nothing then.
+            val day = Awake.screen.map { LifeLogic.today() }.distinctUntilChanged()
+            combine(app.life.items, app.life.tx, app.prefs.changes, day) { i, t, _, _ -> if (i.isEmpty() && app.prefs.walletNotice.isNotBlank()) Text("", "") else text(app.prefs.walletNotice, i, t) }
                 .distinctUntilChanged().debounce(400).collect { t -> if (t?.title != "") runCatching { show(app, t) } }
         }
     }

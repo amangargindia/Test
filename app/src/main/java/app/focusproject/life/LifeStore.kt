@@ -1,7 +1,7 @@
 package app.focusproject.life
 
 import app.focusproject.FocusApp
-import app.focusproject.widget.WidgetUpdater
+import app.focusproject.power.Changes
 import app.focusproject.data.LifeItem
 import app.focusproject.data.LifeKind
 import app.focusproject.data.MoneyTx
@@ -47,11 +47,7 @@ class LifeStore(private val app: FocusApp) {
     suspend fun restore(id: String) { dao.item(id)?.let { dao.put(it.copy(deletedAt = null, updatedAt = System.currentTimeMillis())); changed() } }
     suspend fun restoreTx(id: String) { dao.tx(id)?.let { dao.putTx(it.copy(deletedAt = null, updatedAt = System.currentTimeMillis())); changed() } }
 
-    private fun changed() {
-        app.backup.requestSoon()
-        runCatching { WidgetUpdater.request(app) }
-        runCatching { LifeIndex.schedule(app) }
-    }
+    private fun changed() = app.changed(Changes.LIFE)
 
     /** Ticks a task or takes the tick away. A repeating one moves on to its next day instead. */
     suspend fun setDone(t: LifeItem, done: Boolean) {

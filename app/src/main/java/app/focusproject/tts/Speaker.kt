@@ -28,9 +28,22 @@ class Speaker(private val context: Context, private val prefs: Prefs, private va
     private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(attrs).build()
 
-    private val natural: NaturalSpeaker by lazy {
+    private val naturalLazy = lazy {
         NaturalSpeaker(attrs, onIdle = { audio.abandonAudioFocusRequest(focusRequest); if (!naturalBusyOrPhone()) notice.hide() },
             fallback = { text -> phoneSay(text) })
+    }
+    private val natural: NaturalSpeaker by naturalLazy
+
+    private val clock = android.os.Handler(android.os.Looper.getMainLooper())
+    private val restSoon = Runnable { if (isSpeaking() || app.focusproject.power.Awake.app.value) restLater() else rest() }
+    private fun restLater() { clock.removeCallbacks(restSoon); clock.postDelayed(restSoon, 120_000) }
+
+    /** Nothing has been said for a while: the phone's speech engine and the natural voice go back to sleep. The next words wake them. */
+    fun rest() {
+        if (isSpeaking()) return
+        clock.removeCallbacks(restSoon)
+        synchronized(this) { tts?.shutdown(); tts = null; ready = false }
+        if (naturalLazy.isInitialized() && !natural.loading) natural.rest()
     }
     /** Media notification with Stop while a note is read aloud. */
     private val notice by lazy { ReadAloudNotice(context) }
@@ -104,6 +117,7 @@ class Speaker(private val context: Context, private val prefs: Prefs, private va
             phonePending.set(0)
             audio.abandonAudioFocusRequest(focusRequest)
             if (voices == null || !natural.speaking) notice.hide()
+            restLater()
         }
     }
 

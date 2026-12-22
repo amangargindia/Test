@@ -58,11 +58,12 @@ fun OverlayPages(host: OverlayHost, snackbar: SnackbarHostState) {
         val shown = remember { MutableTransitionState(false) }
         shown.targetState = page.open
         LaunchedEffect(shown.isIdle, shown.currentState, page.open) { if (shown.isIdle && !shown.currentState && !page.open) host.pages.remove(page) }
-        val locals = page.locals ?: return@key
-        if (page.sheet) AnimatedVisibility(shown, enter = if (ms == 0) EnterTransition.None else fadeIn(tween(ms / 2)), exit = if (ms == 0) ExitTransition.None else fadeOut(tween(ms / 2, ms / 4))) {
+        // Not "?: return@key": the compiler leaves an illegal call behind for it, and the phone refuses the whole class.
+        val locals = page.locals
+        if (locals != null && page.sheet) AnimatedVisibility(shown, enter = if (ms == 0) EnterTransition.None else fadeIn(tween(ms / 2)), exit = if (ms == 0) ExitTransition.None else fadeOut(tween(ms / 2, ms / 4))) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable(remember { MutableInteractionSource() }, null, enabled = page.open) { page.onDismiss() }.semantics { contentDescription = "Close" })
         }
-        AnimatedVisibility(shown, Modifier.fillMaxSize(), enter = if (ms == 0) EnterTransition.None else slideInVertically(tween(ms, easing = FastOutSlowInEasing)) { if (page.sheet) it / 2 else it / 4 } + fadeIn(tween(ms / 2)),
+        if (locals != null) AnimatedVisibility(shown, Modifier.fillMaxSize(), enter = if (ms == 0) EnterTransition.None else slideInVertically(tween(ms, easing = FastOutSlowInEasing)) { if (page.sheet) it / 2 else it / 4 } + fadeIn(tween(ms / 2)),
             exit = if (ms == 0) ExitTransition.None else slideOutVertically(tween(ms * 3 / 4, easing = FastOutSlowInEasing)) { it / 2 } + fadeOut(tween(ms / 2))) {
             CompositionLocalProvider(locals) {
                 if (page.sheet) SheetFrame(page) else Surface(Modifier.fillMaxSize()) { page.content() }

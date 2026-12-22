@@ -1,11 +1,6 @@
 package app.focusproject.ai
 
 import android.content.Context
-import androidx.work.CoroutineWorker
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.WorkerParameters
 import app.focusproject.FocusApp
 import app.focusproject.data.Note
 import app.focusproject.data.NoteChunk
@@ -13,7 +8,6 @@ import app.focusproject.study.AiChat
 import app.focusproject.study.AiSettings
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.TimeUnit
 import kotlin.math.ln
 import kotlin.math.sqrt
 
@@ -151,11 +145,6 @@ class NoteIndex(private val app: FocusApp) {
         }
 
         fun tokens(s: String): List<String> = s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 1 }
-
-        fun schedule(context: Context) {
-            WorkManager.getInstance(context).enqueueUniqueWork("note-index", ExistingWorkPolicy.REPLACE,
-                OneTimeWorkRequestBuilder<NoteIndexWorker>().setInitialDelay(20, TimeUnit.SECONDS).build())
-        }
     }
 
     /** Okapi BM25 over the passages. */
@@ -181,12 +170,5 @@ class NoteIndex(private val app: FocusApp) {
 
         /** "photosynth" finds "photosynthesis": a query word of 4+ letters that starts a word counts once. */
         private fun prefix(tf: Map<String, Int>, t: String) = if (t.length >= 4 && tf.keys.any { it.startsWith(t) }) 1 else 0
-    }
-}
-
-class NoteIndexWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
-    override suspend fun doWork(): Result {
-        runCatching { NoteIndex(applicationContext as FocusApp).update() }
-        return Result.success()
     }
 }

@@ -206,7 +206,7 @@ internal suspend fun saveDrafts(vm: AppViewModel, drafts: List<LifeQuick.Draft>)
 
 @Composable
 internal fun RunningTimeCard(vm: AppViewModel, r: LifeItem) {
-    val now = rememberNow()
+    val now = rememberNow(1000, r.at ?: 0L)
     LifeCard(null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AreaDot(Icons.Outlined.Timer, LifeArea.HABITS.color)

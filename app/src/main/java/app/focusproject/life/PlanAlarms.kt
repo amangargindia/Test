@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import app.focusproject.FocusApp
+import app.focusproject.power.WorkLog
 import app.focusproject.MainActivity
 import app.focusproject.R
 import app.focusproject.data.LifeItem
@@ -69,6 +70,6 @@ object PlanAlarms {
 class PlanAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync(); val app = context.applicationContext as FocusApp
-        app.appScope.launch { try { runCatching { PlanAlarms.fire(app) } } finally { pending.finish() } }
+        app.appScope.launch { try { runCatching { app.workLog.time(WorkLog.REMINDERS) { PlanAlarms.fire(app) } } } finally { pending.finish() } }
     }
 }

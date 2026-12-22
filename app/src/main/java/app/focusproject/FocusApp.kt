@@ -10,7 +10,19 @@ import app.focusproject.data.Prefs
 import app.focusproject.data.Repository
 import app.focusproject.timer.TimerController
 import app.focusproject.tts.Speaker
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.focusproject.power.Awake
+import app.focusproject.power.Changes
+import app.focusproject.power.Housekeeping
+import app.focusproject.power.WorkLog
+import app.focusproject.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -40,6 +52,8 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
     val whisper by lazy { app.focusproject.voice.WhisperEngine(models) }
     val cloud by lazy { app.focusproject.cloud.CloudSync(this) }
     val drive by lazy { app.focusproject.backup.DriveSync(this) }
+    val changes by lazy { Changes(this) }
+    val workLog by lazy { WorkLog(this) }
     /** Last problem starting AI access, shown in Settings. */
     @Volatile var apiError: String? = null
 
@@ -47,10 +61,19 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
     val breakOverAnnounced: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
 
     /** Set when the startup check finds a problem; the UI then shows the recovery screen. */
-    @Volatile var startupProblem: String? = null
+    var startupProblem by mutableStateOf<String?>(null); private set
 
+    /** Something was written: it is remembered for the next backup and index, and the widgets that show it are refreshed. */
+    fun changed(vararg what: String) {
+        changes.mark(*what)
+        runCatching { Housekeeping.soon(this) }
+        runCatching { WidgetUpdater.request(this, what.toSet()) }
+    }
+
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
     override fun onCreate() {
         super.onCreate()
+        app.focusproject.power.Awake.start(this)
         prefs = Prefs(this)
         fun shared(items: List<app.focusproject.data.LifeItem>) {
             app.focusproject.life.LifeLogic.firstDay = java.time.DayOfWeek.of(prefs.weekStart.coerceIn(1, 7))
@@ -69,14 +92,11 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         speaker = Speaker(this, prefs, voices)
         timer = TimerController(this)
         links = app.focusproject.notes.LinkPreviews(this, db.dao())
-        // Load the maths fonts early, off the main thread, so the first formula draws without a pause.
-        Thread({ runCatching { app.focusproject.ui.MathRender.init(this) } }, "math-fonts").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
-
-        repo.onDataChanged = { backup.requestSoon(); app.focusproject.widget.WidgetUpdater.request(this); app.focusproject.ai.NoteIndex.schedule(this) }
-        repo.onSegmentsChanged = { calendar.requestSync() }
+        repo.onDataChanged = { name -> changed(*if (alsoNotes.containsMatchIn(name)) arrayOf(Changes.STUDY, Changes.NOTES) else arrayOf(Changes.STUDY)); if (name == "restore") changed(Changes.LIFE); if (name.endsWith("Project")) WidgetUpdater.request(this, setOf(WidgetUpdater.LOOK)) }
+        repo.onSegmentsChanged = { if (prefs.calendarId >= 0) calendar.requestSync() }
 
         createChannels()
-        backup.schedulePeriodic()
+        Housekeeping.start(this)
         drive.schedule()
         cloud.schedule()
         app.focusproject.reminders.DueReminders.schedule(this)
@@ -87,26 +107,67 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         appScope.launch { runCatching { app.focusproject.ai.AiScheduler.ensureAdvice(this@FocusApp); app.focusproject.ai.AiScheduler.sync(this@FocusApp) } }
 
         appScope.launch {
+            // Android starts Focus for an alarm, a widget or a job far more often than anyone opens it: only what those need happens here.
             val versionChanged = prefs.lastVersionCode != BuildConfig.VERSION_CODE
-            val problem = runCatching { backup.integrityCheck() }.getOrElse { it.message ?: "Database could not be opened" }
-            if (problem != null) {
-                startupProblem = problem
-                return@launch
+            if (versionChanged) {
+                if (!healthy()) return@launch
+                if (prefs.lastVersionCode != 0) backup.backup(BackupManager.KIND_PRE_UPDATE)
+                prefs.lastVersionCode = BuildConfig.VERSION_CODE
             }
-            if (versionChanged && prefs.lastVersionCode != 0) backup.backup(BackupManager.KIND_PRE_UPDATE)
-            prefs.lastVersionCode = BuildConfig.VERSION_CODE
             timer.restoreAfterProcessStart()
-            runCatching { repo.convertCardsToFsrs() }
-            if (!prefs.reviewTimeRepaired) runCatching { repo.repairReviewTimeProjects(); prefs.reviewTimeRepaired = true }
-            calendar.requestSync()
+            if (prefs.calendarId >= 0 && repo.dao.segmentsToSync().isNotEmpty()) calendar.requestSync()
             if (prefs.apiEnabled) app.focusproject.api.ApiService.sync(this@FocusApp)
         }
-        // Voice-note recordings that could not be written out yet: try now, and again whenever a Whisper model arrives.
+        WidgetUpdater.start(this)
+        // Settings go into the Drive backup too. Only a real change counts, not the notes the jobs keep about themselves.
+        appScope.launch { prefs.changes.drop(1).debounce(3_000).collect { runCatching { if (changes.settings(prefs.exportAll().toString())) WidgetUpdater.request(this@FocusApp, setOf(WidgetUpdater.LOOK)) } } }
         appScope.launch {
-            models.changed.collect { runCatching { app.focusproject.notes.PendingTranscripts.run(this@FocusApp) } }
+            var opened = false
+            Awake.app.collectLatest { open ->
+                if (open) { if (!opened) { opened = true; firstScreen() } }
+                else if (opened) { delay(1_200); appScope.launch { leftScreen() }; delay(5 * 60_000L); free() }
+            }
         }
         if (prefs.bubble) app.focusproject.bubble.BubbleService.start(this)
         if (prefs.lifeBall) app.focusproject.bubble.LifeBallService.start(this)
+    }
+
+    /** False when the database is damaged; the recovery page then shows. */
+    private suspend fun healthy(): Boolean {
+        val problem = runCatching { backup.integrityCheck() }.getOrElse { it.message ?: "Database could not be opened" }
+        if (problem != null) startupProblem = problem
+        return problem == null
+    }
+
+    /** Focus is on screen for the first time since it was started: the heavier preparations, which no alarm or widget needs. */
+    private fun firstScreen() {
+        // The maths fonts, off the main thread, so the first formula draws without a pause.
+        Thread({ runCatching { app.focusproject.ui.MathRender.init(this) } }, "math-fonts").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+        appScope.launch {
+            if (!healthy()) return@launch
+            runCatching { repo.convertCardsToFsrs() }
+            if (!prefs.reviewTimeRepaired) runCatching { repo.repairReviewTimeProjects(); prefs.reviewTimeRepaired = true }
+        }
+        // Voice-note recordings that could not be written out yet: try now, and again whenever a Whisper model arrives.
+        appScope.launch { models.changed.collect { runCatching { app.focusproject.notes.PendingTranscripts.run(this@FocusApp) } } }
+    }
+
+    /** Nobody sees Focus any more: what waited for that is done, and what it kept ready is let go. */
+    private suspend fun leftScreen() {
+        WidgetUpdater.flush(this)
+        Housekeeping.left(this)
+    }
+
+    /** Android asks for memory back: pictures and voice models can be read again when they are needed. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) runCatching { free() }
+    }
+
+    fun free() {
+        app.focusproject.ui.life.PictureCache.clear()
+        speaker.rest()
+        appScope.launch { runCatching { whisper.rest() } }
     }
 
     private fun createChannels() {
@@ -134,5 +195,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         const val CH_TIMER = "timer"
         const val CH_ALERTS = "alerts"
         const val CH_API = "api"
+        /** Commands that change notes as well: the notes index has something to do after them. */
+        private val alsoNotes = Regex("ote|^delete|^move|^sync|^cloud|^restore|^setToLearn", RegexOption.IGNORE_CASE)
     }
 }

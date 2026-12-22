@@ -16,8 +16,8 @@ import kotlin.math.max
 class Repository(private val db: AppDatabase) {
     val dao = db.dao()
 
-    /** Called after every successful write. Used to schedule backups and calendar sync. */
-    var onDataChanged: (() -> Unit)? = null
+    /** Called after every successful write with the name of the command. Used to plan backups and refresh widgets. */
+    var onDataChanged: ((String) -> Unit)? = null
 
     /** A reward that was just earned: what was finished, and the reward. */
     data class EarnedReward(val reward: Reward, val what: String)
@@ -36,7 +36,7 @@ class Repository(private val db: AppDatabase) {
             dao.log(EventLog(source = source, command = name, payload = encode(args)))
             r
         }
-        onDataChanged?.invoke()
+        onDataChanged?.invoke(name)
         return result
     }
 
@@ -1037,7 +1037,7 @@ class Repository(private val db: AppDatabase) {
         val todo = dao.cardsToConvert()
         if (todo.isEmpty()) return 0
         db.withTransaction { todo.forEach { put(replayCard(it)) } }
-        onDataChanged?.invoke()
+        onDataChanged?.invoke("convertCards")
         return todo.size
     }
 
@@ -1269,7 +1269,7 @@ class Repository(private val db: AppDatabase) {
             if (snapshot.schemaVersion >= 10) { db.life().clearTrashTable(); db.life().insertTrash(snapshot.trashBox) }
             dao.log(EventLog(source = SRC_SYSTEM, command = "restore", payload = "{\"exportedAt\":\"${snapshot.exportedAt}\"}"))
         }
-        onDataChanged?.invoke()
+        onDataChanged?.invoke("restore")
     }
 
     suspend fun snapshot(appVersion: String): Snapshot = db.withTransaction {

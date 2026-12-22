@@ -11,7 +11,7 @@ import android.provider.Settings
  * not even by ending the session; it can only be made longer.
  *
  * Time is counted with the phone's uptime clock, not the wall clock, so changing the date or time does not shorten
- * it. The time left is saved every few seconds; after a restart the lock continues with what was left (the time
+ * it. The time left is saved every half minute; after a restart the lock continues with what was left (the time
  * the phone was off does not count).
  */
 class StrictLock(private val prefs: SharedPreferences, private val clock: Clock = Clock.System) {
@@ -27,11 +27,12 @@ class StrictLock(private val prefs: SharedPreferences, private val clock: Clock 
         }
     }
 
-    /** Ticks the time left forward; call from the services every few seconds. */
-    @Synchronized fun checkpoint() {
+    /** Saves the time left. It may be called as often as wanted: with [every] it writes only when the last save is that old. */
+    @Synchronized fun checkpoint(every: Long = 0) {
         if (!prefs.getBoolean(ACTIVE, false)) return
         val left = remainingMs()
         if (left <= 0) { clear(); return }
+        if (every > 0 && clock.elapsed() - prefs.getLong(ANCHOR, 0) in 0 until every) return
         prefs.edit().putLong(REMAINING, left).putLong(ANCHOR, clock.elapsed()).putInt(BOOT, clock.boot()).apply()
     }
 
@@ -67,14 +68,14 @@ class StrictLock(private val prefs: SharedPreferences, private val clock: Clock 
             .putBoolean(APPS, apps || (running && prefs.getBoolean(APPS, false)))
             .putBoolean(NOTIFS, notifications || (running && prefs.getBoolean(NOTIFS, false)))
             .putBoolean(DND, silence || (running && prefs.getBoolean(DND, false)))
-            .apply()
+            .putInt(REV, prefs.getInt(REV, 0) + 1).apply()
     }
 
     @Synchronized fun extend(ms: Long) {
         if (!active) return
         require(ms > 0) { "A lock can only be made longer" }
         val left = maxOf(remainingMs(), (remainingMs() + ms).coerceAtMost(MAX_MS))
-        prefs.edit().putLong(REMAINING, left).putLong(ANCHOR, clock.elapsed()).putInt(BOOT, clock.boot()).apply()
+        prefs.edit().putLong(REMAINING, left).putLong(ANCHOR, clock.elapsed()).putInt(BOOT, clock.boot()).putInt(REV, prefs.getInt(REV, 0) + 1).apply()
     }
 
     /** Launchers and keyboards in use when the lock started: they stay usable (others installed later do not). */
@@ -122,10 +123,16 @@ class StrictLock(private val prefs: SharedPreferences, private val clock: Clock 
     }.toMap()
     fun clearHeld() { prefs.edit().remove(HELD).apply() }
 
-    fun listen(l: SharedPreferences.OnSharedPreferenceChangeListener) = prefs.registerOnSharedPreferenceChangeListener(l)
-    fun unlisten(l: SharedPreferences.OnSharedPreferenceChangeListener) = prefs.unregisterOnSharedPreferenceChangeListener(l)
+    /**
+     * Calls [l] when a lock starts, is changed or ends, or the allowed apps change. Saving the time left never calls it:
+     * the services save it while they listen, and would otherwise wake themselves without end.
+     */
+    fun listen(l: () -> Unit) = signals.add(l)
+    fun unlisten(l: () -> Unit) = signals.remove(l)
+    private val signals = Signals(prefs) { it == null || it == REV || it == ACTIVE || it == APPS || it == NOTIFS || it == DND || it == ALLOWED }
 
     companion object {
+        private const val REV = "rev"
         private const val ACTIVE = "active"; private const val REMAINING = "remaining"; private const val ANCHOR = "anchor"
         private const val BOOT = "boot"; private const val APPS = "apps"; private const val NOTIFS = "notifications"
         private const val DND = "dnd"; private const val ALLOWED = "allowed"; private const val HELD = "held"
@@ -146,6 +153,13 @@ class StrictLock(private val prefs: SharedPreferences, private val clock: Clock 
         override fun boot() = runCatching { Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT) }.getOrDefault(0)
         override fun wall() = System.currentTimeMillis()
     }
+}
+
+/** Listeners for the few keys of [prefs] that [wanted] names. */
+internal class Signals(private val prefs: SharedPreferences, private val wanted: (String?) -> Boolean) {
+    private val all = java.util.concurrent.ConcurrentHashMap<() -> Unit, SharedPreferences.OnSharedPreferenceChangeListener>()
+    fun add(l: () -> Unit) { if (all.containsKey(l)) return; val x = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (wanted(key)) l() }; all[l] = x; prefs.registerOnSharedPreferenceChangeListener(x) }
+    fun remove(l: () -> Unit) { all.remove(l)?.let { prefs.unregisterOnSharedPreferenceChangeListener(it) } }
 }
 
 /** Which apps and windows a lock lets through. Pure, so it is tested without a phone. */

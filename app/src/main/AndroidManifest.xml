@@ -146,6 +146,7 @@
         <receiver android:name=".reminders.DueAlarmReceiver" android:exported="false" />
         <receiver android:name=".life.LifeReminderReceiver" android:exported="false" />
         <receiver android:name=".life.PlanAlarmReceiver" android:exported="false" />
+        <receiver android:name=".widget.NewDayReceiver" android:exported="false" />
         <receiver android:name=".strict.LockBootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

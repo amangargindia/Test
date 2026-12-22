@@ -1,5 +1,6 @@
 package app.focusproject.bubble
 
+import app.focusproject.ui.rememberNow
 import app.focusproject.data.Repository
 
 import app.focusproject.data.Habit
@@ -64,8 +65,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -169,8 +172,6 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
         wm = getSystemService(WindowManager::class.java)
         tab = when (app.prefs.bubbleTab) { "note" -> 1; "task" -> 2; "ai" -> 3; else -> 0 }
         target = app.prefs.bubbleTaskId
-        // Anything recorded before the phone stopped is written out now if Whisper is ready.
-        lifecycleScope.launch { runCatching { PendingTranscripts.run(app) } }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -379,23 +380,21 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
 
     // =================== Panel ===================
 
-    private data class TimerLine(val title: String, val focusMs: Long, val onBreak: Boolean, val taskId: String)
+    /** [since] is when the focus time shown would have been nought; standing still during a break. */
+    private data class TimerLine(val title: String, val since: Long, val doneMs: Long, val onBreak: Boolean, val taskId: String) {
+        fun focusMs(now: Long) = if (onBreak) doneMs else now - since
+    }
 
     @Composable
     private fun Bubble() {
-        var timer by remember { mutableStateOf<TimerLine?>(null) }
-        LaunchedEffect(Unit) {
-            while (true) {
-                val dao = app.repo.dao
-                // A failed read must not stop the clock for good: try again next second.
-                runCatching { dao.runningSession()?.let { s ->
-                    val seg = dao.openSegment(s.id)
-                    val now = System.currentTimeMillis()
-                    val live = if (seg != null && seg.type == SegmentType.FOCUS) now - seg.startedAt else 0L
-                    TimerLine(dao.task(s.taskId)?.title ?: "Focus", s.focusMs + live, s.state == SessionState.BREAK, s.taskId)
-                } }.onSuccess { timer = it }
-                delay(1000)
-            }
+        // Told by the database when a session starts, pauses or ends; between those only the clock moves, and only while it is seen.
+        val session by remember { app.repo.dao.observeRunningSession() }.collectAsState(null)
+        val timer by produceState<TimerLine?>(null, session?.id, session?.state, session?.focusMs, session?.taskId) {
+            val s = session
+            value = if (s == null) null else runCatching {
+                val seg = app.repo.dao.openSegment(s.id)?.takeIf { it.type == SegmentType.FOCUS }
+                TimerLine(app.repo.dao.task(s.taskId)?.title ?: "Focus", (seg?.startedAt ?: 0L) - s.focusMs, s.focusMs, s.state == SessionState.BREAK || seg == null, s.taskId)
+            }.getOrNull()
         }
         if (!open) {
             val rec = listening
@@ -418,8 +417,9 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
                             RecClock(on)
                         }
                         t == null -> Icon(Icons.Outlined.Style, "Open quick add", tint = on)
+                        t.onBreak -> Text("Break", color = on, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                         // Seconds always show, so a running timer visibly moves (over an hour: 1:18:42).
-                        else -> { val c = if (t.onBreak) "Break" else bubbleClock(t.focusMs, app.prefs.bubbleSeconds)
+                        else -> { val c = bubbleClock(t.focusMs(ticking(t)), app.prefs.bubbleSeconds)
                             Text(c, color = on, style = if (c.length > 5) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge, maxLines = 1) }
                     }
                 }
@@ -429,10 +429,13 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
         }
     }
 
+    /** The time now, moving on when the figure shown does: every second, or every minute without seconds. */
+    @Composable
+    private fun ticking(t: TimerLine): Long = rememberNow(if (app.prefs.bubbleSeconds || open) 1000 else 60_000, t.since)
+
     @Composable
     private fun RecClock(color: androidx.compose.ui.graphics.Color) {
-        var now by remember { mutableStateOf(System.currentTimeMillis()) }
-        LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+        val now = rememberNow(1000, recordStart)
         Text(bubbleClock(now - recordStart), color = color, style = MaterialTheme.typography.labelSmall)
     }
 
@@ -472,7 +475,7 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         if (timer != null) {
-                            Text(if (timer.onBreak) "Paused" else clock(timer.focusMs), style = MaterialTheme.typography.titleLarge)
+                            Text(if (timer.onBreak) "Paused" else clock(timer.focusMs(ticking(timer))), style = MaterialTheme.typography.titleLarge)
                             Text(timer.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         } else {

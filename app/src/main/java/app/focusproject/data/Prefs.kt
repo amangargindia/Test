@@ -205,7 +205,29 @@ class Prefs(context: Context) {
         bump()
     }
 
-    private val deviceOnly = setOf("backupFolderUri", "calendarId", "lastVersionCode", "deviceId", "driveFolderId", "driveLastOk", "driveLastError", "driveApkName", "lastBackupAt", "lastBackupError", "cloudLastOk", "cloudLastError", "lifeBall", "lifeBallX", "lifeBallY", "walletNotice", "planAlarmAt")
+    /** The heavy work in the background (backups, indexes, uploads) waits until the phone is charging. */
+    var workCharging: Boolean
+        get() = sp.getBoolean("workCharging", false)
+        set(v) { sp.edit { putBoolean("workCharging", v) }; bump() }
+    /** Which set of background jobs this phone has been given. */
+    var jobsVersion: Int
+        get() = sp.getInt("jobsVersion", 0)
+        set(v) { sp.edit { putInt("jobsVersion", v) } }
+    /** How many syncs with the Kindle in a row found nothing new. */
+    var cloudQuiet: Int
+        get() = sp.getInt("cloudQuiet", 0)
+        set(v) { sp.edit { putInt("cloudQuiet", v) } }
+    /** The phone's restart count when the running session was last seen, to tell a restart from sleep. */
+    var timerBoot: Int
+        get() = sp.getInt("timerBoot", -1)
+        set(v) { sp.edit { putInt("timerBoot", v) } }
+
+    /** When the home screen widgets were last brought up to date. */
+    var widgetsAt: Long
+        get() = sp.getLong("widgetsAt", 0)
+        set(v) { sp.edit { putLong("widgetsAt", v) } }
+
+    private val deviceOnly = setOf("widgetsAt", "jobsVersion", "cloudQuiet", "timerBoot", "backupFolderUri", "calendarId", "lastVersionCode", "deviceId", "driveFolderId", "driveLastOk", "driveLastError", "driveApkName", "lastBackupAt", "lastBackupError", "cloudLastOk", "cloudLastError", "lifeBall", "lifeBallX", "lifeBallY", "walletNotice", "planAlarmAt")
 
     var lastBackupAt: Long
         get() = sp.getLong("lastBackupAt", 0)

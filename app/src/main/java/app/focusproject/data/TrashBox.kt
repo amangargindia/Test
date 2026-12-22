@@ -1,5 +1,6 @@
 package app.focusproject.data
 
+import app.focusproject.power.Changes
 import app.focusproject.FocusApp
 import app.focusproject.ai.AiScheduler
 import app.focusproject.ai.AssistantPrefs
@@ -18,7 +19,7 @@ class TrashBox(private val app: FocusApp) {
 
     private suspend fun keep(type: String, title: String, place: String, payload: String, by: String) {
         dao.putTrash(TrashEntry(type = type, title = title, place = place, payload = payload, deletedBy = by))
-        app.backup.requestSoon()
+        app.changed(Changes.LIFE)
     }
 
     /** A recording stays where it is under another name, so lists no longer show it and backups still carry it. */
@@ -64,7 +65,7 @@ class TrashBox(private val app: FocusApp) {
             DRAFT_CARD -> { val (front, back, task) = e.payload.split(SPLIT, limit = 3); app.repo.createCard(null, front, back, taskId = task) }
             BREAK_REASON -> BreakReasons.saveCustom(BreakReasons.custom.map { if (it.id == e.payload) it.copy(hidden = false) else it })
         }
-        app.backup.requestSoon()
+        app.changed(Changes.LIFE)
     }
 
     companion object {

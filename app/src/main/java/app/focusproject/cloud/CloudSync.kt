@@ -12,6 +12,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.focusproject.FocusApp
+import app.focusproject.power.Changes
+import app.focusproject.power.WorkLog
 import app.focusproject.study.AiSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -100,10 +102,29 @@ class CloudSync(private val app: FocusApp, private val cloudFor: (String) -> Sta
         withContext(Dispatchers.IO) {
             val key = token
             if (key.isBlank()) return@withContext "Add the sync key first."
+            fresh = false
+            val seen = app.changes.news(WorkLog.CLOUD, Changes.STUDY, Changes.NOTES)
             val error = runCatching { run(cloudFor(key)) }.exceptionOrNull()?.let { (it as? CloudError)?.message ?: "Sync failed: ${it.message ?: it::class.simpleName}" }
-            if (error == null) { prefs.cloudLastOk = System.currentTimeMillis(); prefs.cloudLastError = null } else prefs.cloudLastError = error
+            if (error == null) {
+                prefs.cloudLastOk = System.currentTimeMillis(); prefs.cloudLastError = null
+                prefs.cloudQuiet = if (fresh) 0 else (prefs.cloudQuiet + 1).coerceAtMost(3)
+                seen?.let { app.changes.done(WorkLog.CLOUD, it) }
+            } else prefs.cloudLastError = error
             error
         }
+    }
+
+    /** Whether the running sync moved anything. */
+    private var fresh = false
+
+    /**
+     * Whether a sync in the background is worth going on the network for. Something changed here: yes. Otherwise each one
+     * that found nothing makes the next wait twice as long, up to six hours; opening Focus always looks.
+     */
+    fun due(now: Long = System.currentTimeMillis()): Boolean {
+        if (app.changes.news(WorkLog.CLOUD, Changes.STUDY, Changes.NOTES) != null) return true
+        val wait = (prefs.cloudEveryHours.coerceAtLeast(1) * 3_600_000L shl prefs.cloudQuiet.coerceIn(0, 3)).coerceAtMost(maxOf(6, prefs.cloudEveryHours) * 3_600_000L)
+        return now - prefs.cloudLastOk !in 0 until wait - 10 * 60_000L
     }
 
     internal suspend fun run(cloud: StackCloud) {
@@ -114,6 +135,7 @@ class CloudSync(private val app: FocusApp, private val cloudFor: (String) -> Sta
             val r = StackDoc.merge(remote.content, local)
             if (r.docChanged && cloud.put(r.doc, remote.updatedAt) == null) return@repeat   // someone wrote first: read again
             if (r.localChanges > 0) app.repo.cloudApply(r.decks, r.cards, r.notes, r.answers)
+            if (r.docChanged || r.localChanges > 0) fresh = true
             // Kindle answers were replayed through FSRS: one more round sends the new schedule to the Kindle.
             if (r.answers.isNotEmpty() && rounds++ == 0) return@repeat
             return
@@ -125,8 +147,9 @@ class CloudSync(private val app: FocusApp, private val cloudFor: (String) -> Sta
         if (!prefs.cloudEnabled) { WorkManager.getInstance(app).cancelUniqueWork(PERIODIC); return }
         val net = if (prefs.cloudWifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
         val work = PeriodicWorkRequestBuilder<CloudWorker>(prefs.cloudEveryHours.coerceAtLeast(1).toLong(), TimeUnit.HOURS)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(net).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(net).setRequiresBatteryNotLow(true).build())
             .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
+            .setInputData(androidx.work.workDataOf(IF_DUE to true))
             .build()
         WorkManager.getInstance(app).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, work)
     }
@@ -151,6 +174,7 @@ class CloudSync(private val app: FocusApp, private val cloudFor: (String) -> Sta
 
     companion object {
         const val URL = "https://hwttvokywncjuohcwrcb.supabase.co/functions/v1/leximeter-sync"
+        internal const val IF_DUE = "ifDue"
         private const val PERIODIC = "cloud-sync"
         private const val ONCE = "cloud-sync-now"
     }
@@ -159,8 +183,8 @@ class CloudSync(private val app: FocusApp, private val cloudFor: (String) -> Sta
 class CloudWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as FocusApp
-        if (!app.prefs.cloudEnabled) return Result.success()
-        val error = app.cloud.syncNow() ?: return Result.success()
+        if (!app.prefs.cloudEnabled || (inputData.getBoolean(CloudSync.IF_DUE, false) && !app.cloud.due())) return Result.success()
+        val error = app.workLog.time(WorkLog.CLOUD) { app.cloud.syncNow() } ?: return Result.success()
         return if ("refused" in error || "Add the sync key" in error) Result.success() else Result.retry()
     }
 }

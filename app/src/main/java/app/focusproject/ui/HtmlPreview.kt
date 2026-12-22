@@ -17,7 +17,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.webkit.WebViewAssetLoader
 import java.io.File
 
@@ -30,6 +38,14 @@ import java.io.File
 @Composable
 fun HtmlPreview(path: String, onOpen: () -> Unit, modifier: Modifier = Modifier, height: Dp = 220.dp) {
     val url = HtmlViewerActivity.urlFor(path) ?: return
+    var page by remember { mutableStateOf<WebView?>(null) }
+    // A page's scripts and animations stop with the app: Android would let them run on in the background.
+    val shown = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(shown, page) {
+        val watch = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) page?.onPause() else if (e == Lifecycle.Event.ON_START) page?.onResume() }
+        shown.addObserver(watch)
+        onDispose { shown.removeObserver(watch) }
+    }
     Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(8.dp))) {
         AndroidView(
             factory = { ctx ->
@@ -59,9 +75,10 @@ fun HtmlPreview(path: String, onOpen: () -> Unit, modifier: Modifier = Modifier,
                             request.isForMainFrame && request.url.host != HtmlViewerActivity.HOST
                     }
                     loadUrl(url)
+                    page = this
                 }
             },
-            onRelease = { it.stopLoading(); it.destroy() },
+            onRelease = { page = null; it.stopLoading(); it.destroy() },
             modifier = Modifier.matchParentSize(),
         )
         // Above the page: takes every touch, so the list scrolls and a tap opens the page.

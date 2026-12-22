@@ -19,9 +19,10 @@ import app.focusproject.data.SegmentType
 import app.focusproject.data.SessionMode
 import app.focusproject.data.SessionState
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Foreground service that keeps the process alive while a session runs and shows the
@@ -38,9 +39,9 @@ class TimerService : LifecycleService() {
         // startForeground must be called promptly after every startForegroundService call.
         if (loop == null) {
             startInForeground(placeholder())
+            shown = null
             loop = lifecycleScope.launch { run() }
-        }
-        else lifecycleScope.launch { if (!render()) stopSelfCleanly() }
+        } else { shown = null; nudge.trySend(Unit) }   // something changed (a break, a resume, another goal): look again now
         return START_STICKY
     }
 
@@ -49,19 +50,33 @@ class TimerService : LifecycleService() {
         ServiceCompat.startForeground(this, NOTIF_ID, n, type)
     }
 
+    /**
+     * The clock in the notification runs by itself (Android draws it), so this only looks in when something is due: the end
+     * of a block or a break, and once a minute to note that the phone is on.
+     */
     private suspend fun run() {
-        var ticks = 0
-        while (isActiveLoop()) {
-            if (!render()) { stopSelfCleanly(); return }
+        while (lifecycleScope.isActive) {
+            if (!render()) { loop = null; stopSelfCleanly(); return }
             app.timer.checkPomodoro()
-            if (ticks % 3 == 0) app.repo.heartbeat() // every ~15 s
+            app.timer.alive()
             checkForgotten()
-            ticks++
-            delay(5_000)
+            withTimeoutOrNull(untilNext()) { nudge.receive() }
         }
     }
 
-    private fun isActiveLoop() = lifecycleScope.isActive
+    private val nudge = Channel<Unit>(Channel.CONFLATED)
+
+    private suspend fun untilNext(): Long {
+        val s = app.repo.dao.runningSession() ?: return 0
+        if (s.mode != SessionMode.POMODORO) return MINUTE
+        val open = app.repo.dao.openSegment(s.id) ?: return MINUTE
+        val length = if (open.type == SegmentType.FOCUS) s.focusMinutes ?: 25 else s.breakMinutes ?: 5
+        val left = open.startedAt + length * MINUTE - System.currentTimeMillis()
+        return if (left > 0) minOf(MINUTE, left + 100) else MINUTE
+    }
+
+    /** What the notification says now, so it is not put up again when nothing in it is different. */
+    private var shown: String? = null
 
     /** Returns false when no session is running. */
     private suspend fun render(): Boolean {
@@ -107,6 +122,9 @@ class TimerService : LifecycleService() {
             b.addAction(0, "Break", action(TimerActionReceiver.ACTION_BREAK))
         }
         b.addAction(0, "End", openApp(end = true))
+        val says = "$onBreak|${habit?.name}|${task?.title}|${s.goal}|${open?.id}|${open?.startedAt}|${open != null && s.mode == SessionMode.POMODORO && now < open.startedAt + (if (onBreak) s.breakMinutes ?: 5 else s.focusMinutes ?: 25) * MINUTE}"
+        if (says == shown) return true
+        shown = says
         startInForeground(b.build())
         return true
     }
@@ -152,6 +170,7 @@ class TimerService : LifecycleService() {
 
     companion object {
         const val NOTIF_ID = 1
+        private const val MINUTE = 60_000L
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, TimerService::class.java))

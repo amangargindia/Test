@@ -147,7 +147,7 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                     Text(if (last > 0) "Last backup ${formatDate(last)} at ${formatTime(last)}" else "No backup yet", style = MaterialTheme.typography.bodyMedium)
                     prefs.lastBackupError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                     Gap()
-                    Text("Changes are saved instantly. Full copies are written within a minute of any change, after every session, and every hour. " +
+                    Text("Changes are saved instantly. A full copy is written after you leave Focus, or a quarter of an hour after a change, at most every half hour. " +
                         "48 recent, 30 daily and 12 monthly copies are kept.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Gap(12)
                     Row {
@@ -363,6 +363,13 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
             Gap()
             BreakReasonsCard(prefs)
 
+            SectionTitle("Battery")
+            Card(Modifier.fillMaxWidth().clickable { nav.navigate("battery") }) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Battery and background work", style = MaterialTheme.typography.titleSmall)
+                    Text("What Focus does while it is closed, and what to turn off", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             SectionTitle("About")
             Text("Focus ${BuildConfig.VERSION_NAME}. All data stays on this device and in your backup folder.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

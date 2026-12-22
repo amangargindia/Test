@@ -13,6 +13,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.focusproject.FocusApp
+import app.focusproject.power.WorkLog
 import app.focusproject.MainActivity
 import app.focusproject.R
 import app.focusproject.data.TaskItem
@@ -88,7 +89,7 @@ class DueAlarmReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
         kotlin.concurrent.thread {
-            try { kotlinx.coroutines.runBlocking { runCatching { DueReminders.notify(context) } } }
+            try { kotlinx.coroutines.runBlocking { runCatching { (context.applicationContext as FocusApp).workLog.time(WorkLog.REMINDERS) { DueReminders.notify(context) } } } }
             finally { DueReminders.schedule(context); pending.finish() }
         }
     }

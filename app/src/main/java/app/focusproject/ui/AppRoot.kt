@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import app.focusproject.data.Repository.EarnedReward
 import app.focusproject.ui.life.LifeLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import app.focusproject.ui.screens.BatteryScreen
 import app.focusproject.ui.screens.StrictSetupScreen
 import app.focusproject.ui.screens.TrashScreen
 import app.focusproject.ui.screens.KpisScreen
@@ -56,7 +57,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.flow.collectLatest
+import app.focusproject.power.Awake
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -137,11 +144,21 @@ private val tabs = listOf(
     Tab("life", "Life", Icons.Outlined.Favorite),
 )
 
-/** Current time, ticking once a second while on screen. */
+/**
+ * Current time, moving on every [periodMs] while someone can see it: it stands still when Focus is in the background or
+ * the screen is off. With [from], it moves at whole periods since then, so a clock of seconds never skips or lags.
+ */
 @Composable
-fun rememberNow(periodMs: Long = 1000): Long {
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(periodMs) { while (true) { now = System.currentTimeMillis(); delay(periodMs) } }
+fun rememberNow(periodMs: Long = 1000, from: Long = 0): Long {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(periodMs, from, owner) {
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            Awake.screen.collectLatest { on ->
+                while (on) { now = System.currentTimeMillis(); delay((periodMs - Math.floorMod(now - from, periodMs)).coerceAtLeast(periodMs / 10)) }
+            }
+        }
+    }
     return now
 }
 
@@ -273,6 +290,7 @@ fun AppRoot(activity: MainActivity) {
             }
             composable(Routes.SETTINGS) { SettingsScreen(vm, nav) }
             composable("strict") { StrictSetupScreen(vm, nav) }
+            composable("battery") { BatteryScreen(vm, nav) }
             composable(Routes.VOICE) { VoiceSettingsScreen(vm, nav) }
             composable(Routes.ROADMAP) { RoadmapScreen(vm, nav) }
             composable(Routes.TIMELINE) { TimelineScreen(vm, nav) }

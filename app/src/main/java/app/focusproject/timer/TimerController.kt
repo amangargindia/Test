@@ -10,12 +10,10 @@ import androidx.core.app.NotificationCompat
 import app.focusproject.FocusApp
 import app.focusproject.MainActivity
 import app.focusproject.R
-import app.focusproject.backup.BackupManager
 import app.focusproject.data.BreakReason
 import app.focusproject.data.SegmentType
 import app.focusproject.data.SessionMode
 import app.focusproject.data.SessionState
-import kotlinx.coroutines.launch
 
 /**
  * Single entry point for everything the timer does. The truth lives in the database;
@@ -67,7 +65,6 @@ class TimerController(private val app: FocusApp) {
         val ended = repo.endSession(breakReason = breakReason, breakText = breakText, source = source)
         cancelAlarm()
         TimerService.stop(app)
-        app.appScope.launch { app.backup.backup(BackupManager.KIND_AUTO) }
         if (ended != null && app.prefs.speakEnd) {
             val mins = ended.focusMs / 60_000
             app.speaker.say("Session ended. $mins minutes of focus. How did it go?")
@@ -80,7 +77,6 @@ class TimerController(private val app: FocusApp) {
         repo.abandonSession(source)
         cancelAlarm()
         TimerService.stop(app)
-        app.appScope.launch { app.backup.backup(BackupManager.KIND_AUTO) }
     }
 
     /** Called by the alarm and by the service tick: performs any due Pomodoro transition. */
@@ -151,9 +147,15 @@ class TimerController(private val app: FocusApp) {
         runCatching { app.getSystemService(NotificationManager::class.java).notify(ALERT_ID, n) }
     }
 
+    private fun boot() = runCatching { android.provider.Settings.Global.getInt(app.contentResolver, android.provider.Settings.Global.BOOT_COUNT) }.getOrDefault(-1)
+
+    /** Called every minute while a session runs, so that after a restart of the phone it is known until when it was on. */
+    suspend fun alive() { repo.heartbeat(); boot().let { if (app.prefs.timerBoot != it) app.prefs.timerBoot = it } }
+
     /** After the process starts (app opened, reboot, crash): resume service and alarms for a running session. */
     suspend fun restoreAfterProcessStart() {
-        repo.recoverAfterGap()
+        // Not restarted since the session was last seen: the phone only slept, or Android closed Focus to make room. It went on.
+        if (boot().let { it < 0 || it != app.prefs.timerBoot }) repo.recoverAfterGap()
         if (dao.runningSession() != null) {
             runCatching { TimerService.start(app) }
             checkPomodoro()

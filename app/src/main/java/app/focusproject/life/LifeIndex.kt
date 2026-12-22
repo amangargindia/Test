@@ -1,11 +1,6 @@
 package app.focusproject.life
 
 import android.content.Context
-import androidx.work.CoroutineWorker
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.WorkerParameters
 import app.focusproject.FocusApp
 import app.focusproject.ai.AiClient
 import app.focusproject.ai.AiProviders
@@ -23,7 +18,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
-import java.util.concurrent.TimeUnit
 
 /**
  * "Ask your life": retrieval over the Life project (RAG). Every journal section, person, quote, find, plan, payment,
@@ -107,11 +101,6 @@ class LifeIndex(private val app: FocusApp) {
     companion object {
         private val lock = Mutex()
 
-        fun schedule(context: Context) {
-            WorkManager.getInstance(context).enqueueUniqueWork("life-index", ExistingWorkPolicy.REPLACE,
-                OneTimeWorkRequestBuilder<LifeIndexWorker>().setInitialDelay(45, TimeUnit.SECONDS).build())
-        }
-
         private fun head(d: Doc) = listOfNotNull(LifeKind.label(d.kind).takeIf { d.kind != "tx" } ?: "Payment", d.day?.let { LifeLogic.date(it).let { x -> "$x ${x.dayOfWeek.name.take(3).lowercase()}" } }, d.title.takeIf { it.isNotBlank() }).joinToString(", ") + ": "
 
         /** Everything in Life that may be searched, as text. The vault is left out here, so they can never reach the index or the AI. */
@@ -179,10 +168,6 @@ class LifeIndex(private val app: FocusApp) {
             appendLine("Journal: ${items.count { it.kind == LifeKind.JOURNAL && it.day != null && it.day in r.from..r.to }} entries" + if (moods.isNotEmpty()) ", average mood ${"%.1f".format(moods.map { it.amount }.average())} of 5" else "")
         }.trim()
     }
-}
-
-class LifeIndexWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
-    override suspend fun doWork(): Result { runCatching { (applicationContext as FocusApp).lifeIndex.update() }; return Result.success() }
 }
 
 /** Reads the days a question names: "yesterday", "last week", "in March", "on 5 December", "2026-12-01". */

@@ -186,7 +186,6 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
     val s = session
     val habitById by vm.habitById.collectAsStateWithLifecycle()
     val taskById by vm.taskById.collectAsStateWithLifecycle()
-    val now = rememberNow(250)
     var askReason by remember { mutableStateOf(false) }
     var confirmEnd by remember { mutableStateOf(false) }
     var confirmAbandon by remember { mutableStateOf(false) }
@@ -215,6 +214,8 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
     val segments by remember(s.id) { vm.repo.dao.observeSegments(s.id) }.collectAsState(emptyList())
     val open = segments.lastOrNull { it.endedAt == null }
     val onBreak = s.state == SessionState.BREAK
+    // One tick a second, just when the seconds shown change.
+    val now = rememberNow(1000, (open?.startedAt ?: 0L) - segments.filter { it.type == open?.type && it.endedAt != null }.sumOf { it.endedAt!! - it.startedAt })
     val focusMs = segments.filter { it.type == SegmentType.FOCUS }.sumOf { (it.endedAt ?: now) - it.startedAt }
     val breakMs = segments.filter { it.type == SegmentType.BREAK }.sumOf { (it.endedAt ?: now) - it.startedAt }
     val openMs = open?.let { now - it.startedAt } ?: 0L
@@ -233,7 +234,10 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
         big = formatDuration(if (onBreak) openMs else focusMs, true)
         progress = ((if (onBreak) openMs else focusMs) % 3_600_000L) / 3_600_000f
     }
-    val animated by animateFloatAsState(progress, label = "progress")
+    // The ring glides when it has somewhere to go (a break begins, the page opens). A second's worth is set without an
+    // animation: it cannot be seen, and would keep the phone drawing the whole session long.
+    val ring = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(progress) { if (kotlin.math.abs(progress - ring.value) > 0.02f) ring.animateTo(progress, androidx.compose.animation.core.tween(600)) else ring.snapTo(progress) }
 
     Scaffold(topBar = {
         TopAppBar(title = { Text(if (onBreak) "Break" else "Focus") }, navigationIcon = {
@@ -262,7 +266,7 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
                     val inset = w / 2
                     val sz = Size(size.width - w, size.height - w)
                     drawArc(track, -90f, 360f, false, Offset(inset, inset), sz, style = Stroke(w))
-                    drawArc(accent, -90f, 360f * animated, false, Offset(inset, inset), sz, style = Stroke(w, cap = StrokeCap.Round))
+                    drawArc(accent, -90f, 360f * ring.value, false, Offset(inset, inset), sz, style = Stroke(w, cap = StrokeCap.Round))
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(big, fontSize = 56.sp, fontWeight = FontWeight.Light, style = MaterialTheme.typography.displayMedium.copy(fontFeatureSettings = "tnum"))

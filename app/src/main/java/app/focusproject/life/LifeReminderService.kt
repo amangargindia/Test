@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import app.focusproject.FocusApp
+import app.focusproject.power.WorkLog
 import app.focusproject.MainActivity
 import app.focusproject.R
 import app.focusproject.ai.AiScheduler
@@ -50,7 +51,7 @@ class LifeReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
         kotlin.concurrent.thread {
-            try { kotlinx.coroutines.runBlocking { runCatching { LifeReminderService.notify(context) } } }
+            try { kotlinx.coroutines.runBlocking { runCatching { (context.applicationContext as FocusApp).workLog.time(WorkLog.REMINDERS) { LifeReminderService.notify(context) } } } }
             finally { LifeReminderService.schedule(context); pending.finish() }
         }
     }
