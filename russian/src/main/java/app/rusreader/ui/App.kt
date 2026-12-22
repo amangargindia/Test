@@ -201,8 +201,8 @@ private fun TopBar(rus: Rus, links: Links) {
         }
         Spacer(Modifier.weight(1f))
         val unsent = remember(tick, sync) { rus.unsent }
-        if (!locked) Round(when { sync.busy -> Icons.Outlined.Sync; sync.error != null -> Icons.Outlined.SyncProblem; unsent > 0 -> Icons.Outlined.CloudUpload; else -> Icons.Outlined.CloudDone },
-            when { sync.busy -> "Syncing"; sync.error != null -> "The last sync did not work. Sync now"; unsent > 0 -> "${many(unsent, "change")} to send. Sync now"; else -> "Synced. Sync now" }, if (sync.error != null) t.red else t.soft, busy = sync.busy) { rus.syncByHand() }
+        if (!locked) Round(when { sync.busy -> Icons.Outlined.Sync; sync.error != null -> Icons.Outlined.SyncProblem; unsent > 0 -> Icons.Outlined.CloudUpload; rus.look.lastSync == 0L -> Icons.Outlined.Sync; else -> Icons.Outlined.CloudDone },
+            when { sync.busy -> "Syncing"; sync.error != null -> "The last sync did not work. Sync now"; unsent > 0 -> "${many(unsent, "change")} to send. Sync now"; rus.look.lastSync == 0L -> "Not synced yet. Sync now"; else -> "Synced. Sync now" }, if (sync.error != null) t.red else t.soft, busy = sync.busy) { rus.syncByHand() }
         Round(Icons.Outlined.BarChart, "Progress", t.soft) { nav.go("progress") }
         Round(Icons.Outlined.Tune, "Settings", t.soft) { nav.go("settings") }
     }

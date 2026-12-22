@@ -47,7 +47,7 @@ class PagesTest : Walk() {
 
     /** On a small screen: on larger ones Robolectric never comes to rest with a text field in a dialog, also with nothing but Material's own. */
     @Test @Config(qualifiers = "+w320dp-h470dp-mdpi") fun addingAWordAndANote() {
-        start(); tab("Words"); rule.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("балалайка"); until { rule.onAllNodesWithText("Not in the list").fetchSemanticsNodes().isNotEmpty() }; tap("Add it"); shot("add"); rule.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("balalaika"); tap("Add")
+        start(); tab("Words"); rule.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("балалайка"); until { rule.onAllNodesWithText("Not in the list").fetchSemanticsNodes().isNotEmpty() }; tap("Add it"); shot("add"); rule.onAllNodes(hasSetTextAction())[1].performTextReplacement("samovar"); see("Type the word in Russian letters."); rule.onAllNodes(hasSetTextAction())[1].performTextReplacement("балалайка"); rule.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("balalaika"); tap("Add")
         assertEquals(Status.LEARNING, rus.core.status("балалайка")); see("balalaika"); assertEquals("balalaika", rus.core.events.last().s("m"))
         press("Your note"); rule.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("three strings"); tap("Save"); see("three strings"); assertEquals("three strings", rus.notes.value["балалайка"])
     }

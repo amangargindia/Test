@@ -103,7 +103,7 @@ private fun AddWord(start: String, onClose: () -> Unit) {
     val key = Ru.norm(word); val have = rus.core.row(key); val ok = key.any(Ru::isLetter)
     AlertDialog(onClose, containerColor = LocalTones.current.sheet, title = { T("Add a word", style = Letters.head) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { Field(word, { word = it }, "The word in its dictionary form", action = ImeAction.Next, style = Letters.word); if (have != null) T("Already in the list: ${have.meaning}", style = Letters.small, color = LocalTones.current.soft) else Field(meaning, { meaning = it }, "What it means", action = ImeAction.Done)
-            T("It is set to Learning and takes a place when one is free.", style = Letters.small, color = LocalTones.current.soft) } },
+            if (word.isNotBlank() && !ok) T("Type the word in Russian letters.", style = Letters.small, color = LocalTones.current.red) else T("It is set to Learning and takes a place when one is free.", style = Letters.small, color = LocalTones.current.soft) } },
         confirmButton = { TextButton({ rus.change { setStatus(key, Status.LEARNING, meaning = if (have == null) meaning.trim() else null) }; onClose(); nav.go("word/$key") }, enabled = ok) { Text(if (have != null) "Learn it" else "Add") } }, dismissButton = { TextButton(onClose) { Text("Cancel") } })
 }
 

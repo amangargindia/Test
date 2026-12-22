@@ -89,6 +89,13 @@ class SyncTest {
         cloud.offline = false; s.syncNow(); assertEquals(3, box().size)
     }
 
+    @Test fun aRestartKnowsWhatStillHasToGo() = with { r ->
+        r.syncNow(); r.change { review("письмо", Grade.GOOD) }; r.syncNow(); r.change { review("вопрос", Grade.GOOD) }; assertEquals(1, r.unsent)
+        val s = again(); s.start(); s.awaitReady()
+        assertEquals("one of the two had arrived", 1, s.unsent); assertEquals(2, s.core.events.size)
+        s.syncNow(); assertEquals(0, s.unsent); val t = again(); t.start(); t.awaitReady(); assertEquals(0, t.unsent)
+    }
+
     @Test fun halfASyncStillShowsWhatCame() = with { r ->
         r.syncNow(); assertEquals(5, r.core.needed)
         cloud.put("data", World.data(need = 7)); cloud.during = { if (it == "get kobox") throw java.net.SocketTimeoutException("slow") }

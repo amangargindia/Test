@@ -114,14 +114,14 @@ class Rus(
     /** Reads the phone's copy. Called once; [ready] turns true when it is in place. */
     fun start() = scope.launch {
         checkKey()
-        class Read(val words: WordsDoc, val doc: ReaderDoc, val ev: List<Event>, val shelf: Map<String, ShelfItem>, val mine: JsonObject?)
+        class Read(val words: WordsDoc, val doc: ReaderDoc, val out: JsonObject?, val shelf: Map<String, ShelfItem>, val mine: JsonObject?)
         val r = withContext(back) {
             fun doc(f: File, name: String): JsonObject? = box.read(f)?.let { t -> parseObject(t).also { if (it == null) { box.aside(f); log.add(RrError("RR-LOAD-01", f.name).line) } } }?.also { o -> o["updatedAt"].str?.let { stamps[name] = it } }?.get("content").obj
             fun own(f: File): JsonObject? = box.read(f)?.let { t -> parseObject(t).also { if (it == null) { box.aside(f); log.add(RrError("RR-LOAD-01", f.name).line) } } }
-            Read(WordsDoc.of(doc(data, "data")), ReaderDoc.of(doc(reader, "reader")), Outbox.of(own(outbox)), readShelf(own(shelfFile)), own(mine))
+            Read(WordsDoc.of(doc(data, "data")), ReaderDoc.of(doc(reader, "reader")), own(outbox), readShelf(own(shelfFile)), own(mine))
         }
-        onCloud.clear(); onCloud += r.ev.map { it.id }
-        core.load(r.words, r.doc, r.ev)
+        onCloud.clear(); onCloud += r.out?.get("up").arr.orEmpty().mapNotNull { it.str }
+        core.load(r.words, r.doc, Outbox.of(r.out))
         _shelf.value = r.shelf; readMine(r.mine)
         moved(); _ready.value = true; loaded.complete(Unit)
         log.add("opened: ${r.words.words.size} words, ${r.doc.stories.size} stories, ${core.pending} changes waiting")
@@ -150,7 +150,8 @@ class Rus(
         // Backups copy a file again only when its length changed, so the length moves with time.
         try { box.write(f, text() + " ".repeat((nowMs() / 1000 % 97).toInt())); told() } catch (t: Exception) { val e = RrError("RR-SAVE-01", "${f.name}: $t"); log.add(e.line); withContext(main) { tell(e.message) } }
     }
-    private fun saveEvents() { val ev = core.events; save(outbox) { jsonOf("v" to 1, "ev" to ev.map { it.json }).toString() } }
+    /** "up": which of them the cloud has already. */
+    private fun saveEvents() { val ev = core.events; val up = ev.map { it.id }.filter { it in onCloud }; save(outbox) { jsonOf("v" to 1, "ev" to ev.map { it.json }, "up" to up).toString() } }
     private fun saveShelf() { val s = _shelf.value; save(shelfFile) { jsonOf("v" to 1, "stories" to JsonObject(s.mapValues { (_, i) ->
         jsonOf("t" to i.title, "c" to i.created, "w" to i.words, "d" to i.done.ifEmpty { null }, "p" to i.pos.takeIf { it > 0 }, "o" to i.opened.ifEmpty { null }, "tags" to i.tags.ifEmpty { null })
     })).toString() } }
