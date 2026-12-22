@@ -55,7 +55,10 @@ object TimeBlocks {
         return out.sortedBy { it.start }
     }
 
-    /** Life tasks and events with a time, and time-tracker logs. */
+    /** A plan that begins on one evening and ends after midnight: its last part belongs to the next day. */
+    fun overnight(i: LifeItem): Boolean = (i.kind == LifeKind.EVENT || i.kind == LifeKind.TASK) && i.day != null && i.at != null && i.at + i.amount.toLong() * 60_000 > LifeLogic.startOf(i.day + 1)
+
+    /** Life tasks and events with a time, those of the evening before that go on past midnight, and time-tracker logs. */
     fun life(items: List<LifeItem>, day: Long, now: Long, taskColor: (LifeItem) -> Int, trackColor: (LifeItem) -> Int): List<Block> {
         val start = LifeLogic.startOf(day); val end = LifeLogic.startOf(day + 1)
         val out = mutableListOf<Block>()
@@ -65,6 +68,7 @@ object TimeBlocks {
                     val s = minute(i.at, start); val len = i.amount.toInt().takeIf { it > 0 } ?: 30
                     out += Block(i.id, i.title, if (i.kind == LifeKind.EVENT) "Event" else if (i.flag) "Done" else "Task", s, (s + len).coerceAtMost(1440).coerceAtLeast(s + 1), taskColor(i), i.kind, item = i)
                 }
+                i.day == day - 1 && overnight(i) -> out += Block(i.id, i.title, if (i.kind == LifeKind.EVENT) "Event" else if (i.flag) "Done" else "Task", 0, minute(minOf(i.at!! + i.amount.toLong() * 60_000, end), start).coerceAtLeast(1), taskColor(i), i.kind, item = i)
                 i.kind == LifeKind.TRACK && i.at != null && (i.flag || i.amount > 0) -> {
                     val e = if (i.flag) now else i.at + (i.amount * 60_000).toLong()
                     if (i.at < end && e > start) { val s = minute(maxOf(i.at, start), start); out += Block(i.id, i.title, "Time tracker", s, maxOf(minute(minOf(e, end), start), s + 1), trackColor(i), "time", item = i) }

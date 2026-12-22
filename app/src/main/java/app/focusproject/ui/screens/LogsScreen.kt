@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.glide
 import app.focusproject.data.unlessCancelled
 import app.focusproject.ui.ConfirmDelete
 import android.app.TimePickerDialog
@@ -136,7 +137,7 @@ fun LogsScreen(vm: AppViewModel, nav: NavHostController) {
             if (grouped?.isEmpty() == true) item { EmptyState(Icons.Outlined.History, "No sessions yet", "Every finished session appears here.") }
             grouped.orEmpty().forEach { (day, list) ->
                 item(key = day.toString()) {
-                    Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 6.dp)) {
+                    Row(glide().fillMaxWidth().padding(top = 16.dp, bottom = 6.dp)) {
                         Text(formatDay(day), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
                         Text(formatDuration(list.sumOf { it.focusMs }), style = MaterialTheme.typography.labelLarge)
                     }
@@ -144,7 +145,7 @@ fun LogsScreen(vm: AppViewModel, nav: NavHostController) {
                 items(list, key = { it.id }) { s ->
                     val h = habitById[s.habitId]
                     val r = reviews[s.id]
-                    Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { nav.navigate(Routes.log(s.id)) },
+                    Card(glide().fillMaxWidth().padding(vertical = 3.dp).clickable { nav.navigate(Routes.log(s.id)) },
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             ColorDot(h?.color?.asColor() ?: MaterialTheme.colorScheme.outline)

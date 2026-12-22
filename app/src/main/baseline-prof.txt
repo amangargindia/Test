@@ -1,0 +1,10 @@
+# The screens and what they read from are compiled ahead of time, not only after a few days of use, so scrolling and
+# page changes are smooth from the first day after an update.
+HSPLapp/focusproject/ui/**->**(**)**
+HSPLapp/focusproject/data/**->**(**)**
+HSPLapp/focusproject/stats/**->**(**)**
+HSPLapp/focusproject/life/**->**(**)**
+Lapp/focusproject/ui/**
+Lapp/focusproject/data/**
+Lapp/focusproject/stats/**
+Lapp/focusproject/life/**

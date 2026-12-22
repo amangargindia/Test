@@ -168,7 +168,7 @@ internal object ReportArt {
         val lead = (LifeLogic.date(facts[0].day).dayOfWeek.value - LifeLogic.firstDay.value + 7) % 7; val c = w / 7; val h = if (w > W) 33.0 else 38.0; val top = facts.maxOf { it.focusMin }.coerceAtLeast(1).toDouble()
         return buildString { append("<svg viewBox='0 0 ${f(w)} ${f(16 + ((facts.size + lead + 6) / 7) * h)}'>")
             for (i in 0..6) append("<text x='${f(i * c + c / 2 - 1)}' y='9' class='ax c'>${day3(LocalDate.of(2024, 1, 1).plusDays((i + LifeLogic.firstDay.value - 1).toLong()))}</text>")
-            facts.forEachIndexed { i, d -> val k = i + lead; val x = k % 7 * c; val y = 15 + k / 7 * h; val s = shade(d.focusMin / top); val dark = s >= 3; val mood = d.life.journal?.amount?.toInt() ?: 0
+            facts.forEachIndexed { i, d -> val k = i + lead; val x = k % 7 * c; val y = 15 + k / 7 * h; val s = shade(d.focusMin / top); val dark = s >= 3 && d.day <= today; val mood = d.life.journal?.amount?.toInt() ?: 0
                 append("<rect x='${f(x + 0.5)}' y='${f(y)}' width='${f(c - 3)}' height='${f(h - 3)}' rx='6' class='${if (d.day > today) "hx" else "h$s"}'/>")
                 if (d.off != null) append("<rect x='${f(x + 1.2)}' y='${f(y + 0.7)}' width='${f(c - 4.4)}' height='${f(h - 4.4)}' rx='5.5' class='offline'/>")
                 append("<text x='${f(x + 6)}' y='${f(y + 13)}' class='dn${if (dark) " lt" else ""}'>${LifeLogic.date(d.day).dayOfMonth}</text>")

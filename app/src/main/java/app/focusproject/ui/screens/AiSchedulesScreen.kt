@@ -1,5 +1,8 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.formatTime
+import app.focusproject.ui.toLocalDate
+import app.focusproject.life.LifeLogic
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -59,12 +62,10 @@ import app.focusproject.ui.AppViewModel
 import app.focusproject.ui.Gap
 import app.focusproject.ui.HGap
 import app.focusproject.ui.backOrHome
-import java.text.DateFormat
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
-import java.util.Date
 
 /** AI tasks that run by themselves at set times, with the daily advice first. Each fires as an alarm-priority notification. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -97,9 +98,10 @@ fun AiSchedulesScreen(vm: AppViewModel, nav: NavHostController) {
                             HGap(12)
                             Column(Modifier.weight(1f)) {
                                 Text(s.title, style = MaterialTheme.typography.titleSmall)
-                                Text(AiScheduler.describe(s) + (s.nextRunAt?.takeIf { s.enabled }?.let { " · next " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)) } ?: ""),
+                                Text(AiScheduler.describe(s) + (s.nextRunAt?.takeIf { s.enabled }?.let { " · next " + LifeLogic.dayWords(it.toLocalDate().toEpochDay()) + " at " + formatTime(it) } ?: ""),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                            HGap(12)
                             Switch(s.enabled, { on -> save(s.copy(enabled = on)) })
                         }
                         if (s.kind != AiScheduler.ADVICE) Text(s.prompt, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)

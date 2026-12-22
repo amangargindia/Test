@@ -94,7 +94,7 @@ fun PersonScreen(vm: AppViewModel, nav: NavHostController, id: String) {
     val p = items.firstOrNull { it.id == id }
     if (p == null) { LifeScaffold("Person", nav) { pad -> Box(Modifier.padding(pad)) { Hint("This person is not here. They may be in the recycle bin.") } }; return }
     val people = remember(items) { LifePeople.people(items) }; val byId = remember(items) { items.associateBy { it.id } }
-    val page by produceState<LifePeople.Page?>(null, items, tx, id) { value = withContext(Dispatchers.Default) { LifePeople.page(p, items, tx, vm.repo.dao.allNotes(), vm.repo.dao.allTasks()) } }
+    val page by produceState<LifePeople.Page?>(null, items, tx, id) { value = withContext(Dispatchers.Default) { LifePeople.page(p, items, tx, vm.repo.dao.notesNaming(), vm.repo.dao.tasksNaming()) } }
     var edit by remember { mutableStateOf(false) }; var event by remember { mutableStateOf<LifeItem?>(null) }; var photo by remember { mutableStateOf<String?>(null) }; var pay by remember { mutableStateOf(false) }; var editTx by remember { mutableStateOf<MoneyTx?>(null) }; var delete by remember { mutableStateOf(false) }
     var summary by rememberSaveable(id) { mutableStateOf("") }; var allEntries by rememberSaveable { mutableStateOf(false) }; val job = rememberAiJob(vm)
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris -> if (uris.isNotEmpty()) vm.run { addTaken(vm, context, uris, "@${p.title}") } }

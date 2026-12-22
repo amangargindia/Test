@@ -10,7 +10,8 @@ android {
     namespace = "app.rusreader"
     compileSdk = 36
     resourcePrefix = "rr_"
-    defaultConfig { minSdk = 26 }
+    // The app's release build leaves out what it thinks nobody uses; these rules travel with the module.
+    defaultConfig { minSdk = 26; consumerProguardFiles("consumer-rules.pro") }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

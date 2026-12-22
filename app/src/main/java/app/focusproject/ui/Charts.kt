@@ -1,5 +1,6 @@
 package app.focusproject.ui
 
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -43,7 +44,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 fun ChartCard(title: String, subtitle: String? = null, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+    Card(Modifier.fillMaxWidth().padding(vertical = 6.dp).appear()) {
         Column(Modifier.padding(16.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -70,6 +71,7 @@ fun TapBars(bars: List<Bar>, format: (Long) -> String, labelEvery: Int = 1, heig
         Text(emptyText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); return
     }
     val sel = selected?.let { bars.getOrNull(it) }
+    val grow = grown("${bars.size} ${bars.first().label}")
     Text(sel?.let { it.tooltip ?: "${it.label}: ${format(it.total)}" } ?: "Peak ${format(max)}. Tap a bar for its value.",
         style = MaterialTheme.typography.labelMedium, color = if (sel != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
     Gap(8)
@@ -94,8 +96,10 @@ fun TapBars(bars: List<Bar>, format: (Long) -> String, labelEvery: Int = 1, heig
             val x = i * slot + (slot - bw) / 2
             var top = size.height
             val drawn = b.parts.filter { it.second > 0 }
+            // Each bar starts a little after the one before it.
+            val up = ((grow * 1.6f) - 0.6f * i / n).coerceIn(0f, 1f)
             drawn.forEachIndexed { j, (c, v) ->
-                val h = size.height * v / max
+                val h = size.height * v / max * up
                 val y = top - h
                 val isTop = j == drawn.lastIndex
                 val path = Path().apply {
@@ -137,7 +141,7 @@ fun LineChart(xLabels: List<String>, series: List<Series>, format: (Float) -> St
     val hi = (maxY ?: all.max()).let { if (it <= lo) lo + 1f else it }
     val grid = MaterialTheme.colorScheme.outlineVariant
     val surface = MaterialTheme.colorScheme.surfaceContainerHighest
-    val sel = selected
+    val sel = selected; val grow = grown("${xLabels.size} ${xLabels.first()}")
     Text(if (sel != null) "${xLabels[sel]}: " + series.joinToString("  ·  ") { s -> "${s.name} ${s.values.getOrNull(sel)?.let(format) ?: "none"}" }
         else series.joinToString("  ·  ") { s -> "${s.name} ${s.values.lastOrNull { it != null }?.let(format) ?: ""}" } + ". Tap to inspect.",
         style = MaterialTheme.typography.labelMedium, color = if (sel != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -157,7 +161,8 @@ fun LineChart(xLabels: List<String>, series: List<Series>, format: (Float) -> St
                 pathEffect = if (q == 4) null else PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
         }
         sel?.let { drawLine(grid, Offset(it * step, 0f), Offset(it * step, size.height), 1.dp.toPx()) }
-        series.forEach { s ->
+        // Drawn from left to right the first time.
+        clipRect(left = -8.dp.toPx(), top = -8.dp.toPx(), right = size.width * grow + 8.dp.toPx(), bottom = size.height + 8.dp.toPx()) { series.forEach { s ->
             var path: Path? = null
             s.values.forEachIndexed { i, v ->
                 if (v == null) { path?.let { drawPath(it, s.color, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round)) }; path = null; return@forEachIndexed }
@@ -173,7 +178,7 @@ fun LineChart(xLabels: List<String>, series: List<Series>, format: (Float) -> St
                     drawCircle(s.color, if (i == sel) 4.5.dp.toPx() else 3.dp.toPx(), c)
                 }
             }
-        }
+        } }
     }
     Gap(4)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -185,13 +190,13 @@ fun LineChart(xLabels: List<String>, series: List<Series>, format: (Float) -> St
 /** A single horizontal bar split into labelled parts, with a legend underneath. */
 @Composable
 fun SegmentedBar(parts: List<Triple<String, Int, Color>>) {
-    val total = parts.sumOf { it.second }.coerceAtLeast(1)
+    val total = parts.sumOf { it.second }.coerceAtLeast(1); val grow = grown()
     val gap = MaterialTheme.colorScheme.surfaceContainerHighest
     Canvas(Modifier.fillMaxWidth().height(14.dp)) {
         var x = 0f
         val shown = parts.filter { it.second > 0 }
         shown.forEachIndexed { i, (_, n, c) ->
-            val w = size.width * n / total
+            val w = size.width * n / total * grow
             drawRoundRect(c, Offset(x, 0f), Size(w, size.height), CornerRadius(4.dp.toPx()))
             if (i > 0) drawLine(gap, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
             x += w

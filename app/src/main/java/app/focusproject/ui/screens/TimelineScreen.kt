@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.many
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -141,7 +142,7 @@ fun TimelineScreen(vm: AppViewModel, nav: NavHostController) {
                     val h = t?.habitId?.let { habitById[it] }
                     val color = h?.color?.asColor() ?: MaterialTheme.colorScheme.primary
                     val calendarDays = ChronoUnit.DAYS.between(sp.first.toLocalDate(), sp.last.toLocalDate()) + 1
-                    val desc = "${t?.title}: ${formatDuration(sp.focusMs)} of focus over ${sp.worked.size} days, " +
+                    val desc = "${t?.title}: ${formatDuration(sp.focusMs)} of focus over ${many(sp.worked.size, "day")}, " +
                         "from ${sp.first.toLocalDate().format(dayFmt)} to ${sp.last.toLocalDate().format(dayFmt)}"
                     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = desc }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -161,7 +162,7 @@ fun TimelineScreen(vm: AppViewModel, nav: NavHostController) {
                                 drawRect(color, Offset(a, 0f), Size(b - a, size.height))
                             }
                         }
-                        Text("${sp.first.toLocalDate().format(dayFmt)} to ${sp.last.toLocalDate().format(dayFmt)}  ·  $calendarDays days, worked on ${sp.worked.size}" +
+                        Text("${sp.first.toLocalDate().format(dayFmt)} to ${sp.last.toLocalDate().format(dayFmt)}  ·  ${many(calendarDays.toInt(), "day")}, worked on ${sp.worked.size}" +
                             if (t?.status == TaskStatus.DONE) "  ·  finished" else "",
                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

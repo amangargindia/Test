@@ -288,7 +288,7 @@ private fun TimeGrid(vm: AppViewModel, days: List<LocalDate>, blocks: Map<LocalD
                         val room = list.drop(i + 1).filter { it.start >= b.end }.minOfOrNull { it.start }?.let { HOUR * ((it - b.start) / 60f) } ?: 100.dp
                         val tall = maxOf(HOUR * (b.minutes / 60f), minOf(18.dp, room).coerceAtLeast(4.dp))
                         // Held and dragged, an event or a task moves to another time of the day, in steps of a quarter of an hour.
-                        val own = b.item?.takeIf { (it.kind == LifeKind.EVENT || it.kind == LifeKind.TASK) && LifePlan.of(it).rule == "NONE" && it.at != null }
+                        val own = b.item?.takeIf { it.day == d.toEpochDay() && (it.kind == LifeKind.EVENT || it.kind == LifeKind.TASK) && LifePlan.of(it).rule == "NONE" && it.at != null }
                         var pulled by remember(b.key, b.start) { mutableFloatStateOf(0f) }; val step = (pulled / hourPx * 4).let { Math.round(it) } * 15
                         val hold = if (own == null) Modifier else Modifier.pointerInput(b.key, b.start) { detectDragGesturesAfterLongPress(onDragStart = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }, onDragCancel = { pulled = 0f }, onDragEnd = {
                             val by = (Math.round(pulled / hourPx * 4) * 15).coerceIn(-b.start, 1435 - b.start); if (by != 0) vm.run { vm.app.life.put(own.copy(at = own.at!! + by * 60_000L)) } else pulled = 0f

@@ -20,12 +20,16 @@ class DayIndex(items: List<LifeItem>, tx: List<MoneyTx>, val from: Long, val to:
     val spent: Map<Long, Double>
     /** Tracked time: a log belongs to the day it started on and, past midnight, to the next. */
     private val timed: List<LifeItem>
+    /** Plans that go on past midnight, by the day they began. */
+    private val late: Map<Long, List<LifeItem>>
 
     init {
         val by = HashMap<Long, MutableList<LifeItem>>(); val tr = HashMap<Long, MutableList<LifeItem>>(); val bd = HashMap<Long, MutableList<Pair<LifeItem, Int?>>>(); val ti = ArrayList<LifeItem>()
         val start = LifeLogic.startOf(from - 1); val end = LifeLogic.startOf(to + 1)
-        LifePlan.expand(items, from, to).forEach { i ->
+        val la = HashMap<Long, MutableList<LifeItem>>()
+        LifePlan.expand(items, from - 1, to).forEach { i ->
             val d = i.day
+            if (d != null && d >= from - 1 && d < to && TimeBlocks.overnight(i)) la.getOrPut(d) { ArrayList() } += i
             if (d != null && d in from..to) by.getOrPut(d) { ArrayList() } += i
             when (i.kind) {
                 LifeKind.PERSON -> { var at = LocalDate.ofEpochDay(from); while (true) { val (on, age) = LifeLogic.nextBirthday(i, at) ?: break; if (on.toEpochDay() > to) break; bd.getOrPut(on.toEpochDay()) { ArrayList() } += i to age; at = on.plusDays(1) } }
@@ -33,11 +37,11 @@ class DayIndex(items: List<LifeItem>, tx: List<MoneyTx>, val from: Long, val to:
                 LifeKind.TRACK -> if (i.at != null && i.at in start until end) ti += i
             }
         }
-        byDay = by; birthdays = bd; trials = tr; timed = ti
+        byDay = by; birthdays = bd; trials = tr; timed = ti; late = la
         val sp = HashMap<Long, Double>(); tx.forEach { if (it.kind == Tx.EXPENSE && !it.excluded && it.day in from..to) sp.merge(it.day, it.amount, Double::plus) }; spent = sp
     }
 
     fun on(day: Long): List<LifeItem> = byDay[day].orEmpty()
     /** The items with a time that touch this day, for [TimeBlocks.life]. */
-    fun timedOn(day: Long): List<LifeItem> = on(day).filter { it.at != null && it.kind != LifeKind.TRACK } + timed
+    fun timedOn(day: Long): List<LifeItem> = on(day).filter { it.at != null && it.kind != LifeKind.TRACK } + late[day - 1].orEmpty() + timed
 }

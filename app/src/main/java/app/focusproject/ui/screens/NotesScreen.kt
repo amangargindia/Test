@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.glide
 import app.focusproject.ui.theme.marker
 import app.focusproject.data.unlessCancelled
 import app.focusproject.data.SourceTarget
@@ -302,7 +303,7 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
                 items(books, key = { it.key }) { (taskId, notes) ->
                     val task = taskById[taskId]
                     val habit = task?.habitId?.let { habitById[it] }
-                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { nav.navigate(Routes.task(taskId)) }) {
+                    Card(glide().fillMaxWidth().padding(vertical = 4.dp).clickable { nav.navigate(Routes.task(taskId)) }) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(habit?.let { habitIcon(it.icon) } ?: Icons.AutoMirrored.Outlined.MenuBook, null, tint = habit?.color?.asColor() ?: MaterialTheme.colorScheme.primary)
                             HGap(12)
@@ -334,9 +335,9 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
                 }
                 items(shown, key = { it.id }) { n ->
                     val open = { if (selected.isNotEmpty()) toggle(n.id) else nav.navigate(Routes.note(n.id)) }
-                    NoteCard(n, query, place(n), n.habitId?.let { habitById[it] }?.color, selected = n.id in selected,
+                    Box(glide()) { NoteCard(n, query, place(n), n.habitId?.let { habitById[it] }?.color, selected = n.id in selected,
                         onLongClick = { toggle(n.id) }, sources = sourcesPerNote[n.id] ?: 0, mistakes = mistakesPerNote[n.id] ?: 0, pages = if (filter == NoteFilter.PAGES) pagesOf(n) else emptyList(),
-                        onPage = { (title, path) -> if (!app.focusproject.ui.HtmlViewerActivity.open(context, path, title)) vm.toast("Could not open the page") }) { open() }
+                        onPage = { (title, path) -> if (!app.focusproject.ui.HtmlViewerActivity.open(context, path, title)) vm.toast("Could not open the page") }) { open() } }
                 }
             }
         }
@@ -438,7 +439,7 @@ fun NotebookScreen(vm: AppViewModel, nav: NavHostController, taskId: String) {
                 EmptyState(Icons.AutoMirrored.Outlined.MenuBook, "This notebook is empty",
                     "Notes here belong to ${task?.title ?: "this task"} only. Write in Markdown or dictate with the microphone.")
             }
-            items(notes, key = { it.id }) { n -> NoteCard(n, "", null, null) { nav.navigate(Routes.note(n.id)) } }
+            items(notes, key = { it.id }) { n -> Box(glide()) { NoteCard(n, "", null, null) { nav.navigate(Routes.note(n.id)) } } }
         }
     }
 }

@@ -1,5 +1,6 @@
 package app.focusproject.ui.life
 
+import app.focusproject.ui.many
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -501,4 +502,3 @@ internal fun HabitDialog(vm: AppViewModel, item: LifeItem, all: List<LifeItem>, 
     if (delete) ConfirmDelete("\"${item.title}\"", onDismiss = { delete = false }) { vm.run { life.delete(item.id) }; onDone() }
 }
 
-private fun many(n: Int, what: String) = "$n $what" + if (n == 1) "" else "s"

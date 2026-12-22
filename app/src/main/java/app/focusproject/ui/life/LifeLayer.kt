@@ -1,5 +1,7 @@
 package app.focusproject.ui.life
 
+import app.focusproject.ui.NO_PAGE
+import app.focusproject.ui.openPage
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.map
 import androidx.compose.ui.graphics.graphicsLayer
@@ -138,7 +140,7 @@ private fun LifeRoot(vm: AppViewModel, nav: NavHostController, open: AppViewMode
                         done = open.nonce
                         // No address: just come back to where it was.
                         if (open.route.isBlank()) return@LaunchedEffect
-                        if (bar.any { it.route == open.route.substringBefore('?') }) nav.toArea(open.route) else nav.navigate(open.route) { launchSingleTop = true }
+                        if (bar.any { it.route == open.route.substringBefore('?') }) nav.toArea(open.route) else if (!nav.openPage(open.route)) vm.toast(NO_PAGE)
                     }
                     // Not where writing or the hours of a day fill the page from edge to edge: it would sit on the words.
                     if (route != null && listOf("life/ask", "life/calendar", "life/entry", "life/day", "life/photos").none { route.startsWith(it) }) AiButton(vm, Modifier.align(Alignment.CenterStart), edge = true)

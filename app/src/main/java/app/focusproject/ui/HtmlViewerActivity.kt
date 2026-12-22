@@ -14,7 +14,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -120,6 +119,11 @@ class HtmlViewerActivity : ComponentActivity() {
     private val progress = mutableFloatStateOf(0f)
     private val error = mutableStateOf<String?>(null)
     private var path: String = ""
+    private lateinit var frame: FrameLayout
+    private var lost = 0
+
+    /** A new view in the place of one that was lost. */
+    private fun again() { val v = makeWebView(); web = v; frame.removeAllViews(); frame.addView(v); urlFor(path)?.let { v.loadUrl(it) } }
 
     private val pickFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         fileCallback?.onReceiveValue(uris.toTypedArray()); fileCallback = null
@@ -131,9 +135,10 @@ class HtmlViewerActivity : ComponentActivity() {
         path = resolvePath(intent) ?: run { finish(); return }
         pageTitle.value = intent.getStringExtra(EXTRA_TITLE).orEmpty()
         val url = urlFor(path) ?: run { finish(); return }
-        val view = makeWebView()
-        web = view
-        if (savedInstanceState?.let { view.restoreState(it) } == null) view.loadUrl(url)
+        val view = webOr(this) { makeWebView() }
+        web = view as? WebView
+        web?.let { w -> if (savedInstanceState?.let { w.restoreState(it) } == null) w.loadUrl(url) }
+        frame = FrameLayout(this).apply { addView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
         fullscreen.value = savedInstanceState?.getBoolean("fullscreen") ?: intent.getBooleanExtra(EXTRA_FULL, false)
         applyFullscreen()
 
@@ -152,7 +157,7 @@ class HtmlViewerActivity : ComponentActivity() {
                 val full by fullscreen
                 Scaffold(topBar = { if (!full) Bar() }) { pad ->
                     Box(Modifier.fillMaxSize().padding(if (full) androidx.compose.foundation.layout.PaddingValues(0.dp) else pad)) {
-                        AndroidView({ (view.parent as? ViewGroup)?.removeView(view); FrameLayout(it).apply { addView(view) } }, Modifier.fillMaxSize())
+                        AndroidView({ (frame.parent as? ViewGroup)?.removeView(frame); frame }, Modifier.fillMaxSize())
                         val p by progress
                         if (p in 0.01f..0.99f) LinearProgressIndicator({ p }, Modifier.align(Alignment.TopCenter).padding(0.dp))
                         error.value?.let { e ->
@@ -175,7 +180,7 @@ class HtmlViewerActivity : ComponentActivity() {
             title = { Text(pageTitle.value.ifBlank { "Page" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Close") } },
             actions = {
-                IconButton(onClick = { error.value = null; web?.reload() }) { Icon(Icons.Outlined.Refresh, "Reload") }
+                IconButton(onClick = { error.value = null; web?.reload() ?: again() }) { Icon(Icons.Outlined.Refresh, "Reload") }
                 IconButton(onClick = { openElsewhere() }) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Open in another app") }
                 IconButton(onClick = { setFullscreen(true) }) { Icon(Icons.Outlined.Fullscreen, "Full screen") }
             },
@@ -240,7 +245,12 @@ class HtmlViewerActivity : ComponentActivity() {
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 cacheMode = WebSettings.LOAD_DEFAULT
             }
-            webViewClient = object : WebViewClient() {
+            val self = this
+            webViewClient = object : SteadyClient({
+                if (web === self) web = null
+                frame.removeView(self); self.destroy(); this@HtmlViewerActivity.progress.floatValue = 0f
+                if (lost++ < PAGE_TRIES && !isFinishing) again() else error.value = "Android closed it to free memory. It may be too big for this phone. Tap reload to try again."
+            }) {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                     loader.shouldInterceptRequest(request.url)
 

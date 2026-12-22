@@ -1,5 +1,8 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.rememberTick
+import app.focusproject.ui.glide
+import app.focusproject.ui.CardPiece
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -85,6 +88,8 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
     val noteCounts by vm.noteCounts.collectAsStateWithLifecycle()
     val cardCounts by vm.cardCounts.collectAsStateWithLifecycle()
     val subtasks by vm.subtasks.collectAsStateWithLifecycle()
+    // Locked tasks wait in Plan until what they depend on is done.
+    val openTasks = remember(tasks, locks) { tasks.filter { it.status != TaskStatus.DONE && it.id !in locks }.groupBy { it.habitId } }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var moving by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -126,17 +131,18 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
             }
             return@Scaffold
         }
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+        // Room at the end for the assistant's button.
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 16.dp, 16.dp, 80.dp)) {
             item { LockBanner(); HeldSummary() }
             item {
                 PhaseSelector(vm, phases.map { it.id to it.name + if (it.status == PhaseStatus.DONE) " (done)" else "" }, phase?.id, phase?.name)
                 Gap(12)
             }
             running?.let { s ->
-                item {
+                item(key = "running") {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                        modifier = Modifier.fillMaxWidth().clickable { nav.navigate(Routes.TIMER) },
+                        modifier = glide().fillMaxWidth().clickable { nav.navigate(Routes.TIMER) },
                     ) {
                         Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.Timer, null, Modifier.size(32.dp))
@@ -175,11 +181,10 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
                 }
             }
             habits.forEach { h ->
-                // Locked tasks wait in Plan until what they depend on is done.
-                val open = tasks.filter { it.habitId == h.id && it.status != TaskStatus.DONE && it.id !in locks }
+                val open = openTasks[h.id].orEmpty()
                 val shut = h.id in collapsed
                 item(key = h.id) {
-                    Row(Modifier.fillMaxWidth().clickable { vm.toggleCollapsed(h.id) }.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(glide().fillMaxWidth().clickable { vm.toggleCollapsed(h.id) }.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(habitIcon(h.icon), null, tint = h.color.asColor())
                         HGap(8)
                         Column(Modifier.weight(1f)) {
@@ -199,43 +204,43 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
                 if (shut) return@forEach
                 if (app.focusproject.data.Repository.isReviewHabit(h.id)) item(key = h.id + "-study") {
                     // This habit has no tasks: studying the cards is the work, and its time is recorded here.
-                    androidx.compose.material3.TextButton(onClick = { nav.navigate(Routes.study("all")) }, modifier = Modifier.padding(start = 24.dp)) {
+                    androidx.compose.material3.TextButton(onClick = { nav.navigate(Routes.study("all")) }, modifier = glide().padding(start = 24.dp)) {
                         Text("Study flashcards")
                     }
                 } else if (open.isEmpty()) item(key = h.id + "-empty") {
                     Text("No open tasks", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 32.dp, bottom = 4.dp))
+                        modifier = glide().padding(start = 32.dp, bottom = 4.dp))
                 }
-                if (open.isNotEmpty()) item(key = h.id + "-tasks") {
-                    Card(Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                        open.forEachIndexed { i, t ->
-                            if (i > 0) HorizontalDivider(Modifier.padding(start = 48.dp, end = 12.dp))
-                            val sel = t.id in selected
-                            Row(Modifier.fillMaxWidth()
-                                .background(if (sel) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
-                                .combinedClickable(
-                                    onClick = { if (selected.isNotEmpty()) select(t.id) else if (running == null) nav.navigate(Routes.start(t.id)) else nav.navigate(Routes.task(t.id)) },
-                                    onLongClick = { select(t.id) }, onLongClickLabel = "Select")
-                                .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                // Tick a task done straight from Home; it moves to Completed in Plan.
-                                androidx.compose.material3.Checkbox(checked = false, onCheckedChange = { vm.toggleTask(t) })
-                                Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (t.starred) app.focusproject.ui.StarMark()
-                                        Text(t.title, style = MaterialTheme.typography.bodyLarge)
-                                    }
-                                    if (t.status == TaskStatus.DOING) Text("In progress", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                // A row each, not one card with all of them: a long list is only made as far as it is seen.
+                items(open, key = { it.id }) { t ->
+                    val first = t === open.first(); val last = t === open.last()
+                    CardPiece(glide().padding(top = if (first) 3.dp else 0.dp, bottom = if (last) 3.dp else 0.dp), first, last, MaterialTheme.colorScheme.surfaceContainerLow) {
+                        var ticked by rememberTick(t.id)
+                        if (!first) HorizontalDivider(Modifier.padding(start = 48.dp, end = 12.dp))
+                        val sel = t.id in selected
+                        Row(Modifier.fillMaxWidth()
+                            .background(if (sel) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                            .combinedClickable(
+                                onClick = { if (selected.isNotEmpty()) select(t.id) else if (running == null) nav.navigate(Routes.start(t.id)) else nav.navigate(Routes.task(t.id)) },
+                                onLongClick = { select(t.id) }, onLongClickLabel = "Select")
+                            .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            // Tick a task done straight from Home; it moves to Completed in Plan.
+                            androidx.compose.material3.Checkbox(checked = ticked, onCheckedChange = { ticked = true; vm.toggleTask(t) })
+                            Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (t.starred) app.focusproject.ui.StarMark()
+                                    Text(t.title, style = MaterialTheme.typography.bodyLarge, textDecoration = if (ticked) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
                                 }
-                                NotesButton(noteCounts[t.id] ?: 0) { nav.navigate(Routes.task(t.id, "notes")) }
-                                CardsButton(cardCounts[t.id] ?: 0) { nav.navigate(Routes.task(t.id, "cards")) }
-                                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                                    if (running == null && selected.isEmpty()) Icon(Icons.Outlined.PlayArrow, "Start", tint = h.color.asColor())
-                                }
+                                if (t.status == TaskStatus.DOING) Text("In progress", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                             }
-                            app.focusproject.ui.SubtaskChecklist(vm, subtasks[t.id].orEmpty(), startPadding = 48,
-                                onStart = if (running == null && selected.isEmpty()) { s -> nav.navigate(Routes.start(t.id, s.id)) } else null)
+                            NotesButton(noteCounts[t.id] ?: 0) { nav.navigate(Routes.task(t.id, "notes")) }
+                            CardsButton(cardCounts[t.id] ?: 0) { nav.navigate(Routes.task(t.id, "cards")) }
+                            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                                if (running == null && selected.isEmpty()) Icon(Icons.Outlined.PlayArrow, "Start", tint = h.color.asColor())
+                            }
                         }
+                        app.focusproject.ui.SubtaskChecklist(vm, subtasks[t.id].orEmpty(), startPadding = 48,
+                            onStart = if (running == null && selected.isEmpty()) { s -> nav.navigate(Routes.start(t.id, s.id)) } else null)
                     }
                 }
             }
@@ -295,8 +300,8 @@ private fun ProjectSwitcher(vm: AppViewModel, nav: NavHostController, project: a
             project?.let { app.focusproject.ui.ColorDot(it.color.asColor(), 12); HGap(8) }
             Column(Modifier.weight(1f, fill = false)) {
                 Text(project?.name ?: "Choose a project", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (open_.size > 1) "${open_.size} projects open, tap to switch" else "Tap to switch or add a project",
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (open_.size > 1) "${open_.size} open, tap to switch" else "Tap to add another",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Icon(Icons.Outlined.ArrowDropDown, "Switch project")
         }

@@ -626,7 +626,7 @@ fun AssistantLogScreen(vm: AppViewModel, nav: NavHostController) {
                     FilterChip(filter == "errors", { filter = "errors" }, label = { Text("Errors (${log.count { !it.ok }})") })
                 }
             }
-            if (shown.isEmpty()) item { Text("Nothing yet.", style = MaterialTheme.typography.bodyMedium) }
+            if (shown.isEmpty()) item { app.focusproject.ui.EmptyState(Icons.Outlined.AutoAwesome, "Nothing here yet", "What the assistant reads and changes for you is listed here, with the time.") }
             var lastDay: LocalDate? = null
             shown.forEach { a ->
                 val day = java.time.Instant.ofEpochMilli(a.at).atZone(java.time.ZoneId.systemDefault()).toLocalDate()

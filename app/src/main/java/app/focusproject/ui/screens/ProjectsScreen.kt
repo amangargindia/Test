@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.glide
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -91,7 +92,7 @@ fun ProjectsScreen(vm: AppViewModel, nav: NavHostController, startCreating: Bool
                 val active = p.status == ProjectStatus.ACTIVE
                 var menu by remember { mutableStateOf(false) }
                 Card(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    glide().fillMaxWidth().padding(vertical = 4.dp),
                     colors = if (active) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer) else CardDefaults.cardColors(),
                 ) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

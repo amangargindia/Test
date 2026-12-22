@@ -110,11 +110,13 @@ fun formatHours(ms: Long): String {
 private val timeFmt = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
 private val dateFmt = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
 private val dayFmt = DateTimeFormatter.ofPattern("EEEE, d MMMM")
+private val dayYearFmt = DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy")
 
 fun Long.toLocalDate(): LocalDate = Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalDate()
 fun formatTime(ms: Long): String = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(timeFmt)
 fun formatDate(ms: Long): String = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(dateFmt)
-fun formatDay(d: LocalDate): String = d.format(dayFmt)
+/** "Tuesday, 22 December", with the year when it is not this one. */
+fun formatDay(d: LocalDate): String = d.format(if (d.year == LocalDate.now().year) dayFmt else dayYearFmt)
 fun LocalDate.startMs(): Long = atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
 // ---------- small components ----------
@@ -210,6 +212,9 @@ fun LabeledValue(label: String, value: String, modifier: Modifier = Modifier) {
     }
 }
 
+/** "1 day", "2 days". */
+fun many(n: Int, what: String, more: String = what + "s") = "$n ${if (n == 1) what else more}"
+
 @Composable
 fun Gap(h: Int = 8) = Spacer(Modifier.height(h.dp))
 
@@ -255,4 +260,14 @@ fun DeleteText(what: String, detail: String? = null, restorable: Boolean? = true
     var ask by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.material3.TextButton(onClick = { ask = true }) { androidx.compose.material3.Text(label) }
     if (ask) ConfirmDelete(what, detail, restorable, { ask = false }, onConfirm)
+}
+
+/**
+ * One piece of a card that is spread over several entries of a lazy list: only the first and the last piece have round
+ * corners, so together they look like one card, and only the pieces on the screen are made.
+ */
+@Composable
+fun CardPiece(modifier: Modifier = Modifier, first: Boolean = false, last: Boolean = false, color: Color = MaterialTheme.colorScheme.surfaceContainerHighest, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    val top = if (first) 12.dp else 0.dp; val end = if (last) 12.dp else 0.dp
+    androidx.compose.material3.Surface(modifier.fillMaxWidth(), androidx.compose.foundation.shape.RoundedCornerShape(top, top, end, end), color, MaterialTheme.colorScheme.onSurface) { Column(content = content) }
 }
