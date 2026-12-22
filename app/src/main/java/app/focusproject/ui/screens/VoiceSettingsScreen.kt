@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import app.focusproject.ui.DeleteIcon
 import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -118,7 +119,7 @@ fun VoiceSettingsScreen(vm: AppViewModel, nav: NavHostController) {
                                     enabled = download !is DownloadState.Running) { Icon(Icons.Outlined.Download, "Download ${m.label}") }
                                 else -> {}
                             }
-                            if (installed) IconButton(onClick = { if (cfg.model == m.id) app.whisper.release(); app.models.delete(m) }) { Icon(Icons.Outlined.Delete, "Delete ${m.label}") }
+                            if (installed) DeleteIcon(m.label, "The model can be downloaded again at any time.", restorable = null, label = "Delete ${m.label}") { if (cfg.model == m.id) app.whisper.release(); app.models.delete(m) }
                         }
                     }
                     Text("Downloads continue where they stopped. Models stay on this phone and are not included in backups; they can always be downloaded again.",

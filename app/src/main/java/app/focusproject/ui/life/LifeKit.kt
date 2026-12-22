@@ -17,6 +17,30 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.FormatQuote
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Savings
+import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material.icons.outlined.EventRepeat
+import androidx.compose.material.icons.outlined.Handshake
+import androidx.compose.material.icons.outlined.PieChart
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.CalendarViewDay
+import androidx.compose.material.icons.outlined.CalendarViewWeek
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
@@ -35,6 +59,51 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import app.focusproject.calendar.CalendarSync
+import app.focusproject.life.LifeAi
+import app.focusproject.life.LifePeople
+import app.focusproject.notes.Attachments
+import app.focusproject.ui.AppViewModel
+import app.focusproject.ui.ConfirmDelete
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,15 +126,154 @@ import java.time.ZoneOffset
  * so an amount can be dictated too.
  */
 
+/** Closes the Life layer, showing the screen underneath as it was left. */
+val LocalCloseLife = staticCompositionLocalOf<() -> Unit> { {} }
+
+/** Each part of Life has its own colour, the same on the home page, in the bar, on the ball and in the report. */
+enum class LifeArea(val route: String, val label: String, val icon: ImageVector, val color: Color) {
+    HOME("life", "Today", Icons.Outlined.WbSunny, Color(0xFFF4A100)),
+    JOURNAL("life/journal", "Journal", Icons.Outlined.AutoStories, Color(0xFF7E57C2)),
+    MONEY("life/money", "Money", Icons.Outlined.AccountBalanceWallet, Color(0xFF0B8043)),
+    HABITS("life/habits", "Habits", Icons.Outlined.LocalFireDepartment, Color(0xFFE8590C)),
+    CALENDAR("life/calendar", "Calendar", Icons.Outlined.CalendarMonth, Color(0xFF1E88E5)),
+    VAULT("life/vault", "Vault", Icons.Outlined.Lock, Color(0xFF546E7A)),
+}
+
+/** A page inside a part of Life, for the round ball. */
+data class MiniPage(val label: String, val route: String, val icon: ImageVector)
+
+val LifeArea.minis: List<MiniPage> get() = when (this) {
+    LifeArea.HOME -> listOf(MiniPage("Ask", "life/ask", Icons.Outlined.AutoAwesome), MiniPage("Report", "life/report", Icons.Outlined.Assessment), MiniPage("Settings", "life/settings", Icons.Outlined.Settings))
+    LifeArea.JOURNAL -> listOf(MiniPage("Write", "life/entry/today", Icons.Outlined.Edit), MiniPage("Speak", "life/entry/today?voice=1", Icons.Outlined.Mic), MiniPage("My day", "life/day/today", Icons.Outlined.WbSunny), MiniPage("People", "life/journal?tab=People", Icons.Outlined.People), MiniPage("Lists", "life/journal?tab=Lists", Icons.Outlined.Checklist),
+        MiniPage("Quotes", "life/journal?tab=Quotes", Icons.Outlined.FormatQuote), MiniPage("Photos", "life/journal?tab=Photos", Icons.Outlined.PhotoLibrary), MiniPage("Books", "life/journal?tab=Books", Icons.Outlined.MenuBook), MiniPage("Saved", "life/journal?tab=Collections", Icons.Outlined.Bookmark))
+    LifeArea.MONEY -> listOf(MiniPage("Add", "life/money?add=1", Icons.Outlined.Add), MiniPage("Payments", "life/money?tab=Transactions", Icons.Outlined.ReceiptLong), MiniPage("Budgets", "life/money?tab=Budgets", Icons.Outlined.Savings), MiniPage("Subscrip- tions", "life/money?tab=Subscriptions", Icons.Outlined.Autorenew),
+        MiniPage("Bills", "life/money?tab=Bills", Icons.Outlined.EventRepeat), MiniPage("Debts", "life/money?tab=Debts", Icons.Outlined.Handshake), MiniPage("Reports", "life/money?tab=Reports", Icons.Outlined.PieChart), MiniPage("Wallets", "life/money?tab=Wallets", Icons.Outlined.AccountBalanceWallet))
+    LifeArea.HABITS -> listOf(MiniPage("Trackers", "life/habits?tab=Trackers", Icons.Outlined.Timer), MiniPage("War mode", "life/habits?tab=War%20mode", Icons.Outlined.Shield), MiniPage("Goals", "life/habits?tab=Goals", Icons.Outlined.Flag))
+    LifeArea.CALENDAR -> listOf(MiniPage("Add", "life/calendar?add=1", Icons.Outlined.Add), MiniPage("Tasks", "life/calendar?tab=Tasks", Icons.Outlined.TaskAlt), MiniPage("Day", "life/calendar?tab=Day", Icons.Outlined.CalendarViewDay), MiniPage("Week", "life/calendar?tab=Week", Icons.Outlined.CalendarViewWeek), MiniPage("Month", "life/calendar?tab=Month", Icons.Outlined.CalendarMonth))
+    LifeArea.VAULT -> emptyList()
+}
+
+
+/** Every Life page: a title bar with Back where there is somewhere to go back to, and a cross that closes Life. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LifeScaffold(title: String, nav: NavHostController, root: Boolean = false, actions: @Composable RowScope.() -> Unit = {}, fab: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
+    val close = LocalCloseLife.current
     Scaffold(topBar = {
-        TopAppBar(title = { Text(title) }, navigationIcon = {
-            if (!root) IconButton(onClick = { if (!nav.popBackStack()) nav.navigate("home") }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-        }, actions = actions)
+        TopAppBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, navigationIcon = {
+            if (root) IconButton(onClick = close) { Icon(Icons.Outlined.KeyboardArrowDown, "Close Life") }
+            else IconButton(onClick = { if (!nav.popBackStack()) close() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+        }, actions = { actions(); if (!root) IconButton(onClick = close) { Icon(Icons.Outlined.Close, "Close Life") } })
     }, floatingActionButton = fab, content = content)
 }
+
+/** A card with a small coloured heading; the building block of the Life pages. */
+@Composable
+fun LifeCard(title: String?, modifier: Modifier = Modifier, icon: ImageVector? = null, tint: Color = MaterialTheme.colorScheme.primary, onClick: (() -> Unit)? = null, action: @Composable (RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    Surface(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).then(if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier), shape = shape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.padding(16.dp)) {
+            if (title != null) Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                icon?.let { AreaDot(it, tint, 28); Spacer(Modifier.width(10.dp)) }
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                action?.invoke(this)
+            }
+            content()
+        }
+    }
+}
+
+/** An icon on a round, softly coloured ground. */
+@Composable
+fun AreaDot(icon: ImageVector, tint: Color, size: Int = 36, label: String? = null) {
+    Box(Modifier.size(size.dp).background(tint.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size((size * 0.58f).dp), tint = tint) }
+}
+
+/** A number with its name under it. */
+@Composable
+fun Stat(value: String, label: String, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
+    Column(modifier) {
+        Text(value, style = MaterialTheme.typography.titleMedium, color = color, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+/** The Delete button of a form. Always asks first; what is deleted goes to the recycle bin. */
+@Composable
+fun DeleteButton(what: String, detail: String? = null, onDelete: () -> Unit) {
+    var ask by remember { mutableStateOf(false) }
+    TextButton(onClick = { ask = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+    if (ask) ConfirmDelete(what, detail, onDismiss = { ask = false }) { onDelete() }
+}
+
+/** Text where @people and #tags stand out and can be tapped. */
+@Composable
+fun MentionText(text: String, people: List<LifeItem>, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.bodyMedium, maxLines: Int = Int.MAX_VALUE, onPerson: (LifeItem) -> Unit = {}, onTag: (String) -> Unit = {}) {
+    val scheme = MaterialTheme.colorScheme
+    val shown = remember(text, people, scheme) {
+        buildAnnotatedString {
+            append(text)
+            LifePeople.find(text, people).forEach { m ->
+                val st = SpanStyle(color = if (m.person != null) scheme.primary else scheme.tertiary, fontWeight = FontWeight.SemiBold)
+                if (m.person != null) addLink(LinkAnnotation.Clickable("person", TextLinkStyles(st)) { onPerson(m.person) }, m.start, m.end) else addStyle(st, m.start, m.end)
+            }
+            Regex("(?<![\\p{L}\\p{N}&])#([\\p{L}][\\p{L}\\p{N}_-]*)").findAll(text).forEach { t ->
+                addLink(LinkAnnotation.Clickable("tag", TextLinkStyles(SpanStyle(color = scheme.secondary))) { onTag(t.groupValues[1].lowercase()) }, t.range.first, t.range.last + 1)
+            }
+        }
+    }
+    Text(shown, modifier, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+}
+
+/** The same text for the Markdown reader: @people become links to their page (see [PeopleLinks]). */
+fun mentionMarkdown(text: String, people: List<LifeItem>): String {
+    val out = StringBuilder(); var at = 0
+    LifePeople.find(text, people).filter { it.person != null }.forEach { m -> out.append(text, at, m.start).append("[@").append(m.name).append("](person:").append(m.person!!.id).append(')'); at = m.end }
+    return out.append(text.substring(at)).toString()
+}
+
+/** Opens person links inside the app and everything else as before. */
+@Composable
+fun PeopleLinks(nav: NavHostController, content: @Composable () -> Unit) {
+    val outer = LocalUriHandler.current
+    val own = remember(outer, nav) { object : UriHandler { override fun openUri(uri: String) { if (uri.startsWith("person:")) nav.navigate("life/person/" + uri.removePrefix("person:")) else outer.openUri(uri) } } }
+    CompositionLocalProvider(LocalUriHandler provides own, content = content)
+}
+
+/** A round picture: the person's photo, or their first letter on a colour of their own. */
+@Composable
+fun Avatar(p: LifeItem, size: Int = 40) {
+    val context = LocalContext.current
+    val pic by produceState<android.graphics.Bitmap?>(null, p.url) { value = if (p.url.isBlank()) null else withContext(Dispatchers.IO) { Attachments.load(context, p.url, 320) } }
+    val c = Color(CalendarSync.taskColor(p.id))
+    Box(Modifier.size(size.dp).clip(CircleShape).background(c.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
+        pic?.let { Image(it.asImageBitmap(), p.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            ?: Text(p.title.trim().take(1).uppercase(), style = if (size > 60) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium, color = c)
+    }
+}
+
+/** A square picture from the app's own files. */
+@Composable
+fun Thumb(src: String, label: String, modifier: Modifier = Modifier, maxSide: Int = 480, onClick: () -> Unit = {}) {
+    val context = LocalContext.current
+    val pic by produceState<android.graphics.Bitmap?>(null, src) { value = withContext(Dispatchers.IO) { Attachments.load(context, src, maxSide) } }
+    Box(modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onClick)) {
+        pic?.let { Image(it.asImageBitmap(), label.ifBlank { "Photo" }, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+    }
+}
+
+/** Runs one AI request at a time and shows that it is working. */
+class AiJob(private val vm: AppViewModel) {
+    var busy by mutableStateOf(false); private set
+    fun start(block: suspend (LifeAi) -> Unit) {
+        val ai = LifeAi(vm.app)
+        if (!ai.ready) { vm.toast("Add your AI key first: open the assistant and it asks for one."); return }
+        if (busy) return
+        busy = true
+        vm.run { try { block(ai) } finally { busy = false } }
+    }
+}
+@Composable fun rememberAiJob(vm: AppViewModel): AiJob = remember { AiJob(vm) }
 
 /** A dialog with a form in it. [onSave] runs when Save is tapped and the form can be saved. */
 @Composable
@@ -119,12 +327,16 @@ fun PickItem(label: String, items: List<LifeItem>, selectedId: String?, onSelect
 fun DayButton(day: Long, onChange: (Long) -> Unit, label: String = "Date") {
     var open by remember { mutableStateOf(false) }
     OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) { Text("$label: ${LifeLogic.dayLabel(day)}") }
-    if (open) {
-        val st = rememberDatePickerState(initialSelectedDateMillis = LocalDate.ofEpochDay(day).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-        DatePickerDialog(onDismissRequest = { open = false },
-            confirmButton = { TextButton(onClick = { st.selectedDateMillis?.let { onChange(java.time.Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toEpochDay()) }; open = false }) { Text("OK") } },
-            dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } }) { DatePicker(st) }
-    }
+    if (open) DayPicker(day, { open = false }, onChange)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DayPicker(day: Long, onDismiss: () -> Unit, onPick: (Long) -> Unit) {
+    val st = rememberDatePickerState(initialSelectedDateMillis = LocalDate.ofEpochDay(day).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+    DatePickerDialog(onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = { onDismiss(); st.selectedDateMillis?.let { onPick(java.time.Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toEpochDay()) } }) { Text("OK") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }) { DatePicker(st) }
 }
 
 /** A time of day typed as "18:30" (or dictated). Empty means no time. */

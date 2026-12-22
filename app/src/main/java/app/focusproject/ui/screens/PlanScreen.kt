@@ -567,7 +567,9 @@ private fun SubtaskEditor(subs: androidx.compose.runtime.snapshots.SnapshotState
             if (i > 0) IconButton(onClick = { subs.removeAt(i); subs.add(i - 1, d) }, modifier = Modifier.size(32.dp)) {
                 Icon(Icons.Outlined.ExpandLess, "Move up", Modifier.size(18.dp))
             }
-            IconButton(onClick = { subs.removeAt(i) }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Close, "Remove subtask", Modifier.size(18.dp)) }
+            var ask by remember(d) { mutableStateOf(false) }
+            IconButton(onClick = { if (d.id == null) subs.remove(d) else ask = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Close, "Remove subtask", Modifier.size(18.dp)) }
+            if (ask) ConfirmDelete("this subtask", d.title, onDismiss = { ask = false }) { subs.remove(d) }
         }
     }
     if (adding || subs.isNotEmpty()) {

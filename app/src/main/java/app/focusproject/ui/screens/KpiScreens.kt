@@ -215,7 +215,7 @@ private fun NumberDialog(k: Kpi, value: Double?, onDismiss: () -> Unit, onSet: (
         confirmButton = { TextButton(enabled = parsed != null && parsed >= 0, onClick = { onSet(parsed) }) { Text("Save") } },
         dismissButton = {
             Row {
-                if (value != null) TextButton(onClick = { onSet(null) }) { Text("Clear day") }
+                if (value != null) app.focusproject.ui.DeleteText("the number for this day", KpiStats.format(value), label = "Clear day") { onSet(null) }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         },

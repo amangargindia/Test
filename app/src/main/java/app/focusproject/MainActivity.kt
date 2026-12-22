@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
         runCatching { app.focusproject.strict.LockControl.sync(this) }
         // Coming back from the "draw over other apps" screen starts the bubble if it was asked for.
         if ((application as FocusApp).prefs.bubble) app.focusproject.bubble.BubbleService.start(this)
+        if ((application as FocusApp).prefs.lifeBall) app.focusproject.bubble.LifeBallService.start(this)
         runCatching { (application as FocusApp).cloud.onAppOpened() }
     }
 

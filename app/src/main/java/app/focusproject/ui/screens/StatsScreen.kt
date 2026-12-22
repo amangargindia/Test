@@ -166,8 +166,12 @@ fun StatsScreen(vm: AppViewModel, nav: NavHostController) {
                 Gap()
             }
 
+            offDays.filterKeys { it >= window.startDate && it <= window.endDate }.takeIf { it.isNotEmpty() }?.let { off ->
+                app.focusproject.ui.OffDayBanner(if (off.size == 1) off.values.first() else off.values.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.joinToString(", ") { "${it.key} ${it.value}" },
+                    Modifier.padding(bottom = 8.dp), if (off.size == 1) "Day off" + (if (period == Period.DAY) "" else ", ${off.keys.first().format(DateTimeFormatter.ofPattern("d MMM"))}") else "${off.size} days off")
+            }
             SummaryCard(result, previous, streaks)
-            OffDaysCard(offDaysApp.prefs, offDays)
+            OffDaysCard(vm, offDaysApp.prefs, offDays)
 
             if (deep.insights.isNotEmpty()) {
                 SectionTitle("Insights")
@@ -184,7 +188,7 @@ fun StatsScreen(vm: AppViewModel, nav: NavHostController) {
                         Bar(java.time.Month.of(m).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()), listOf(primary to v.sumOf { it.second }))
                     }
                     ChartCard("Focus per month") { TapBars(months, ::formatHours) }
-                    ChartCard("Every day", "Darker means more focus.") { Heatmap(result.byDay, primary) }
+                    ChartCard("Every day", "Darker means more focus.") { Heatmap(result.byDay, primary, offDays.keys) }
                 }
                 else -> {
                     val fmt = when {
@@ -202,7 +206,7 @@ fun StatsScreen(vm: AppViewModel, nav: NavHostController) {
                         TapBars(bars, ::formatHours, labelEvery = maxOf(1, bars.size / 8))
                         if (order.size >= 2) { Gap(8); Legend(order.map { (habitById[it]?.name ?: "Habit") to habitColor(it) }) }
                     }
-                    if (period == Period.MONTH) ChartCard("Calendar", "Darker means more focus.") { Heatmap(result.byDay, primary) }
+                    if (period == Period.MONTH) ChartCard("Calendar", "Darker means more focus.") { Heatmap(result.byDay, primary, offDays.keys) }
                 }
             }
 
@@ -401,8 +405,9 @@ fun HBars(items: List<Triple<String, Long, Color>>, total: Long) {
 
 /** A month or year of days as a contribution-style grid, one column per week. */
 @Composable
-fun Heatmap(days: List<Pair<LocalDate, Long>>, color: Color) {
+fun Heatmap(days: List<Pair<LocalDate, Long>>, color: Color, off: Set<LocalDate> = emptySet()) {
     if (days.isEmpty()) return
+    val offColor = app.focusproject.ui.OffColor
     val max = (days.maxOf { it.second }).coerceAtLeast(1L)
     val empty = MaterialTheme.colorScheme.surfaceVariant
     val first = days.first().first
@@ -412,13 +417,17 @@ fun Heatmap(days: List<Pair<LocalDate, Long>>, color: Color) {
         Box(Modifier.padding(16.dp).horizontalScroll(rememberScrollState())) {
             Canvas(Modifier.width((weeks * 14).dp).height((7 * 14).dp)) {
                 val cell = 12.dp.toPx(); val step = 14.dp.toPx()
-                days.forEachIndexed { i, (_, v) ->
+                days.forEachIndexed { i, (d, v) ->
                     val idx = i + offset
                     val x = (idx / 7) * step; val y = (idx % 7) * step
                     val c = if (v == 0L) empty else color.copy(alpha = 0.25f + 0.75f * v / max)
-                    drawRoundRect(c, Offset(x, y), Size(cell, cell), CornerRadius(2.dp.toPx()))
+                    drawRoundRect(if (v == 0L && d in off) offColor else c, Offset(x, y), Size(cell, cell), CornerRadius(2.dp.toPx()))
+                    if (v > 0L && d in off) drawRoundRect(offColor, Offset(x + 1, y + 1), Size(cell - 2, cell - 2), CornerRadius(2.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
                 }
             }
+        }
+        if (days.any { it.first in off }) Row(Modifier.padding(start = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(12.dp).height(12.dp).background(offColor)); HGap(6); Text("Day off", style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -462,8 +471,9 @@ private fun DayTimeline(r: StatsResult, habitColors: Map<String, Color>) {
 /** Days off with a reason: they keep the streak alive. Add one for any date, remove it again. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun OffDaysCard(prefs: app.focusproject.data.Prefs, offDays: Map<java.time.LocalDate, String>) {
+private fun OffDaysCard(vm: AppViewModel, prefs: app.focusproject.data.Prefs, offDays: Map<java.time.LocalDate, String>) {
     var adding by remember { mutableStateOf(false) }
+    var undo by remember { mutableStateOf<LocalDate?>(null) }
     var all by remember { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Column(Modifier.padding(16.dp)) {
@@ -479,45 +489,12 @@ private fun OffDaysCard(prefs: app.focusproject.data.Prefs, offDays: Map<java.ti
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(d.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     Text(reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    IconButton(onClick = { app.focusproject.data.OffDays.remove(prefs, d) }) { Icon(Icons.Outlined.Close, "Remove this off day") }
+                    IconButton(onClick = { undo = d }) { Icon(Icons.Outlined.Close, "Remove this off day") }
                 }
             }
             if (offDays.size > 4) TextButton(onClick = { all = !all }) { Text(if (all) "Show fewer" else "Show all ${offDays.size}") }
         }
     }
-    if (adding) {
-        var day by remember { mutableStateOf(java.time.LocalDate.now()) }
-        var reason by remember { mutableStateOf(app.focusproject.data.OffDays.REASONS.first()) }
-        var other by remember { mutableStateOf("") }
-        var picking by remember { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = { adding = false },
-            title = { Text("Mark a day off") },
-            text = {
-                Column {
-                    OutlinedButton(onClick = { picking = true }) { Text(day.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL))) }
-                    Gap(8)
-                    Text("Why?", style = MaterialTheme.typography.labelLarge)
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        app.focusproject.data.OffDays.REASONS.forEach { r -> FilterChip(reason == r, { reason = r }, label = { Text(r) }) }
-                    }
-                    if (reason == "Other") OutlinedTextField(other, { other = it }, Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true, label = { Text("Reason") })
-                }
-            },
-            confirmButton = { TextButton(onClick = {
-                app.focusproject.data.OffDays.set(prefs, day, if (reason == "Other") other.ifBlank { "Other" } else reason); adding = false
-            }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } },
-        )
-        if (picking) {
-            val st = androidx.compose.material3.rememberDatePickerState(initialSelectedDateMillis = day.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli())
-            androidx.compose.material3.DatePickerDialog(
-                onDismissRequest = { picking = false },
-                confirmButton = { TextButton(onClick = {
-                    st.selectedDateMillis?.let { day = java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate() }; picking = false
-                }) { Text("OK") } },
-                dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
-            ) { androidx.compose.material3.DatePicker(st) }
-        }
-    }
+    if (adding) app.focusproject.ui.OffDayDialog(prefs) { adding = false }
+    undo?.let { d -> app.focusproject.ui.ConfirmDelete("this day off", "$d, ${offDays[d].orEmpty()}", onDismiss = { undo = null }) { vm.run { vm.app.trashBox.offDay(d) } } }
 }

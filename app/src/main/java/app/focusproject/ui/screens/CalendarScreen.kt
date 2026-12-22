@@ -77,6 +77,7 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalendarScreen(vm: AppViewModel, nav: NavHostController, start: String? = null) {
+    val off = app.focusproject.ui.rememberOffDays(vm.app.prefs)
     val project by vm.activeProject.collectAsStateWithLifecycle()
     val taskById by vm.taskById.collectAsStateWithLifecycle()
     val habitById by vm.habitById.collectAsStateWithLifecycle()
@@ -125,7 +126,7 @@ fun CalendarScreen(vm: AppViewModel, nav: NavHostController, start: String? = nu
                             level = DayTotals.level(focus[d] ?: 0L),
                             dueOpen = due[d].orEmpty().count { it.status != TaskStatus.DONE },
                             overdue = d.isBefore(today) && due[d].orEmpty().any { it.status != TaskStatus.DONE },
-                            modifier = Modifier.weight(1f)) {
+                            off = d in off, modifier = Modifier.weight(1f)) {
                             selected = d
                             if (d.month != month.month) month = YearMonth.from(d)
                         }
@@ -136,6 +137,7 @@ fun CalendarScreen(vm: AppViewModel, nav: NavHostController, start: String? = nu
             item {
                 val ms = focus[selected] ?: 0L
                 SectionTitle(selected.format(DateTimeFormatter.ofPattern("EEEE d MMMM")))
+                off[selected]?.let { app.focusproject.ui.OffDayBanner(it, Modifier.padding(bottom = 8.dp)) }
                 Text(if (ms > 0) "Focused ${formatDuration(ms)}" else if (selected.isAfter(today)) "Not yet" else "No focus time",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -167,12 +169,12 @@ fun heatColor(level: Int): Color {
 }
 
 @Composable
-private fun DayCell(d: LocalDate, inMonth: Boolean, isToday: Boolean, isSelected: Boolean, level: Int, dueOpen: Int, overdue: Boolean,
+private fun DayCell(d: LocalDate, inMonth: Boolean, isToday: Boolean, isSelected: Boolean, level: Int, dueOpen: Int, overdue: Boolean, off: Boolean,
                     modifier: Modifier, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(8.dp)
-    var m = modifier.padding(2.dp).aspectRatio(1f).clip(shape).background(heatColor(level)).clickable(onClick = onClick)
-    if (isSelected) m = m.border(2.dp, scheme.tertiary, shape) else if (isToday) m = m.border(1.5.dp, scheme.primary, shape)
+    var m = modifier.padding(2.dp).aspectRatio(1f).clip(shape).background(if (off && level == 0) app.focusproject.ui.OffColor.copy(alpha = 0.35f) else heatColor(level)).clickable(onClick = onClick)
+    if (isSelected) m = m.border(2.dp, scheme.tertiary, shape) else if (isToday) m = m.border(1.5.dp, scheme.primary, shape) else if (off) m = m.border(1.5.dp, app.focusproject.ui.OffColor, shape)
     Box(m, contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("${d.dayOfMonth}", style = MaterialTheme.typography.labelLarge,
@@ -182,6 +184,7 @@ private fun DayCell(d: LocalDate, inMonth: Boolean, isToday: Boolean, isSelected
                     !inMonth -> scheme.onSurfaceVariant.copy(alpha = 0.45f)
                     else -> scheme.onSurface
                 })
+            if (off) Text("Off", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = if (level >= 3) scheme.onPrimary else scheme.onSurface)
             if (dueOpen > 0) Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 repeat(minOf(dueOpen, 3)) {
                     Box(Modifier.size(5.dp).clip(CircleShape).background(if (overdue) scheme.error else if (level >= 3) scheme.onPrimary else scheme.tertiary))
@@ -203,6 +206,10 @@ private fun Legend() {
         Box(Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiary))
         HGap(4)
         Text("Due", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        HGap(12)
+        Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(app.focusproject.ui.OffColor.copy(alpha = 0.35f)).border(1.5.dp, app.focusproject.ui.OffColor, RoundedCornerShape(3.dp)))
+        HGap(4)
+        Text("Day off", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

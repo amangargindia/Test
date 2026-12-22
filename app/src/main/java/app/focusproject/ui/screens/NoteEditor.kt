@@ -667,7 +667,7 @@ private fun FormatBar(dictation: DictationState, startVoice: Boolean, recordTo: 
  * stopped part way, or the text came out wrong), or delete it.
  */
 @Composable
-private fun RecordingsPanel(vm: AppViewModel, noteId: String, tick: Int, onText: (String) -> Unit) {
+fun RecordingsPanel(vm: AppViewModel, noteId: String, tick: Int, onText: (String) -> Unit) {
     val app = vm.app
     var files by remember { mutableStateOf<List<File>>(emptyList()) }
     var open by remember { mutableStateOf(false) }
@@ -716,7 +716,7 @@ private fun RecordingsPanel(vm: AppViewModel, noteId: String, tick: Int, onText:
         }
     }
     confirm?.let { f ->
-        ConfirmDelete("this recording", restorable = false, onDismiss = { confirm = null }) { f.delete(); reload++ }
+        ConfirmDelete("this recording", onDismiss = { confirm = null }) { player[0]?.release(); player[0] = null; playing = null; vm.run { app.trashBox.recording(f); reload++ } }
     }
 }
 

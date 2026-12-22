@@ -185,6 +185,15 @@
         </service>
 
         <service
+            android:name=".bubble.LifeBallService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Floating ball the user turns on to open a part of Life (journal, money, habits, calendar) from any app" />
+        </service>
+
+        <service
             android:name=".timer.TimerService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
@@ -260,5 +269,32 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_calendar" />
         </receiver>
+        <receiver android:name=".widget.WalletWidgetReceiver" android:exported="true" android:label="@string/widget_wallet_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_wallet" />
+        </receiver>
+        <receiver android:name=".widget.QuoteWidgetReceiver" android:exported="true" android:label="@string/widget_quote_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quote" />
+        </receiver>
+        <receiver android:name=".widget.LifeTodayWidgetReceiver" android:exported="true" android:label="@string/widget_life_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_life" />
+        </receiver>
+        <activity
+            android:name=".widget.WalletWidgetConfigActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.Focus.Invisible">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

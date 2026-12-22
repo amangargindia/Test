@@ -152,7 +152,7 @@ private fun Contents(vm: AppViewModel) {
         var title by remember(d.id) { mutableStateOf(d.title) }
         FormDialog("Document", confirm = "Save", onDismiss = { docEdit = null },
             extra = { Row {
-                TextButton(onClick = { vm.run { life.delete(d.id); File(context.filesDir, "life-docs/${d.id}.enc").takeIf { false }?.delete() }; docEdit = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                DeleteButton("\"${d.title}\"") { vm.run { life.delete(d.id) }; docEdit = null }
             } },
             onSave = { vm.run { life.put(d.copy(title = title.trim().ifBlank { d.title })) }; docEdit = null }) {
             Field(title, { title = it }, "Name")
@@ -184,7 +184,7 @@ private fun PasswordDialog(vm: AppViewModel, item: LifeItem, context: Context, o
     var note by remember { mutableStateOf(saved?.get("n")?.jsonPrimitive?.content ?: "") }
     var show by remember { mutableStateOf(!exists) }
     FormDialog(if (exists) "Password" else "New password", canSave = title.isNotBlank() && pass.isNotBlank(), onDismiss = onDone,
-        extra = { if (exists) TextButton(onClick = { vm.run { life.delete(item.id) }; onDone() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+        extra = { if (exists) DeleteButton("\"${item.title}\"") { vm.run { life.delete(item.id) }; onDone() } },
         onSave = {
             val blob = buildJsonObject { put("u", user.trim()); put("p", pass); put("n", note.trim()) }.toString()
             vm.run { life.put(item.copy(title = title.trim(), url = url.trim(), extra = LifeVault.encryptText(blob))) }; onDone()

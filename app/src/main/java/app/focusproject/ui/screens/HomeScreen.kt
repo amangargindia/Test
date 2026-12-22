@@ -95,7 +95,8 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
     val todayStats = remember(todayRows, sessions, reviews, now) { Stats.compute(todayRows, sessions, reviews, today, now) }
     val homeApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as app.focusproject.FocusApp
     val homeOffChanges by homeApp.prefs.changes.collectAsState()
-    val streak = remember(allRows, homeOffChanges) { Stats.streaks(allRows, off = app.focusproject.data.OffDays.load(homeApp.prefs).keys).first }
+    val off = remember(homeOffChanges) { app.focusproject.data.OffDays.load(homeApp.prefs) }
+    val streak = remember(allRows, off) { Stats.streaks(allRows, off = off.keys).first }
     // The last 16 weeks of focus, as on the Stats screen.
     val heat = remember(allRows, sessions, reviews, today.from) {
         val end = LocalDate.now()
@@ -184,10 +185,11 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
                     }
                 }
             }
+            off[java.time.LocalDate.now()]?.let { r -> item { app.focusproject.ui.OffDayBanner(r, Modifier.padding(top = 8.dp)) } }
             item { KpiTodayCard(vm, nav, project?.id) }
             if (heat.any { it.second > 0 }) item {
                 SectionTitle("Last 16 weeks")
-                Box(Modifier.clickable { nav.navigate(Routes.CALENDAR) }) { Heatmap(heat, MaterialTheme.colorScheme.primary) }
+                Box(Modifier.clickable { nav.navigate(Routes.CALENDAR) }) { Heatmap(heat, MaterialTheme.colorScheme.primary, off.keys) }
             }
             item { SectionTitle("Start a session") }
             if (habits.isEmpty()) {

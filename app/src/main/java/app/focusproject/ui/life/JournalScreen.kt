@@ -11,6 +11,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Alignment
 import app.focusproject.life.LifeDay
+import app.focusproject.life.LifePeople
+import app.focusproject.life.LifeSections
+import app.focusproject.data.MoneyTx
+import app.focusproject.notes.Attachments
+import app.focusproject.ui.ConfirmDelete
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,42 +70,50 @@ import app.focusproject.ui.Gap
 import app.focusproject.ui.OutlinedTextField
 import java.time.LocalDate
 
-private val tabs = listOf("Entries", "People", "Books", "Quotes", "Lists", "Collections")
+private val tabs = listOf("Entries", "People", "Photos", "Books", "Quotes", "Lists", "Collections")
 
-/** The Journal module: daily entries with @people, people and birthdays, books, quotes, lists (groceries too) and saved finds. */
+/** The Journal: daily entries, people, photos, books, quotes, lists (groceries too) and saved finds. */
 @Composable
-fun JournalScreen(vm: AppViewModel, nav: NavHostController, startTab: Int = 0) {
+fun JournalScreen(vm: AppViewModel, nav: NavHostController, startTab: String = "", startAdd: Boolean = false, query: String = "") {
     val items by vm.app.life.items.collectAsState()
-    var tab by remember { mutableStateOf(startTab) }
+    var tab by rememberSaveable { mutableStateOf(tabs.indexOf(startTab).coerceAtLeast(0)) }
     var editing by remember { mutableStateOf<LifeItem?>(null) }
-    var listName by remember { mutableStateOf<String?>(null) }
+    var listName by rememberSaveable { mutableStateOf<String?>(null) }
     var newList by remember { mutableStateOf(false) }
+    var photo by remember { mutableStateOf<LifeItem?>(null) }
     val life = vm.app.life
     val context = LocalContext.current
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris -> if (uris.isNotEmpty()) vm.run { uris.forEach { life.put(LifeItem(kind = LifeKind.PHOTO, url = Attachments.importImage(context, it), day = LifeLogic.today())) } } }
+    fun add() {
+        when (tab) {
+            0 -> nav.navigate("life/entry/${LifeLogic.today()}"); 1 -> editing = LifeItem(kind = LifeKind.PERSON); 2 -> pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            3 -> editing = LifeItem(kind = LifeKind.BOOK, tag = "TO_READ"); 4 -> editing = LifeItem(kind = LifeKind.QUOTE); 5 -> newList = true; else -> editing = LifeItem(kind = LifeKind.FIND)
+        }
+    }
+    var added by rememberSaveable { mutableStateOf(!startAdd) }
+    LaunchedEffect(Unit) { if (!added) { added = true; add() } }
 
     LifeScaffold("Journal", nav, fab = {
-        FloatingActionButton(onClick = {
-            editing = when (tab) {
-                0 -> items.firstOrNull { it.kind == LifeKind.JOURNAL && it.day == LifeLogic.today() } ?: LifeItem(kind = LifeKind.JOURNAL, day = LifeLogic.today())
-                1 -> LifeItem(kind = LifeKind.PERSON); 2 -> LifeItem(kind = LifeKind.BOOK, tag = "TO_READ"); 3 -> LifeItem(kind = LifeKind.QUOTE)
-                4 -> { newList = true; null }
-                else -> LifeItem(kind = LifeKind.FIND)
-            }
-        }) { Icon(Icons.Outlined.Add, "Add") }
+        if (tab == 0) Column(horizontalAlignment = Alignment.End) {
+            androidx.compose.material3.SmallFloatingActionButton(onClick = { nav.navigate("life/entry/${LifeLogic.today()}?voice=1") }) { Icon(Icons.Outlined.Mic, "Speak today's entry") }
+            Gap(8); FloatingActionButton(onClick = ::add) { Icon(Icons.Outlined.Edit, "Write today's entry") }
+        } else FloatingActionButton(onClick = ::add) { Icon(Icons.Outlined.Add, "Add") }
     }) { pad ->
         Column(Modifier.padding(pad)) {
             ScrollableTabRow(tab, edgePadding = 8.dp) { tabs.forEachIndexed { i, n -> Tab(tab == i, { tab = i }, text = { Text(n) }) } }
             when (tab) {
-                0 -> EntriesTab(items, { editing = it }, { nav.navigate("life/day/$it") })
-                1 -> PeopleTab(items) { editing = it }
-                2 -> BooksTab(items) { editing = it }
-                3 -> QuotesTab(items) { editing = it }
-                4 -> ListsTab(vm, items, listName, { listName = it })
+                0 -> EntriesTab(nav, items, query)
+                1 -> PeopleTab(nav, items, vm.app.life.tx.collectAsState().value)
+                2 -> PhotosTab(items) { photo = it }
+                3 -> BooksTab(items) { editing = it }
+                4 -> QuotesTab(items) { editing = it }
+                5 -> ListsTab(vm, items, listName, { listName = it })
                 else -> FindsTab(items, onOpen = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) { editing = it }
             }
         }
     }
     editing?.let { JournalDialog(vm, it, items) { editing = null } }
+    photo?.let { PhotoDialog(vm, it) { photo = null } }
     if (newList) {
         var name by remember { mutableStateOf("") }
         FormDialog("New list", canSave = name.isNotBlank(), onDismiss = { newList = false }, onSave = { vm.run { life.put(LifeItem(kind = LifeKind.LISTNAME, title = name.trim())) }; listName = name.trim(); newList = false }) {
@@ -94,58 +123,89 @@ fun JournalScreen(vm: AppViewModel, nav: NavHostController, startTab: Int = 0) {
 }
 
 @Composable
-private fun EntriesTab(items: List<LifeItem>, onEdit: (LifeItem) -> Unit, onDay: (Long) -> Unit) {
-    var q by remember { mutableStateOf("") }
-    var tag by remember { mutableStateOf("") }
-    var onlyStars by remember { mutableStateOf(false) }
-    val all = items.filter { it.kind == LifeKind.JOURNAL }
-    val tags = all.flatMap { LifeDay.tags(it.body) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(12).map { it.key }
-    val people = items.filter { it.kind == LifeKind.PERSON }
-    val entries = all.filter { (q.isBlank() || it.body.contains(q, true) || it.title.contains(q, true)) && (tag.isBlank() || tag in LifeDay.tags(it.body)) && (!onlyStars || it.flag) }
-        .sortedWith(compareByDescending<LifeItem> { it.day })
+private fun EntriesTab(nav: NavHostController, items: List<LifeItem>, query: String) {
+    var q by rememberSaveable { mutableStateOf(query.takeIf { !it.startsWith("#") }.orEmpty()) }
+    var tag by rememberSaveable { mutableStateOf(query.takeIf { it.startsWith("#") }?.drop(1).orEmpty()) }
+    var section by rememberSaveable { mutableStateOf("") }
+    var onlyStars by rememberSaveable { mutableStateOf(false) }
+    val all = remember(items) { items.filter { it.kind == LifeKind.JOURNAL }.sortedByDescending { it.day } }
+    val people = remember(items) { LifePeople.people(items) }
+    val tags = remember(all) { all.flatMap { LifeDay.tags(it.body) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(12).map { it.key } }
+    val sections = remember(all) { usedSections(all).take(10) }
+    val photos = remember(items) { items.filter { it.kind == LifeKind.PHOTO }.groupBy { it.day } }
+    val entries = all.filter { e -> (q.isBlank() || e.body.contains(q, true) || e.title.contains(q, true)) && (tag.isBlank() || tag in LifeDay.tags(e.body)) && (!onlyStars || e.flag) && (section.isBlank() || LifeSections.of(e.body).any { it.title.equals(section, true) }) }
     val today = LifeLogic.today()
-    val last30 = (29 downTo 0).map { d -> all.firstOrNull { it.day == today - d }?.amount ?: 0.0 }
-    val memories = all.filter { e -> e.day != null && e.day!! < today && LifeLogic.date(e.day!!).let { d -> LifeLogic.date(today).let { t -> d.monthValue == t.monthValue && d.dayOfMonth == t.dayOfMonth } } }
     LazyColumn {
         item {
-            OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(16.dp, 8.dp), singleLine = true, label = { Text("Search entries") })
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("${LifeDay.writingStreak(items)} day streak", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                Text("${all.size} entries  ·  ${all.sumOf { LifeDay.words(it.body) }} words", style = MaterialTheme.typography.bodySmall)
-            }
-            if (last30.any { it > 0 }) {
-                Text("Mood, last 30 days", Modifier.padding(16.dp, 8.dp, 16.dp, 2.dp), style = MaterialTheme.typography.labelSmall)
-                Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.Bottom) {
-                    last30.forEach { m -> Box(Modifier.weight(1f).padding(horizontal = 0.5.dp).fillMaxHeight((m / 5.0).toFloat().coerceIn(0.05f, 1f)).background(if (m <= 0) MaterialTheme.colorScheme.surfaceVariant else if (m >= 4) MaterialTheme.colorScheme.primary else if (m <= 2) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary)) }
+            LifeCard(null, tint = LifeArea.JOURNAL.color) {
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    Stat("${LifeDay.writingStreak(items)}", "day streak"); Stat("${all.size}", "entries"); Stat(LifeLogic.money(all.sumOf { LifeDay.words(it.body) }.toDouble()), "words")
+                    all.filter { it.amount > 0 && it.day != null && it.day > today - 30 }.takeIf { it.isNotEmpty() }?.let { l -> Stat("%.1f".format(l.map { it.amount }.average()), "mood, 30 days") }
                 }
-                val rated = last30.filter { it > 0 }
-                Text("Average ${"%.1f".format(rated.average())} of 5 over ${rated.size} rated days", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+                Gap(12); YearInPixels(all, LocalDate.now().year) { nav.navigate("life/entry/$it") }
             }
-            if (memories.isNotEmpty()) Text("On this day: " + memories.take(3).joinToString("  ·  ") { "${LifeLogic.date(it.day!!).year}: ${it.body.take(60)}" }, Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.bodySmall)
-            Row(Modifier.padding(horizontal = 12.dp)) {
-                androidx.compose.material3.FilterChip(onlyStars, { onlyStars = !onlyStars }, label = { Text("Favourites") })
+            OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(16.dp, 4.dp), singleLine = true, label = { Text("Search entries") })
+            Row(Modifier.padding(horizontal = 16.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(onlyStars, { onlyStars = !onlyStars }, label = { Text("Favourites") })
+                sections.forEach { s -> FilterChip(section == s, { section = if (section == s) "" else s }, label = { Text(s) }) }
+                tags.forEach { t -> FilterChip(tag == t, { tag = if (tag == t) "" else t }, label = { Text("#$t") }) }
             }
-            if (tags.isNotEmpty()) Row(Modifier.padding(horizontal = 12.dp).horizontalScroll(rememberScrollState())) { Chips(listOf("" to "All tags") + tags.map { it to "#$it" }, tag) { tag = it } }
         }
-        if (entries.isEmpty()) item { Hint("No entries. Tap + and speak: today's entry opens, and everything you say goes in. Write @Name to link a person and #tag to group entries.") }
+        if (entries.isEmpty()) item { Hint(if (all.isEmpty()) "No entries yet. Tap the pencil to write, or the microphone to speak. Write @Name to link a person, #tag to group entries, and # Heading to split the day into parts." else "No entry matches.") }
         items(entries, key = { it.id }) { e ->
-            LifeRow((if (e.flag) "* " else "") + LifeLogic.dayLabel(e.day) + (e.title.takeIf { it.isNotBlank() }?.let { "  ·  $it" } ?: ""), subtitle = e.body.take(160),
-                trailing = LifeLogic.moodWords.getOrNull(e.amount.toInt()).orEmpty(), onClick = { onEdit(e) }, onLongClick = { e.day?.let(onDay) })
+            val d = LifeLogic.date(e.day ?: 0)
+            LifeCard(null, onClick = { nav.navigate("life/entry/${e.day}" + if (section.isNotBlank()) "?tab=${Uri.encode(section)}" else "") }) {
+                Row {
+                    Column(Modifier.width(52.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("${d.dayOfMonth}", style = MaterialTheme.typography.headlineSmall, color = LifeArea.JOURNAL.color)
+                        Text(d.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) + if (d.year != LocalDate.now().year) " ${d.year % 100}" else "", style = MaterialTheme.typography.labelMedium)
+                        if (e.amount > 0) Icon(moodIcons[e.amount.toInt().coerceIn(0, 5)], LifeLogic.moodWords[e.amount.toInt().coerceIn(0, 5)], Modifier.padding(top = 4.dp), tint = LifeArea.JOURNAL.color)
+                        if (e.flag) Icon(Icons.Outlined.Star, "Favourite", tint = Color(0xFFF4A100))
+                    }
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        if (e.title.isNotBlank()) Text(e.title, style = MaterialTheme.typography.titleMedium)
+                        val secs = LifeSections.of(e.body)
+                        val shown = secs.firstOrNull { it.title.equals(section, true) && section.isNotBlank() }?.let { LifeSections.text(e.body, it) } ?: e.body
+                        MentionText(shown.replace(Regex("(?m)^#+[ \\t]+"), "").replace(Regex("\n{2,}"), "\n"), people, maxLines = 5, onPerson = { nav.navigate("life/person/${it.id}") }, onTag = { tag = it })
+                        if (secs.any { it.title.isNotBlank() }) Text(secs.filter { it.title.isNotBlank() }.joinToString("  ·  ") { it.title }, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        photos[e.day]?.let { l -> Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { l.take(4).forEach { p -> Thumb(p.url, p.title, Modifier.size(56.dp)) { nav.navigate("life/entry/${e.day}") } } } }
+                    }
+                }
+            }
         }
+        item { Gap(150) }
     }
 }
 
 @Composable
-private fun PeopleTab(items: List<LifeItem>, onEdit: (LifeItem) -> Unit) {
-    val people = items.filter { it.kind == LifeKind.PERSON }.sortedBy { LifeLogic.nextBirthday(it)?.first ?: LocalDate.MAX }
-    val entries = items.filter { it.kind == LifeKind.JOURNAL }
+private fun PeopleTab(nav: NavHostController, items: List<LifeItem>, tx: List<MoneyTx>) {
+    var q by rememberSaveable { mutableStateOf("") }
+    val people = remember(items) { LifePeople.people(items) }
+    val counts by produceState<Map<String, Pair<Int, Long?>>>(emptyMap(), items, tx) { value = withContext(Dispatchers.Default) { people.associate { p -> LifePeople.page(p, items, tx).let { g -> p.id to (g.entries.size to g.lastDay()) } } } }
+    val today = LifeLogic.today()
     LazyColumn {
-        if (people.isEmpty()) item { Hint("Add the people in your life, with birthdays. Mention them in the journal with @Name and their page lists everything you wrote about them.") }
-        items(people, key = { it.id }) { p ->
-            val nb = LifeLogic.nextBirthday(p)
-            val n = LifeLogic.mentions(entries, p).size
-            LifeRow(p.title, subtitle = listOfNotNull(nb?.let { (d, age) -> "Birthday ${LifeLogic.dayLabel(d.toEpochDay())}" + (age?.let { " (turns $it)" } ?: "") }, if (n > 0) "$n mention${if (n == 1) "" else "s"}" else null).joinToString("  ·  "), onClick = { onEdit(p) })
+        if (people.isEmpty()) item { Hint("Add the people in your life. Then write @Name anywhere in the app, in the journal, an event, a payment, a note or a photo's caption, and it shows on their page.") }
+        if (people.size > 8) item { OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(16.dp, 8.dp), singleLine = true, label = { Text("Find a person") }) }
+        items(people.filter { q.isBlank() || it.title.contains(q, true) || it.tag.contains(q, true) }.sortedBy { it.title.lowercase() }, key = { it.id }) { p ->
+            val nb = LifeLogic.nextBirthday(p)?.takeIf { it.first.toEpochDay() <= today + 30 }
+            val (n, last) = counts[p.id] ?: (0 to null)
+            LifeRow(p.title, subtitle = listOfNotNull(p.tag.takeIf { it.isNotBlank() }, nb?.let { "Birthday ${LifeLogic.dayLabel(it.first.toEpochDay())}" }, if (n > 0) "$n entr${if (n == 1) "y" else "ies"}" else null, last?.let { "last ${LifeLogic.dayLabel(it)}" }).joinToString("  ·  "),
+                onClick = { nav.navigate("life/person/${p.id}") }, leading = { Avatar(p) })
         }
+        item { Gap(80) }
+    }
+}
+
+@Composable
+private fun PhotosTab(items: List<LifeItem>, onOpen: (LifeItem) -> Unit) {
+    val byMonth = remember(items) { items.filter { it.kind == LifeKind.PHOTO }.sortedByDescending { it.day }.groupBy { LifeLogic.date(it.day ?: 0).withDayOfMonth(1) } }
+    LazyColumn(Modifier.padding(horizontal = 12.dp)) {
+        if (byMonth.isEmpty()) item { Hint("Photos added to journal entries, or here with +. Name people in the caption with @ and the photo shows on their page.") }
+        byMonth.forEach { (m, l) ->
+            item(key = "m$m") { Text(m.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy")), Modifier.padding(4.dp, 12.dp, 4.dp, 4.dp), style = MaterialTheme.typography.titleSmall) }
+            items(l.chunked(3), key = { it.first().id }) { row -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 3.dp)) { row.forEach { p -> Thumb(p.url, p.title, Modifier.weight(1f).aspectRatio(1f)) { onOpen(p) } }; repeat(3 - row.size) { Box(Modifier.weight(1f)) } } }
+        }
+        item { Gap(80) }
     }
 }
 
@@ -181,6 +241,9 @@ private fun ListsTab(vm: AppViewModel, items: List<LifeItem>, current: String?, 
     val names = (items.filter { it.kind == LifeKind.LISTNAME }.map { it.title } + items.filter { it.kind == LifeKind.LISTITEM }.map { it.tag }).distinct().filter { it.isNotBlank() }
     val sel = current?.takeIf { it in names } ?: names.firstOrNull()
     var add by remember { mutableStateOf("") }
+    // What is about to be deleted: its name, and what to do.
+    var ask by remember { mutableStateOf<Pair<String, suspend () -> Unit>?>(null) }
+    ask?.let { (what, go) -> ConfirmDelete(what, onDismiss = { ask = null }) { vm.run(go) } }
     Column {
         if (names.isEmpty()) Hint("No lists. Tap + to make one, such as Groceries, then add items by voice. \"Add milk and eggs to groceries\" works in the assistant.")
         if (names.isNotEmpty()) ScrollableTabRow(names.indexOf(sel).coerceAtLeast(0), edgePadding = 8.dp) { names.forEach { n -> Tab(n == sel, { onPick(n) }, text = { Text(n) }) } }
@@ -194,12 +257,12 @@ private fun ListsTab(vm: AppViewModel, items: List<LifeItem>, current: String?, 
                 items(its, key = { it.id }) { it ->
                     LifeRow(it.title, onClick = { vm.run { life.put(it.copy(flag = !it.flag)) } },
                         leading = { Icon(if (it.flag) Icons.Outlined.Check else Icons.Outlined.CheckBoxOutlineBlank, if (it.flag) "Done" else "Not done") },
-                        trailing = if (it.flag) "done" else "", onLongClick = { vm.run { life.delete(it.id) } })
+                        trailing = if (it.flag) "done" else "", onLongClick = { ask = "\"${it.title}\"" to { life.delete(it.id) } })
                 }
                 item {
                     Row(Modifier.padding(horizontal = 16.dp)) {
-                        if (its.any { it.flag }) TextButton(onClick = { vm.run { its.filter { it.flag }.forEach { life.delete(it.id) } } }) { Text("Clear done") }
-                        TextButton(onClick = { vm.run { its.forEach { life.delete(it.id) }; items.filter { it.kind == LifeKind.LISTNAME && it.title == sel }.forEach { life.delete(it.id) } }; onPick(null) }) { Text("Delete list", color = MaterialTheme.colorScheme.error) }
+                        if (its.any { it.flag }) TextButton(onClick = { ask = "the ticked items" to { its.filter { it.flag }.forEach { life.delete(it.id) } } }) { Text("Clear done") }
+                        TextButton(onClick = { ask = "the list $sel and its ${its.size} items" to { its.forEach { life.delete(it.id) }; items.filter { it.kind == LifeKind.LISTNAME && it.title == sel }.forEach { life.delete(it.id) }; onPick(null) } }) { Text("Delete list", color = MaterialTheme.colorScheme.error) }
                     }
                     Hint("Tap to tick. Long-press an item to remove it.")
                 }
@@ -234,41 +297,26 @@ internal fun JournalDialog(vm: AppViewModel, item: LifeItem, all: List<LifeItem>
     var tag by remember { mutableStateOf(item.tag) }
     var url by remember { mutableStateOf(item.url) }
     var mood by remember { mutableStateOf(item.amount.toInt()) }
-    var day by remember { mutableStateOf(item.day ?: LifeLogic.today()) }
     var ref by remember { mutableStateOf(item.ref) }
-    var fav by remember { mutableStateOf(item.flag) }
     val exists = all.any { it.id == item.id }
     val kind = item.kind
-    val label = when (kind) { LifeKind.JOURNAL -> "journal entry"; LifeKind.PERSON -> "person"; LifeKind.BOOK -> "book"; LifeKind.QUOTE -> "quote"; else -> "find" }
-    val people = all.filter { it.kind == LifeKind.PERSON }
-    val canSave = when (kind) { LifeKind.JOURNAL, LifeKind.QUOTE -> body.isNotBlank(); else -> title.isNotBlank() }
+    val label = when (kind) { LifeKind.PERSON -> "person"; LifeKind.BOOK -> "book"; LifeKind.QUOTE -> "quote"; else -> "find" }
+    var every by remember { mutableStateOf(if (item.kind == LifeKind.PERSON) item.amount.toInt().toString() else "0") }
+    val context = LocalContext.current
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) vm.run { url = Attachments.importImage(context, uri) } }
+    val canSave = when (kind) { LifeKind.QUOTE -> body.isNotBlank(); else -> title.isNotBlank() }
     FormDialog((if (exists) "Edit " else "New ") + label, canSave = canSave, onDismiss = onDone,
-        extra = { if (exists) TextButton(onClick = { vm.run { life.delete(item.id) }; onDone() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-        onSave = { vm.run { life.put(item.copy(title = title.trim(), body = body.trim(), extra = extra.trim(), tag = tag.trim(), url = url.trim(), amount = if (kind == LifeKind.JOURNAL || kind == LifeKind.BOOK) mood.toDouble() else item.amount, day = if (kind == LifeKind.JOURNAL) day else item.day, ref = ref, flag = if (kind == LifeKind.JOURNAL) fav else item.flag)) }; onDone() }) {
+        extra = { if (exists) DeleteButton(if (kind == LifeKind.QUOTE) "this quote" else "\"${item.title}\"") { vm.run { life.delete(item.id) }; onDone() } },
+        onSave = { vm.run { life.put(item.copy(title = title.trim(), body = body.trim(), extra = extra.trim(), tag = tag.trim(), url = url.trim(), amount = when (kind) { LifeKind.BOOK -> mood.toDouble(); LifeKind.PERSON -> every.toDouble(); else -> item.amount }, ref = ref)) }; onDone() }) {
         when (kind) {
-            LifeKind.JOURNAL -> {
-                DayButton(day, { day = it })
-                Chips(LifeLogic.moodWords.mapIndexed { i, w -> i.toString() to w.ifBlank { "No mood" } }, mood.toString()) { mood = it.toInt() }
-                Field(title, { title = it }, "Title (optional)")
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    listOf("Gratitude" to "\n\nGrateful for:\n- ", "Highlights" to "\n\nHighlights:\n- ", "Lesson" to "\n\nWhat I learned: ", "Tomorrow" to "\n\nTomorrow I will: ", "Daily review" to "\n\nWent well: \nWent badly: \nChange: ").forEach { (n, t) ->
-                        androidx.compose.material3.AssistChip(onClick = { body = (body + t).trimStart() }, label = { Text(n) }, modifier = Modifier.padding(end = 6.dp))
-                    }
-                }
-                Field(body, { body = it }, "What happened. Use @Name for people and #tag for topics", singleLine = false, minLines = 6)
-                Text("${LifeDay.words(body)} words" + LifeDay.tags(body).takeIf { it.isNotEmpty() }?.let { "  ·  " + it.joinToString(" ") { t -> "#$t" } }.orEmpty(), style = MaterialTheme.typography.bodySmall)
-                Chips(listOf("n" to "Normal", "y" to "Favourite"), if (fav) "y" else "n") { fav = it == "y" }
-                val m = Regex("@(\\p{L}[\\p{L}\\p{N}]*)$").find(body)?.groupValues?.get(1)
-                if (m != null) people.filter { it.title.startsWith(m, true) && !it.title.equals(m, true) }.take(4).forEach { p -> TextButton(onClick = { body = body.removeSuffix(m) + p.title }) { Text("@${p.title}") } }
-            }
             LifeKind.PERSON -> {
+                Row(verticalAlignment = Alignment.CenterVertically) { Avatar(item.copy(title = title, url = url), 56); TextButton(onClick = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text(if (url.isBlank()) "Add a photo" else "Change photo") }; if (url.isNotBlank()) TextButton(onClick = { url = "" }) { Text("No photo") } }
                 Field(title, { title = it }, "Name")
+                Field(tag, { tag = it }, "Who they are to you (friend, sister, colleague)")
                 Field(extra, { extra = it }, "Birthday (day-month-year, e.g. 14-03-1990, or day-month)")
-                Field(body, { body = it }, "Notes: how you know them, gift ideas, anything", singleLine = false, minLines = 4)
-                if (exists) {
-                    val n = LifeLogic.mentions(all.filter { it.kind == LifeKind.JOURNAL }, item)
-                    Text(if (n.isEmpty()) "No journal entries mention them yet." else "Mentioned in ${n.size} entr${if (n.size == 1) "y" else "ies"}: " + n.take(5).joinToString(", ") { LifeLogic.dayLabel(it.day) })
-                }
+                Text("Remind me to keep in touch", style = MaterialTheme.typography.labelLarge)
+                Chips(listOf("0" to "No", "7" to "Every week", "14" to "2 weeks", "30" to "Month", "90" to "3 months"), every) { every = it }
+                Field(body, { body = it }, "Notes: how you know them, gift ideas, likes, anything", singleLine = false, minLines = 4)
             }
             LifeKind.BOOK -> {
                 Field(title, { title = it }, "Title")

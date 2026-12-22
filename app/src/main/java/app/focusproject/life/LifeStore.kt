@@ -1,12 +1,15 @@
 package app.focusproject.life
 
 import app.focusproject.FocusApp
+import app.focusproject.widget.WidgetUpdater
 import app.focusproject.data.LifeItem
 import app.focusproject.data.LifeKind
 import app.focusproject.data.MoneyTx
 import app.focusproject.data.Tx
+import app.focusproject.data.newId
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 
 /** Reads and writes the Life project. Everything the screens and the AI do to Life goes through here. */
@@ -25,7 +28,71 @@ class LifeStore(private val app: FocusApp) {
     suspend fun restore(id: String) { dao.item(id)?.let { dao.put(it.copy(deletedAt = null, updatedAt = System.currentTimeMillis())); changed() } }
     suspend fun restoreTx(id: String) { dao.tx(id)?.let { dao.putTx(it.copy(deletedAt = null, updatedAt = System.currentTimeMillis())); changed() } }
 
-    private fun changed() { app.backup.requestSoon() }
+    private fun changed() {
+        app.backup.requestSoon()
+        runCatching { WidgetUpdater.request(app) }
+        runCatching { LifeIndex.schedule(app) }
+    }
+
+    /** Ticks a task or takes the tick away. A repeating one moves on to its next day instead. */
+    suspend fun setDone(t: LifeItem, done: Boolean) {
+        val next = if (done && t.tag != "NONE") LifeLogic.nextDue(t) else null
+        if (next == null) { put(t.copy(flag = done)); return }
+        // The day it was done on stays, as a finished one-off, so the calendar and the report still show it.
+        put(t.copy(id = newId(), flag = true, tag = "NONE", createdAt = System.currentTimeMillis()))
+        put(t.copy(day = next, at = t.at?.let { a -> a + LifeLogic.startOf(next) - LifeLogic.startOf(t.day!!) }))
+    }
+
+    // ---- the time tracker ----
+
+    /** Starts timing [tracker]; whatever was being timed stops first, so two are never on at once. */
+    suspend fun startTime(tracker: LifeItem, note: String = ""): LifeItem {
+        stopTime()
+        return put(LifeItem(kind = LifeKind.TRACK, ref = tracker.id, title = tracker.title, day = LifeLogic.today(), at = System.currentTimeMillis(), flag = true, body = note))
+    }
+
+    /** Stops the running time log. Returns it, or null when nothing was running. */
+    suspend fun stopTime(now: Long = System.currentTimeMillis()): LifeItem? {
+        val run = LifeLogic.runningTime(dao.ofKind(LifeKind.TRACK)) ?: return null
+        return put(run.copy(flag = false, amount = Math.round((now - run.at!!) / 6_000.0) / 10.0))
+    }
+
+    /** The person with this name, made if there is none. */
+    suspend fun personNamed(name: String): LifeItem {
+        val people = LifePeople.people(dao.ofKind(LifeKind.PERSON))
+        return LifePeople.find("@" + name.trim(), people).firstOrNull { it.end >= name.trim().length }?.person ?: people.firstOrNull { it.title.equals(name.trim(), true) }
+            ?: put(LifeItem(kind = LifeKind.PERSON, title = name.trim()))
+    }
+
+    suspend fun journal(day: Long): LifeItem? = dao.ofKind(LifeKind.JOURNAL).firstOrNull { it.day == day }
+
+    private val entryLock = kotlinx.coroutines.sync.Mutex()
+
+    /** Changes a day's entry, making it if there is none. One change at a time, so two writers never make two entries. */
+    suspend fun editEntry(day: Long, change: (LifeItem) -> LifeItem): LifeItem = entryLock.withLock { put(change(journal(day) ?: LifeItem(kind = LifeKind.JOURNAL, day = day))) }
+
+    /**
+     * Saves what is in the editor. [base] is the text the editor started from; when something else added to the entry
+     * meanwhile (quick add, sharing), that addition is kept after the user's text. Returns the text now stored.
+     */
+    suspend fun saveEntryText(day: Long, body: String, base: String): String = entryLock.withLock {
+        val e = journal(day)
+        if (e == null && body.isBlank()) return@withLock body
+        val now = e?.body ?: ""
+        val text = if (now != base && now != body && now.startsWith(base)) body.trimEnd() + now.removePrefix(base) else body
+        if (e == null || text != now) put((e ?: LifeItem(kind = LifeKind.JOURNAL, day = day)).copy(body = text))
+        text
+    }
+
+    /** Adds text to a day's entry (made if there is none), at the end or in the section named [section]. */
+    suspend fun addToJournal(day: Long, text: String, section: String? = null, mood: Int? = null): LifeItem = editEntry(day) { e ->
+        val body = if (section.isNullOrBlank()) (e.body.trimEnd() + "\n\n" + text).trim() else {
+            val b = if (LifeSections.of(e.body).any { it.title.equals(section, true) }) e.body else LifeSections.add(e.body, section)
+            val s = LifeSections.of(b).first { it.title.equals(section, true) }
+            LifeSections.replace(b, s, (LifeSections.text(b, s).trimEnd() + "\n" + text).trim())
+        }
+        e.copy(body = body, amount = mood?.toDouble() ?: e.amount)
+    }
 
     /** Wallet "Cash" and the default categories, once, the first time Money is opened. */
     suspend fun seedMoney() {
@@ -51,21 +118,24 @@ class LifeStore(private val app: FocusApp) {
         dao.liveItems().filter { it.tag == type }.let { l -> l.named(LifeKind.CATEGORY, name) }
 
     /** Logs money moving. Returns a one-line summary. */
-    suspend fun logMoney(kind: String, amount: Double, category: String?, wallet: String?, note: String, day: Long, person: String = "", event: String = ""): String {
+    suspend fun logMoney(kind: String, amount: Double, category: String?, wallet: String?, note: String, day: Long, person: String = "", event: String = "", avoidable: Boolean = false, waste: Boolean = false): String {
         require(amount > 0) { "The amount must be more than zero" }
         val w = walletNamed(wallet) ?: error("No wallet")
         val c = if (kind == Tx.TRANSFER) null else categoryNamed(category, kind)
-        putTx(MoneyTx(kind = kind, walletId = w.id, categoryId = c?.id, amount = amount, day = day, note = note, person = person, eventTag = event))
+        putTx(MoneyTx(kind = kind, walletId = w.id, categoryId = c?.id, amount = amount, day = day, note = note, person = person, eventTag = event, avoidable = avoidable && kind == Tx.EXPENSE, waste = waste && kind == Tx.EXPENSE))
         return "${kind.lowercase()} ${LifeLogic.money(amount)}${c?.let { " in ${it.title}" } ?: ""} from ${w.title}"
     }
 
     /** Marks a bill paid: logs the transaction and moves a repeating bill to its next due date. */
     suspend fun payBill(bill: LifeItem) {
         val w = items.value.firstOrNull { it.id == bill.ref && it.kind == LifeKind.WALLET } ?: walletNamed(null) ?: error("No wallet")
-        putTx(MoneyTx(kind = if (bill.flag) Tx.INCOME else Tx.EXPENSE, walletId = w.id, categoryId = bill.extra.ifBlank { null }, amount = bill.amount, day = LifeLogic.today(), note = bill.title, billId = bill.id))
+        putTx(MoneyTx(kind = if (LifeLogic.isIncome(bill)) Tx.INCOME else Tx.EXPENSE, walletId = w.id, categoryId = bill.extra.ifBlank { null }, amount = bill.amount, day = LifeLogic.today(), note = bill.title, billId = bill.id))
         val next = LifeLogic.nextDue(bill)
         if (next != null) put(bill.copy(day = next)) else put(bill.copy(tag = "DONE"))
     }
+
+    /** A subscription charge or bill that is skipped this time: only the date moves on. */
+    suspend fun skipDue(bill: LifeItem) { LifeLogic.nextDue(bill)?.let { put(bill.copy(day = it)) } }
 
     /** The most recently deleted rows, so they can be brought back. Nothing here is ever erased for good. */
     suspend fun deletedRecent(n: Int = 40): Pair<List<LifeItem>, List<MoneyTx>> =
@@ -75,8 +145,6 @@ class LifeStore(private val app: FocusApp) {
         val like = "%${q.trim()}%"
         return dao.search(like) to dao.searchTx(like)
     }
-
-    suspend fun journalFor(day: Long): LifeItem? = dao.ofKind(LifeKind.JOURNAL).firstOrNull { it.day == day }
 
     suspend fun today(): Long = LocalDate.now().toEpochDay()
 }

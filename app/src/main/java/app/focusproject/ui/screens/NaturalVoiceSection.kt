@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.focusproject.ui.DeleteIcon
 import app.focusproject.FocusApp
 import app.focusproject.tts.NaturalVoice
 import app.focusproject.tts.NaturalVoices
@@ -81,10 +82,10 @@ fun NaturalVoiceSection(app: FocusApp) {
                                 Text("${v.note} ${v.sizeMb} MB.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             when {
-                                installed -> IconButton(onClick = {
+                                installed -> DeleteIcon(v.label, "The voice can be downloaded again at any time.", restorable = null, label = "Delete ${v.label}") {
                                     if (selected) prefs.naturalVoice = null
                                     app.voices.delete(v); app.speaker.reload()
-                                }) { Icon(Icons.Outlined.Delete, "Delete ${v.label}") }
+                                }
                                 download is VoiceDownload.Running && (download as VoiceDownload.Running).id == v.id ->
                                     TextButton(onClick = { app.voices.cancel() }) { Text("Stop") }
                                 else -> IconButton(onClick = { app.voices.download(v) }, enabled = download !is VoiceDownload.Running) {

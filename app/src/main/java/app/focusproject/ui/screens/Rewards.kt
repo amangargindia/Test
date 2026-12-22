@@ -56,7 +56,7 @@ fun RewardDialog(vm: AppViewModel, spot: RewardSpot, onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = { vm.run { vm.repo.setReward(spot.type, spot.id, t) }; onDismiss() }) { Text("Save") } },
         dismissButton = {
-            if (original.isNotBlank()) TextButton(onClick = { vm.run { vm.repo.setReward(spot.type, spot.id, "") }; onDismiss() }) { Text("Remove") }
+            if (original.isNotBlank()) app.focusproject.ui.DeleteText("this reward", original, label = "Remove") { vm.run { vm.repo.setReward(spot.type, spot.id, "") }; onDismiss() }
             else TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )

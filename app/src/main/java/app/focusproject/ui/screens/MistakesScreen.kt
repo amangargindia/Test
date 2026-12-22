@@ -1,6 +1,7 @@
 package app.focusproject.ui.screens
 
 import androidx.compose.runtime.rememberCoroutineScope
+import app.focusproject.ui.ConfirmDelete
 import app.focusproject.notes.Attachments
 import app.focusproject.ui.MarkdownView
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -240,7 +241,9 @@ private fun PictureThumb(src: String, onRemove: () -> Unit) {
     Box(Modifier.size(84.dp)) {
         bmp?.let { androidx.compose.foundation.Image(it.asImageBitmap(), "Picture", Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)),
             contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
-        IconButton(onClick = onRemove, modifier = Modifier.align(Alignment.TopEnd).size(28.dp)
+        var ask by remember { mutableStateOf(false) }
+        if (ask) ConfirmDelete("this picture", "It is taken off the mistake when you save.", restorable = null, onDismiss = { ask = false }) { onRemove() }
+        IconButton(onClick = { ask = true }, modifier = Modifier.align(Alignment.TopEnd).size(28.dp)
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f), CircleShape)) {
             Icon(Icons.Outlined.Close, "Remove picture", Modifier.size(16.dp))
         }
@@ -367,7 +370,7 @@ fun MistakeScreen(vm: AppViewModel, nav: NavHostController, id: String) {
                 }
             }, confirmButton = { TextButton(onClick = { attach = false }) { Text("Close") } })
         }
-        if (confirmDelete) app.focusproject.ui.ConfirmDelete(x.title, null, onDismiss = { confirmDelete = false }) {
+        if (confirmDelete) ConfirmDelete(x.title, null, onDismiss = { confirmDelete = false }) {
             confirmDelete = false
             vm.run { vm.repo.deleteMistake(id) }
             nav.backOrHome()

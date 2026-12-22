@@ -30,6 +30,8 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
     lateinit var timer: TimerController; private set
     lateinit var links: app.focusproject.notes.LinkPreviews; private set
     val life by lazy { app.focusproject.life.LifeStore(this) }
+    val trashBox by lazy { app.focusproject.data.TrashBox(this) }
+    val lifeIndex by lazy { app.focusproject.life.LifeIndex(this) }
     val api by lazy { app.focusproject.api.ApiServer(this) }
     /** The one assistant conversation, shared by the app's pop-up and the floating bubble. */
     val assistantSession by lazy { app.focusproject.ai.AssistantSession(this, appScope) }
@@ -54,6 +56,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         BackupManager.preUpdateCopy(this, prefs)
         db = AppDatabase.build(this)
         repo = Repository(db).also { r -> r.deviceId = prefs.deviceId; r.fsrsParams = { prefs.fsrsParams() } }
+        repo.onRestoreOther = { trashBox.restore(it) }
         backup = BackupManager(this, db, repo, prefs)
         calendar = CalendarSync(this, repo, prefs)
         speaker = Speaker(this, prefs, voices)
@@ -93,6 +96,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
             models.changed.collect { runCatching { app.focusproject.notes.PendingTranscripts.run(this@FocusApp) } }
         }
         if (prefs.bubble) app.focusproject.bubble.BubbleService.start(this)
+        if (prefs.lifeBall) app.focusproject.bubble.LifeBallService.start(this)
     }
 
     private fun createChannels() {

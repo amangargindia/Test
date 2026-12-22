@@ -35,7 +35,7 @@ object LifeReminderService {
         val evening = LocalDateTime.now().hour >= 15
         if (evening && app.prefs.lifeEveningHour !in 0..23) return
         if (!evening && app.prefs.lifeReminderHour !in 0..23) return
-        val lines = LifeReminders.compose(app.db.life().liveItems(), LifeLogic.today(), evening)
+        val lines = LifeReminders.compose(app.db.life().liveItems(), LifeLogic.today(), evening, app.db.life().liveTx())
         if (lines.isEmpty()) return
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Life reminders", NotificationManager.IMPORTANCE_DEFAULT))

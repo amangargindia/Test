@@ -82,6 +82,27 @@ class Prefs(context: Context) {
         get() = sp.getInt("lifeReminderHour", 8)
         set(v) { sp.edit { putInt("lifeReminderHour", v) }; bump() }
 
+    /** Keep the sound of what is dictated into the journal, to listen to again. */
+    var lifeKeepAudio: Boolean
+        get() = sp.getBoolean("lifeKeepAudio", true)
+        set(v) { sp.edit { putBoolean("lifeKeepAudio", v) }; bump() }
+
+    /** The round Life button that stays over every app, and where it was dragged to. */
+    var lifeBall: Boolean
+        get() = sp.getBoolean("lifeBall", false)
+        set(v) { sp.edit { putBoolean("lifeBall", v) }; bump() }
+    var lifeBallX: Int
+        get() = sp.getInt("lifeBallX", -1)
+        set(v) { sp.edit { putInt("lifeBallX", v) } }
+    var lifeBallY: Int
+        get() = sp.getInt("lifeBallY", 700)
+        set(v) { sp.edit { putInt("lifeBallY", v) } }
+
+    /** "Ask your life" also looks in the study notes. */
+    var lifeAskNotes: Boolean
+        get() = sp.getBoolean("lifeAskNotes", true)
+        set(v) { sp.edit { putBoolean("lifeAskNotes", v) }; bump() }
+
     /** The evening check-in (journal and trackers not yet done), 0-23, or -1 for none. */
     var lifeEveningHour: Int
         get() = sp.getInt("lifeEveningHour", 21)
@@ -140,7 +161,7 @@ class Prefs(context: Context) {
         bump()
     }
 
-    private val deviceOnly = setOf("backupFolderUri", "calendarId", "lastVersionCode", "deviceId", "driveFolderId", "driveLastOk", "driveLastError", "driveApkName", "lastBackupAt", "lastBackupError", "cloudLastOk", "cloudLastError")
+    private val deviceOnly = setOf("backupFolderUri", "calendarId", "lastVersionCode", "deviceId", "driveFolderId", "driveLastOk", "driveLastError", "driveApkName", "lastBackupAt", "lastBackupError", "cloudLastOk", "cloudLastError", "lifeBall", "lifeBallX", "lifeBallY")
 
     var lastBackupAt: Long
         get() = sp.getLong("lastBackupAt", 0)

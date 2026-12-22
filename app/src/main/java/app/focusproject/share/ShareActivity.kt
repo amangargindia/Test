@@ -51,7 +51,11 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.lifecycleScope
 import app.focusproject.FocusApp
 import app.focusproject.MainActivity
+import app.focusproject.data.LifeItem
+import app.focusproject.data.LifeKind
 import app.focusproject.data.Note
+import app.focusproject.life.LifeLogic
+import app.focusproject.ui.life.LifeArea
 import app.focusproject.data.Source
 import app.focusproject.data.SourceKind
 import app.focusproject.notes.Attachments
@@ -145,6 +149,14 @@ class ShareActivity : ComponentActivity() {
                                 enabled = canSource) {
                                 run { val list = newSources(app); Step.Done(if (list.size == 1) "Added the source \"${list[0].title}\"" else "Added ${list.size} sources",
                                     list.singleOrNull()?.let { s -> { SourceFiles.open(this@ShareActivity, s); Unit } }) }
+                            }
+                            Option(LifeArea.JOURNAL.icon, "Today's journal entry", if (images.isEmpty()) "Life: goes at the end of today's page" else "Life: pictures and text go to today's page") {
+                                run { toJournal(app); Step.Done("Added to today's entry") { openRoute("life/entry/today") } }
+                            }
+                            if (shared.text.isNotBlank()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(onClick = { run { toLife(app, LifeKind.FIND); Step.Done("Saved to your collections") { openRoute("life/journal?tab=Collections") } } }) { Text("Save to Life") }
+                                TextButton(onClick = { run { toLife(app, LifeKind.QUOTE); Step.Done("Saved as a quote") { openRoute("life/journal?tab=Quotes") } } }) { Text("Quote") }
+                                TextButton(onClick = { run { toLife(app, LifeKind.TASK); Step.Done("Added to today's tasks") { openRoute("life/calendar?tab=Tasks") } } }) { Text("Task") }
                             }
                             if (shared.pages.isNotEmpty()) Option(Icons.Outlined.Code, "Run the page now", "Opens the HTML page in Focus without saving it") {
                                 startActivity(Intent(this@ShareActivity, HtmlViewerActivity::class.java).setAction(Intent.ACTION_VIEW)
@@ -254,8 +266,29 @@ class ShareActivity : ComponentActivity() {
         return out
     }
 
-    private fun openNote(id: String) {
-        startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, Routes.note(id))
+    private val images get() = shared.files.indices.filter { shared.mimes[it].startsWith("image/") }
+
+    private suspend fun toJournal(app: FocusApp) {
+        val today = LifeLogic.today()
+        images.forEach { app.life.put(LifeItem(kind = LifeKind.PHOTO, url = Attachments.importImage(this, shared.files[it]), day = today)) }
+        val other = shared.files.indices.filter { it !in images }.map { Attachments.markdown(Attachments.importAny(this, shared.files[it])) }
+        val text = ShareText.noteBody(listOfNotNull(shared.subject.takeIf { it.isNotBlank() && it !in shared.text }, shared.text).joinToString("\n"), other)
+        if (text.isNotBlank()) app.life.addToJournal(today, text)
+    }
+
+    private suspend fun toLife(app: FocusApp, kind: String) {
+        val title = ShareText.noteTitle(shared.subject, shared.text, null); val url = shared.url.orEmpty()
+        app.life.put(when (kind) {
+            LifeKind.QUOTE -> LifeItem(kind = kind, title = shared.subject, body = ShareText.withoutUrl(shared.text, shared.url).trim('"', '\u201C', '\u201D').ifBlank { shared.text }, url = url)
+            LifeKind.TASK -> LifeItem(kind = kind, title = title, body = shared.text, day = LifeLogic.today(), tag = "NONE")
+            else -> LifeItem(kind = kind, title = title, body = ShareText.withoutUrl(shared.text, shared.url), url = url)
+        })
+    }
+
+    private fun openNote(id: String) = openRoute(Routes.note(id))
+
+    private fun openRoute(route: String) {
+        startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, route)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
     }
 }

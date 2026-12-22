@@ -229,7 +229,7 @@ fun LogDetailScreen(vm: AppViewModel, nav: NavHostController, sessionId: String)
                         if (seg.endedAt != null) {
                             var menu by remember { mutableStateOf(false) }
                             var confirmSeg by remember { mutableStateOf(false) }
-                            if (confirmSeg) ConfirmDelete("this part of the session", restorable = false, onDismiss = { confirmSeg = false }) { vm.run { vm.repo.deleteSegment(seg.id) } }
+                            if (confirmSeg) ConfirmDelete("this part of the session", onDismiss = { confirmSeg = false }) { vm.run { vm.repo.deleteSegment(seg.id) } }
                             Box {
                                 TextButton(onClick = { menu = true }) { Text("Edit") }
                                 DropdownMenu(menu, { menu = false }) {
@@ -248,7 +248,7 @@ fun LogDetailScreen(vm: AppViewModel, nav: NavHostController, sessionId: String)
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete this session?") },
-        text = { Text("It is removed from statistics and Google Calendar. A backup copy is kept.") },
+        text = { Text("It is removed from statistics and Google Calendar. You can put it back from the recycle bin.") },
         confirmButton = { TextButton(onClick = { confirmDelete = false; vm.run { vm.repo.deleteSession(sessionId); nav.backOrHome() } }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
     )

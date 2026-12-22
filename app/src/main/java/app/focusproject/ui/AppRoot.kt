@@ -1,13 +1,8 @@
 package app.focusproject.ui
 
 import app.focusproject.data.Repository.EarnedReward
-import app.focusproject.ui.life.LifeDayScreen
-import app.focusproject.ui.life.LifeHomeScreen
-import app.focusproject.ui.life.JournalScreen
-import app.focusproject.ui.life.MoneyScreen
-import app.focusproject.ui.life.HabitsScreen
-import app.focusproject.ui.life.LifeCalendarScreen
-import app.focusproject.ui.life.VaultScreen
+import app.focusproject.ui.life.LifeLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import app.focusproject.ui.screens.StrictSetupScreen
 import app.focusproject.ui.screens.TrashScreen
 import app.focusproject.ui.screens.KpisScreen
@@ -181,13 +176,29 @@ fun AppRoot(activity: MainActivity) {
     LaunchedEffect(routeRequest) {
         val r = routeRequest ?: return@LaunchedEffect
         if (!app.prefs.onboardingDone) return@LaunchedEffect
-        if (r.route.startsWith("start/") && vm.repo.dao.runningSession() != null) nav.navigate(Routes.TIMER)
+        if (r.route.startsWith("life")) vm.openLife(r.route)
+        else if (r.route.startsWith("start/") && vm.repo.dao.runningSession() != null) nav.navigate(Routes.TIMER)
         else nav.navigate(r.route) { launchSingleTop = true }
     }
+    // Life lies on top of this screen; going anywhere else on the study side puts it away.
+    val lifeOpen by vm.life.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.appRoutes.collect { nav.navigate(it) { launchSingleTop = true } } }
+    androidx.compose.runtime.DisposableEffect(nav) {
+        var first = true
+        val l = androidx.navigation.NavController.OnDestinationChangedListener { _, d, _ ->
+            // A review that opens by itself waits underneath; it does not shut what is being written in Life.
+            if (!first && d.route?.startsWith("review") != true) vm.closeLife()
+            first = false
+        }
+        nav.addOnDestinationChangedListener(l)
+        onDispose { nav.removeOnDestinationChangedListener(l) }
+    }
+
     // A finished session always gets its review screen, opened automatically once per session
     // (the database flow can briefly lag behind a just-saved review).
-    LaunchedEffect(unreviewed?.id, route) {
+    LaunchedEffect(unreviewed?.id, route, lifeOpen == null) {
         val s = unreviewed ?: return@LaunchedEffect
+        if (lifeOpen != null) return@LaunchedEffect
         // The timer screen opens the review itself when its session ends.
         if (route != null && !route.startsWith("review") && route != Routes.ONBOARDING && route != Routes.TIMER &&
             vm.autoOpenedReviews.add(s.id)
@@ -199,7 +210,10 @@ fun AppRoot(activity: MainActivity) {
     val startDestination = if (app.prefs.onboardingDone) Routes.HOME else Routes.ONBOARDING
     val showBar = route in tabs.map { it.route }
 
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+    // While Life covers it, the screen underneath stays alive but is hidden from screen readers.
     Scaffold(
+        modifier = if (lifeOpen != null) Modifier.clearAndSetSemantics { } else Modifier,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (showBar) Column {
@@ -209,7 +223,8 @@ fun AppRoot(activity: MainActivity) {
                         NavigationBarItem(
                             selected = route == t.route,
                             onClick = {
-                                if (t.route == Routes.HOME) {
+                                if (t.route == "life") vm.openLife()
+                                else if (t.route == Routes.HOME) {
                                     // Home is the bottom of the back stack: go back down to it. Navigating to it with
                                     // restoreState would bring back the tab just left, since that tab's saved screens are
                                     // filed under the start destination, and the tap would seem to do nothing.
@@ -285,13 +300,6 @@ fun AppRoot(activity: MainActivity) {
                     newHabitId = e.arguments?.getString("habitId")?.ifBlank { null }, newMistakeId = e.arguments?.getString("mistakeId")?.ifBlank { null })
             }
             composable(Routes.CARDS) { CardsScreen(vm, nav) }
-            composable("life") { LifeHomeScreen(vm, nav) }
-            composable("life/day/{day}") { e -> LifeDayScreen(vm, nav, e.arguments?.getString("day")?.toLongOrNull() ?: java.time.LocalDate.now().toEpochDay()) }
-            composable("life/journal") { JournalScreen(vm, nav) }
-            composable("life/money") { MoneyScreen(vm, nav) }
-            composable("life/habits") { HabitsScreen(vm, nav) }
-            composable("life/calendar") { LifeCalendarScreen(vm, nav) }
-            composable("life/vault") { VaultScreen(vm, nav) }
             composable("deck/{deckId}") { e -> DeckScreen(vm, nav, e.arguments?.getString("deckId")!!) }
             composable("card/{deckId}/{cardId}?taskId={taskId}&noteId={noteId}&front={front}&habitId={habitId}&ai={ai}",
                 arguments = listOf(navArgument("taskId") { defaultValue = "" }, navArgument("noteId") { defaultValue = "" }, navArgument("front") { defaultValue = "" },
@@ -320,6 +328,8 @@ fun AppRoot(activity: MainActivity) {
         }
         if (aiOpen) AssistantSheet(vm, nav) { vm.assistantOpen.value = false }
     }
+    LifeLayer(vm, lifeOpen, snackbar) { running?.let { s -> RunningBar(s.state == SessionState.BREAK, vm) { vm.openInApp(Routes.TIMER) } } }
+    }
 }
 
 /**
@@ -328,7 +338,7 @@ fun AppRoot(activity: MainActivity) {
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun AiButton(vm: AppViewModel, modifier: Modifier, edge: Boolean) {
+internal fun AiButton(vm: AppViewModel, modifier: Modifier, edge: Boolean) {
     if (androidx.compose.foundation.layout.WindowInsets.isImeVisible) return
     val prefs = remember { vm.app.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE) }
     val key = if (edge) "ai_edge" else "ai_btn"

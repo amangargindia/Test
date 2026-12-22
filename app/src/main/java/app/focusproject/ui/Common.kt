@@ -1,5 +1,8 @@
 package app.focusproject.ui
 
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -224,15 +227,32 @@ fun FlowChips(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
 
 /**
  * Asks before something is deleted. Deleted things go to the recycle bin and can be put back,
- * which the message says, so nobody is scared off a delete they meant.
+ * which the message says, so nobody is scared off a delete they meant. [restorable] null says nothing about it (a
+ * download that can be fetched again).
  */
 @androidx.compose.runtime.Composable
-fun ConfirmDelete(what: String, detail: String? = null, restorable: Boolean = true, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+fun ConfirmDelete(what: String, detail: String? = null, restorable: Boolean? = true, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = { androidx.compose.material3.Text("Delete $what?") },
-        text = { androidx.compose.material3.Text(listOfNotNull(detail, if (restorable) "You can put it back from the recycle bin in Settings." else "This cannot be undone.").joinToString("\n\n")) },
+        text = { androidx.compose.material3.Text(listOfNotNull(detail?.takeIf { it.isNotBlank() }, when (restorable) { true -> "It goes to the recycle bin, and you can put it back from there."; false -> "This cannot be undone."; null -> null }).joinToString("\n\n")) },
         confirmButton = { androidx.compose.material3.TextButton(onClick = { onDismiss(); onConfirm() }) { androidx.compose.material3.Text("Delete") } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { androidx.compose.material3.Text("Cancel") } },
     )
+}
+
+/** A bin button that asks first. */
+@androidx.compose.runtime.Composable
+fun DeleteIcon(what: String, detail: String? = null, restorable: Boolean? = true, label: String = "Delete", onConfirm: () -> Unit) {
+    var ask by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.material3.IconButton(onClick = { ask = true }) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Delete, label) }
+    if (ask) ConfirmDelete(what, detail, restorable, { ask = false }, onConfirm)
+}
+
+/** The same as a text button, for dialogs. */
+@androidx.compose.runtime.Composable
+fun DeleteText(what: String, detail: String? = null, restorable: Boolean? = true, label: String = "Delete", onConfirm: () -> Unit) {
+    var ask by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.material3.TextButton(onClick = { ask = true }) { androidx.compose.material3.Text(label) }
+    if (ask) ConfirmDelete(what, detail, restorable, { ask = false }, onConfirm)
 }

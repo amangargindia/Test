@@ -52,6 +52,13 @@ import app.focusproject.data.MoneyTx
 import app.focusproject.data.Tx
 import app.focusproject.life.LifeExport
 import app.focusproject.life.LifeLogic
+import app.focusproject.life.LifePeople
+import app.focusproject.notes.Attachments
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.saveable.rememberSaveable
 import app.focusproject.ui.AppViewModel
 import app.focusproject.ui.EmptyState
 import app.focusproject.ui.Gap
@@ -62,20 +69,22 @@ import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 
-private val tabNames = listOf("Transactions", "Wallets", "Budgets", "Bills", "Debts", "Categories", "Reports")
+private val tabNames = listOf("Transactions", "Reports", "Budgets", "Subscriptions", "Bills", "Debts", "Wallets", "Categories")
 
-/** The Money module: wallets, transactions, categories, budgets, bills, debts and reports. */
+/** The Money module: transactions, reports, budgets, subscriptions, bills, debts, wallets and categories. */
 @Composable
-fun MoneyScreen(vm: AppViewModel, nav: NavHostController) {
+fun MoneyScreen(vm: AppViewModel, nav: NavHostController, startTab: String = "", startAdd: Boolean = false) {
     val life = vm.app.life
     val items by life.items.collectAsState()
     val tx by life.tx.collectAsState()
-    var tab by remember { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(tabNames.indexOf(startTab).coerceAtLeast(0)) }
+    val on = tabNames[tab]
     var addTx by remember { mutableStateOf<MoneyTx?>(null) }
     var newTx by remember { mutableStateOf(false) }
     var addItem by remember { mutableStateOf<LifeItem?>(null) }
     var newKind by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { life.seedMoney() }
+    var added by rememberSaveable { mutableStateOf(!startAdd) }
+    LaunchedEffect(Unit) { life.seedMoney(); if (!added) { added = true; newTx = true } }
     val context = LocalContext.current
     val wallets = remember(items) { items.filter { it.kind == LifeKind.WALLET } }
     val cats = remember(items) { items.filter { it.kind == LifeKind.CATEGORY } }
@@ -84,9 +93,9 @@ fun MoneyScreen(vm: AppViewModel, nav: NavHostController) {
         IconButton(onClick = { LifeExport.share(context, "money.csv", LifeExport.moneyCsv(items, tx)) }) { Icon(Icons.Outlined.FileDownload, "Export transactions as CSV") }
     }, fab = {
         FloatingActionButton(onClick = {
-            when (tab) {
-                0 -> newTx = true; 1 -> newKind = LifeKind.WALLET; 2 -> newKind = LifeKind.BUDGET; 3 -> newKind = LifeKind.BILL
-                4 -> newKind = LifeKind.DEBT; 5 -> newKind = LifeKind.CATEGORY; else -> newTx = true
+            when (on) {
+                "Wallets" -> newKind = LifeKind.WALLET; "Budgets" -> newKind = LifeKind.BUDGET; "Bills" -> newKind = LifeKind.BILL; "Subscriptions" -> newKind = LifeKind.SUBSCRIPTION
+                "Debts" -> newKind = LifeKind.DEBT; "Categories" -> newKind = LifeKind.CATEGORY; else -> newTx = true
             }
         }) { Icon(Icons.Outlined.Add, "Add") }
     }) { pad ->
@@ -96,29 +105,32 @@ fun MoneyScreen(vm: AppViewModel, nav: NavHostController) {
                     Text("Total balance", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(LifeLogic.money(LifeLogic.total(items, tx)), style = MaterialTheme.typography.headlineSmall)
                 }
-                Text("${wallets.size} wallet${if (wallets.size == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall)
+                LifeLogic.safePerDay(items, tx)?.let { Stat(LifeLogic.money(it.coerceAtLeast(0.0)), "safe to spend a day") }
             }
             ScrollableTabRow(tab, edgePadding = 8.dp) { tabNames.forEachIndexed { i, n -> Tab(tab == i, { tab = i }, text = { Text(n) }) } }
-            when (tab) {
-                0 -> TransactionsTab(items, tx, wallets, cats, onEdit = { addTx = it }, onDay = { nav.navigate("life/day/$it") })
-                1 -> WalletsTab(wallets, tx, onEdit = { addItem = it })
-                2 -> BudgetsTab(items, tx, onEdit = { addItem = it })
-                3 -> BillsTab(vm, items, onEdit = { addItem = it })
-                4 -> DebtsTab(vm, items, tx, onEdit = { addItem = it })
-                5 -> CategoriesTab(cats, onEdit = { addItem = it }, onNew = { parent -> addItem = LifeItem(kind = LifeKind.CATEGORY, tag = Tx.EXPENSE, ref = parent, title = "") })
-                else -> ReportsTab(items, tx)
+            when (on) {
+                "Transactions" -> TransactionsTab(items, tx, wallets, cats, onEdit = { addTx = it }, onDay = { nav.navigate("life/day/$it") }, onPerson = { nav.navigate("life/person/${it.id}") })
+                "Wallets" -> WalletsTab(wallets, tx, onEdit = { addItem = it })
+                "Budgets" -> BudgetsTab(items, tx, onEdit = { addItem = it })
+                "Bills" -> BillsTab(vm, items, onEdit = { addItem = it })
+                "Subscriptions" -> SubscriptionsTab(vm, items, tx, onEdit = { addItem = it })
+                "Debts" -> DebtsTab(vm, items, tx, onEdit = { addItem = it })
+                "Categories" -> CategoriesTab(cats, onEdit = { addItem = it }, onNew = { parent -> addItem = LifeItem(kind = LifeKind.CATEGORY, tag = Tx.EXPENSE, ref = parent, title = "") })
+                else -> ReportsTab(vm, items, tx)
             }
         }
     }
     if (newTx || addTx != null) TxDialog(vm, addTx, wallets, cats) { newTx = false; addTx = null }
-    val editing = addItem ?: newKind?.let { LifeItem(kind = it, title = "", day = if (it == LifeKind.BILL) LifeLogic.today() else null, tag = when (it) { LifeKind.BILL -> "MONTHLY"; LifeKind.BUDGET -> "MONTH"; LifeKind.DEBT -> "OWED"; LifeKind.CATEGORY -> Tx.EXPENSE; else -> "" }) }
+    val editing = addItem ?: newKind?.let { LifeItem(kind = it, title = "", day = if (it == LifeKind.BILL || it == LifeKind.SUBSCRIPTION) LifeLogic.today() else null, tag = when (it) { LifeKind.BILL, LifeKind.SUBSCRIPTION -> "MONTHLY"; LifeKind.BUDGET -> "MONTH"; LifeKind.DEBT -> "OWED"; LifeKind.CATEGORY -> Tx.EXPENSE; else -> "" }) }
     if (editing != null) MoneyItemDialog(vm, editing, wallets, cats, isNew = addItem == null || addItem?.title.isNullOrBlank() && addItem?.kind == LifeKind.CATEGORY) { addItem = null; newKind = null }
 }
 
 // ---------------------------------------------------------------------------------------------------------------- transactions
 
 @Composable
-private fun TransactionsTab(items: List<LifeItem>, tx: List<MoneyTx>, wallets: List<LifeItem>, cats: List<LifeItem>, onEdit: (MoneyTx) -> Unit, onDay: (Long) -> Unit) {
+private fun TransactionsTab(items: List<LifeItem>, tx: List<MoneyTx>, wallets: List<LifeItem>, cats: List<LifeItem>, onEdit: (MoneyTx) -> Unit, onDay: (Long) -> Unit, onPerson: (LifeItem) -> Unit) {
+    var mark by remember { mutableStateOf("") }
+    val people = remember(items) { LifePeople.people(items) }
     var anchor by remember { mutableStateOf(LocalDate.now().withDayOfMonth(1)) }
     var query by remember { mutableStateOf("") }
     var walletFilter by remember { mutableStateOf<String?>(null) }
@@ -126,8 +138,8 @@ private fun TransactionsTab(items: List<LifeItem>, tx: List<MoneyTx>, wallets: L
     val (from, to) = LifeLogic.period("MONTH", anchor)
     val catMap = remember(cats) { cats.associateBy { it.id } }
     val walletMap = remember(wallets) { wallets.associateBy { it.id } }
-    val shown = remember(tx, from, to, query, walletFilter, catFilter, catMap) {
-        tx.filter { it.day in from..to && (walletFilter == null || it.walletId == walletFilter || it.toWalletId == walletFilter) &&
+    val shown = remember(tx, from, to, query, walletFilter, catFilter, catMap, mark) {
+        tx.filter { it.day in from..to && (mark.isBlank() || (mark == "avoidable" && it.avoidable) || (mark == "waste" && it.waste)) && (walletFilter == null || it.walletId == walletFilter || it.toWalletId == walletFilter) &&
             (catFilter == null || it.categoryId in LifeLogic.childrenOf(cats, catFilter!!)) &&
             (query.isBlank() || listOf(it.note, it.person, it.eventTag, LifeLogic.categoryPath(catMap, it.categoryId)).any { s -> s.contains(query, true) } || it.amount.toString().contains(query)) }
     }
@@ -148,6 +160,7 @@ private fun TransactionsTab(items: List<LifeItem>, tx: List<MoneyTx>, wallets: L
                 Box(Modifier.weight(1f)) { PickItem("Wallet", wallets, walletFilter, { walletFilter = it }, none = "all") }
                 Box(Modifier.weight(1f)) { PickItem("Category", cats.filter { it.ref == null }, catFilter, { catFilter = it }, none = "all") }
             }
+            Box(Modifier.padding(horizontal = 16.dp)) { Chips(listOf("" to "Everything", "avoidable" to "Avoidable", "waste" to "Waste"), mark) { mark = it } }
         }
         if (shown.isEmpty()) item { Hint("No transactions this month. Tap + to add one, or tell the assistant: \"spent 450 on dinner\".") }
         val byDay = shown.groupBy { it.day }.toSortedMap(compareByDescending { it })
@@ -156,9 +169,10 @@ private fun TransactionsTab(items: List<LifeItem>, tx: List<MoneyTx>, wallets: L
                 Modifier.clickable { onDay(day) }.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
             items(list, key = { it.id }) { t ->
                 val sub = listOfNotNull(walletMap[t.walletId]?.title?.let { w -> if (t.kind == Tx.TRANSFER) "$w to ${walletMap[t.toWalletId]?.title ?: "?"}" else w },
-                    t.note.takeIf { it.isNotBlank() }, t.person.takeIf { it.isNotBlank() }, t.eventTag.takeIf { it.isNotBlank() }?.let { "#$it" }).joinToString("  ·  ")
+                    t.note.takeIf { it.isNotBlank() }, t.person.takeIf { it.isNotBlank() }?.let { "with $it" }, if (t.waste) "waste" else if (t.avoidable) "avoidable" else null, t.eventTag.takeIf { it.isNotBlank() }?.let { "#$it" }).joinToString("  ·  ")
                 LifeRow(title = if (t.kind == Tx.TRANSFER) "Transfer" else LifeLogic.categoryPath(catMap, t.categoryId).ifBlank { "Uncategorised" }, subtitle = sub + if (t.excluded) "  ·  not in reports" else "",
-                    trailing = (if (t.kind == Tx.EXPENSE) "-" else if (t.kind == Tx.INCOME) "+" else "") + LifeLogic.money(t.amount), onClick = { onEdit(t) })
+                    trailing = (if (t.kind == Tx.EXPENSE) "-" else if (t.kind == Tx.INCOME) "+" else "") + LifeLogic.money(t.amount), onClick = { onEdit(t) },
+                    onLongClick = people.firstOrNull { p -> LifePeople.isAbout(t, p, people) }?.let { p -> { onPerson(p) } })
             }
         }
         item { Gap(80) }
@@ -166,7 +180,7 @@ private fun TransactionsTab(items: List<LifeItem>, tx: List<MoneyTx>, wallets: L
 }
 
 @Composable
-internal fun TxDialog(vm: AppViewModel, existing: MoneyTx?, wallets: List<LifeItem>, cats: List<LifeItem>, defaultDay: Long? = null, onDone: () -> Unit) {
+internal fun TxDialog(vm: AppViewModel, existing: MoneyTx?, wallets: List<LifeItem>, cats: List<LifeItem>, defaultDay: Long? = null, person: String = "", onDone: () -> Unit) {
     val life = vm.app.life
     var kind by remember { mutableStateOf(existing?.kind ?: Tx.EXPENSE) }
     var amount by remember { mutableStateOf(existing?.amount?.let { LifeLogic.money(it).replace(",", "") } ?: "") }
@@ -176,37 +190,56 @@ internal fun TxDialog(vm: AppViewModel, existing: MoneyTx?, wallets: List<LifeIt
     var day by remember { mutableStateOf(existing?.day ?: defaultDay ?: LifeLogic.today()) }
     var excluded by remember { mutableStateOf(existing?.excluded ?: false) }
     var note by remember { mutableStateOf(existing?.note ?: "") }
-    var person by remember { mutableStateOf(existing?.person ?: "") }
+    var who by remember { mutableStateOf(existing?.person ?: person) }
+    var avoidable by remember { mutableStateOf(existing?.avoidable ?: false) }
+    var waste by remember { mutableStateOf(existing?.waste ?: false) }
+    val job = rememberAiJob(vm)
+    val context = LocalContext.current
+    // Until a category is picked by hand, the one used before for the same words is filled in.
+    var picked by remember { mutableStateOf(existing != null) }
+    LaunchedEffect(note, kind) { if (!picked && note.length > 2 && kind != Tx.TRANSFER) LifeLogic.guessCategory(note, kind, life.tx.value)?.let { cat = it } }
+    val scan = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) job.start { ai ->
+        val file = Attachments.file(context, Attachments.importImage(context, uri)) ?: error("The picture could not be read")
+        val r = ai.receipt(file, cats)
+        if (r.amount > 0) amount = LifeLogic.money(r.amount).replace(",", ""); note = listOf(r.shop, r.lines).filter { it.isNotBlank() }.joinToString("\n"); day = r.day; r.category?.let { cat = it; picked = true }; kind = Tx.EXPENSE
+    } }
     var event by remember { mutableStateOf(existing?.eventTag ?: "") }
     val catMap = remember(cats) { cats.associateBy { it.id } }
     val type = if (kind == Tx.INCOME) Tx.INCOME else Tx.EXPENSE
     val amt = LifeLogic.parseAmount(amount)
     FormDialog(if (existing == null) "New transaction" else "Edit transaction", canSave = amt != null && amt > 0 && wallet != null && (kind != Tx.TRANSFER || (toWallet != null && toWallet != wallet)),
         onDismiss = onDone,
-        extra = { if (existing != null) TextButton(onClick = { vm.run { life.deleteTx(existing.id) }; onDone() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+        extra = { if (existing != null) DeleteButton("this transaction") { vm.run { life.deleteTx(existing.id) }; onDone() } },
         onSave = {
             vm.run { life.putTx((existing ?: MoneyTx(kind = kind, walletId = wallet!!, amount = amt!!, day = day)).copy(kind = kind, walletId = wallet!!, toWalletId = if (kind == Tx.TRANSFER) toWallet else null,
-                categoryId = if (kind == Tx.TRANSFER) null else cat, amount = amt!!, day = day, note = note.trim(), person = person.trim(), eventTag = event.trim().removePrefix("#"), excluded = excluded)) }
+                categoryId = if (kind == Tx.TRANSFER) null else cat, amount = amt!!, day = day, note = note.trim(), person = who.trim().removePrefix("@"), eventTag = event.trim().removePrefix("#"), excluded = excluded, avoidable = kind == Tx.EXPENSE && avoidable, waste = kind == Tx.EXPENSE && waste)) }
             onDone()
         }) {
-        Chips(listOf(Tx.EXPENSE to "Expense", Tx.INCOME to "Income", Tx.TRANSFER to "Transfer"), kind) { kind = it; cat = null }
+        Chips(listOf(Tx.EXPENSE to "Expense", Tx.INCOME to "Income", Tx.TRANSFER to "Transfer"), kind) { kind = it; cat = null; picked = false }
         if (existing == null && kind != Tx.TRANSFER) {
             // Quick fill from what you entered most before.
             val recent = remember(kind) { life.tx.value.filter { it.kind == kind && it.note.isNotBlank() }.groupBy { it.note.trim().lowercase() }.entries.sortedByDescending { it.value.size }.take(6).map { it.value.first() } }
             if (recent.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-                recent.forEach { r -> androidx.compose.material3.AssistChip(onClick = { note = r.note; cat = r.categoryId; wallet = r.walletId; amount = LifeLogic.money(r.amount).replace(",", ""); person = r.person }, label = { Text(r.note.take(18)) }) }
+                recent.forEach { r -> androidx.compose.material3.AssistChip(onClick = { note = r.note; cat = r.categoryId; wallet = r.walletId; amount = LifeLogic.money(r.amount).replace(",", ""); who = r.person; picked = true }, label = { Text(r.note.take(18)) }) }
             }
         }
         AmountField(amount, { amount = it })
         PickItem(if (kind == Tx.TRANSFER) "From wallet" else "Wallet", wallets, wallet, { wallet = it })
         if (kind == Tx.TRANSFER) PickItem("To wallet", wallets.filter { it.id != wallet }, toWallet, { toWallet = it })
-        else PickItem("Category", cats.filter { it.tag == type }.sortedBy { LifeLogic.categoryPath(catMap, it.id) }, cat, { cat = it }, none = "none", name = { LifeLogic.categoryPath(catMap, it.id) })
+        else PickItem("Category", cats.filter { it.tag == type }.sortedBy { LifeLogic.categoryPath(catMap, it.id) }, cat, { cat = it; picked = true }, none = "none", name = { LifeLogic.categoryPath(catMap, it.id) })
         DayButton(day, { day = it })
         Field(note, { note = it }, "Note", singleLine = false)
-        Field(person, { person = it }, "Person involved")
+        if (kind == Tx.EXPENSE) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(avoidable, { avoidable = !avoidable }, label = { Text("Avoidable") }); FilterChip(waste, { waste = !waste }, label = { Text("Waste") })
+        }
+        if (job.busy) Text("Working", style = MaterialTheme.typography.bodySmall) else Row {
+            if (cat == null && note.isNotBlank() && kind != Tx.TRANSFER) TextButton(onClick = { job.start { ai -> ai.category(note, amt ?: 0.0, kind, cats)?.let { cat = it.id; picked = true } ?: vm.toast("No category fits that note") } }) { Text("Pick category with AI") }
+            if (existing == null) TextButton(onClick = { scan.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Read a receipt photo") }
+        }
+        Field(who, { who = it }, "People involved (names, or @)")
         Field(event, { event = it }, "Event or trip (to see what it cost in total)")
         Chips(listOf("in" to "Counts in reports", "out" to "Leave out of reports"), if (excluded) "out" else "in") { excluded = it == "out" }
-        if (existing != null) TextButton(onClick = { vm.run { life.putTx(existing.copy(id = app.focusproject.data.newId(), day = LifeLogic.today(), createdAt = System.currentTimeMillis())) }; onDone() }) { Text("Duplicate to today") }
+        if (existing != null) TextButton(onClick = { vm.run { life.putTx(existing.copy(billId = null, debtId = null, id = app.focusproject.data.newId(), day = LifeLogic.today(), createdAt = System.currentTimeMillis())) }; onDone() }) { Text("Duplicate to today") }
     }
 }
 
@@ -266,13 +299,77 @@ private fun BillsTab(vm: AppViewModel, items: List<LifeItem>, onEdit: (LifeItem)
     val bills = items.filter { it.kind == LifeKind.BILL && it.tag != "DONE" }.sortedBy { it.day ?: Long.MAX_VALUE }
     val life = vm.app.life
     LazyColumn {
-        if (bills.isEmpty()) item { Hint("No bills. Add rent, subscriptions, salary: they repeat on their own and remind you when due.") }
+        if (bills.isEmpty()) item { Hint("No bills. Add rent, phone, salary: they repeat on their own and remind you when due.") }
         items(bills, key = { it.id }) { b ->
             val late = (b.day ?: Long.MAX_VALUE) < LifeLogic.today()
             LifeRow(b.title, subtitle = "${if (b.flag) "Income" else "Bill"}  ·  ${LifeLogic.dayLabel(b.day)}" + if (b.tag != "NONE") "  ·  ${b.tag.lowercase()}" else "", trailing = LifeLogic.money(b.amount),
                 onClick = { onEdit(b) },
                 leading = { TextButton(onClick = { vm.run { life.payBill(b) } }) { Text(if (b.flag) "Received" else "Paid", color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) } })
         }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------- subscriptions
+
+/** What runs on by itself: what it costs a month and a year, when it renews next, and which to question. */
+@Composable
+private fun SubscriptionsTab(vm: AppViewModel, items: List<LifeItem>, tx: List<MoneyTx>, onEdit: (LifeItem) -> Unit) {
+    val all = items.filter { it.kind == LifeKind.SUBSCRIPTION }
+    val live = all.filter { !it.flag }.sortedBy { it.day ?: Long.MAX_VALUE }
+    val life = vm.app.life; val today = LifeLogic.today()
+    val context = LocalContext.current
+    val month = live.sumOf { LifeLogic.monthly(it) }
+    LazyColumn {
+        if (all.isEmpty()) item { Hint("Add what you pay for again and again: streaming, apps, gym, cloud storage. You see what it all costs, and are told before each one renews or a free trial ends.") }
+        if (live.isNotEmpty()) item {
+            LifeCard("Running subscriptions", icon = LifeArea.MONEY.icon, tint = LifeArea.MONEY.color) {
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) { Stat(LifeLogic.money(month), "a month"); Stat(LifeLogic.money(month * 12), "a year"); Stat("${live.size}", "running") }
+                Gap(10); PartsBar(topParts(live.map { it.title to LifeLogic.monthly(it) }))
+            }
+        }
+        items(live, key = { it.id }) { x ->
+            val paid = tx.filter { it.billId == x.id }.sumOf { it.amount }
+            val late = (x.day ?: Long.MAX_VALUE) < today
+            LifeCard(null, onClick = { onEdit(x) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(x.title, style = MaterialTheme.typography.titleMedium)
+                        Text((if (late) "was due " else "renews ") + LifeLogic.dayLabel(x.day) + "  ·  ${x.tag.lowercase()}" + (if (paid > 0) "  ·  ${LifeLogic.money(paid)} so far" else ""), style = MaterialTheme.typography.bodySmall, color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        x.at?.let { t -> val d = LifeLogic.dayOf(t); if (d >= today) Text("Free trial until ${LifeLogic.dayLabel(d)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary) }
+                    }
+                    Text(LifeLogic.money(x.amount), style = MaterialTheme.typography.titleMedium)
+                }
+                Row {
+                    TextButton(onClick = { vm.run { life.payBill(x) } }) { Text("Paid") }
+                    TextButton(onClick = { vm.run { life.skipDue(x) } }) { Text("Skip once") }
+                    if (x.url.isNotBlank()) TextButton(onClick = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(x.url.let { if ("://" in it) it else "https://$it" })).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { vm.toast("The link could not be opened") } }) { Text("Manage") }
+                    TextButton(onClick = { vm.run { life.put(x.copy(flag = true)) } }) { Text("Cancelled") }
+                }
+            }
+        }
+        val off = all.filter { it.flag }
+        if (off.isNotEmpty()) {
+            item { SectionTitle("Cancelled, saving ${LifeLogic.money(off.sumOf { LifeLogic.monthly(it) })} a month", Modifier.padding(start = 16.dp, top = 8.dp)) }
+            items(off, key = { it.id }) { x -> LifeRow(x.title, trailing = LifeLogic.money(x.amount), onClick = { onEdit(x) }, leading = { TextButton(onClick = { vm.run { life.put(x.copy(flag = false)) } }) { Text("Resume") } }) }
+        }
+        // Payments that look like a subscription nobody has written down.
+        val found = repeating(tx, all)
+        if (found.isNotEmpty()) {
+            item { SectionTitle("These payments repeat", Modifier.padding(start = 16.dp, top = 8.dp)) }
+            items(found, key = { "r" + it.id }) { t -> LifeRow(t.note, subtitle = "Paid ${LifeLogic.money(t.amount)} in each of the last months", trailing = "Add", onClick = { onEdit(LifeItem(kind = LifeKind.SUBSCRIPTION, title = t.note, amount = t.amount, day = LifeLogic.date(t.day).plusMonths(1).toEpochDay(), tag = "MONTHLY", ref = t.walletId, extra = t.categoryId.orEmpty())) }) }
+        }
+        item { Gap(80) }
+    }
+}
+
+/** The latest of payments with the same note and about the same amount in three months in a row. */
+internal fun repeating(tx: List<MoneyTx>, known: List<LifeItem>, today: LocalDate = LocalDate.now()): List<MoneyTx> {
+    val months = (0L..3L).map { java.time.YearMonth.from(today).minusMonths(it) }
+    return tx.filter { it.kind == Tx.EXPENSE && it.billId == null && it.debtId == null && it.note.isNotBlank() && known.none { k -> k.title.equals(it.note.trim(), true) } }.groupBy { it.note.trim().lowercase() }.values.mapNotNull { l ->
+        val by = l.groupBy { java.time.YearMonth.from(LifeLogic.date(it.day)) }
+        val run = months.windowed(3).firstOrNull { w -> w.all { by[it]?.size == 1 } } ?: return@mapNotNull null
+        val v = run.map { by.getValue(it).first() }
+        if (v.maxOf { it.amount } <= v.minOf { it.amount } * 1.15) v.first() else null
     }
 }
 
@@ -336,7 +433,9 @@ private fun CategoriesTab(cats: List<LifeItem>, onEdit: (LifeItem) -> Unit, onNe
 // ---------------------------------------------------------------------------------------------------------------- reports
 
 @Composable
-private fun ReportsTab(items: List<LifeItem>, tx: List<MoneyTx>) {
+private fun ReportsTab(vm: AppViewModel, items: List<LifeItem>, tx: List<MoneyTx>) {
+    val job = rememberAiJob(vm)
+    var advice by rememberSaveable { mutableStateOf("") }
     var anchor by remember { mutableStateOf(LocalDate.now()) }
     var kind by remember { mutableStateOf("MONTH") }
     var drill by remember { mutableStateOf<String?>(null) }
@@ -362,6 +461,11 @@ private fun ReportsTab(items: List<LifeItem>, tx: List<MoneyTx>) {
         }
         val before = items.filter { it.kind == LifeKind.WALLET && !it.flag }.sumOf { it.amount } + tx.filter { it.day < from }.sumOf { if (it.kind == Tx.INCOME) it.amount else if (it.kind == Tx.EXPENSE) -it.amount else 0.0 }
         Text("Opening balance ${LifeLogic.money(before)}  ·  closing ${LifeLogic.money(before + income - total)}", style = MaterialTheme.typography.bodySmall)
+        val avoid = LifeLogic.avoidable(tx, from, to); val lost = LifeLogic.wasted(tx, from, to)
+        if (avoid > 0 || lost > 0) { Gap(10); Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) { Stat(LifeLogic.money(avoid), "avoidable"); Stat(LifeLogic.money(lost), "wasted"); if (total > 0) Stat("${(spent.filter { it.avoidable || it.waste }.sumOf { it.amount } / total * 100).toInt()}%", "of spending") } }
+        Gap(8)
+        if (job.busy) Text("Reading your spending", style = MaterialTheme.typography.bodySmall) else TextButton(onClick = { job.start { ai -> advice = ai.moneyAdvice(items, tx) } }) { Text(if (advice.isBlank()) "What stands out? Ask the AI" else "Ask again") }
+        if (advice.isNotBlank()) app.focusproject.ui.MarkdownView(advice)
         Gap(12)
         SectionTitle(if (drill == null) "Spending by category" else "Inside ${catMap[drill]?.title}")
         if (drill != null) TextButton(onClick = { drill = null }) { Text("Back to all") }
@@ -420,16 +524,19 @@ private fun MoneyItemDialog(vm: AppViewModel, item: LifeItem, wallets: List<Life
     var flag by remember { mutableStateOf(item.flag) }
     var extra by remember { mutableStateOf(item.extra) }
     var body by remember { mutableStateOf(item.body) }
+    var url by remember { mutableStateOf(item.url) }
+    var trial by remember { mutableStateOf(item.kind == LifeKind.SUBSCRIPTION && item.at != null) }
+    var trialEnd by remember { mutableStateOf(item.at?.takeIf { item.kind == LifeKind.SUBSCRIPTION }?.let { LifeLogic.dayOf(it) } ?: (LifeLogic.today() + 30)) }
     val amt = LifeLogic.parseAmount(amount)
     val exists = vm.app.life.items.value.any { it.id == item.id }
-    val name = when (item.kind) { LifeKind.WALLET -> "wallet"; LifeKind.BUDGET -> "budget"; LifeKind.BILL -> "bill"; LifeKind.DEBT -> "debt or loan"; else -> "category" }
+    val name = when (item.kind) { LifeKind.WALLET -> "wallet"; LifeKind.BUDGET -> "budget"; LifeKind.BILL -> "bill"; LifeKind.SUBSCRIPTION -> "subscription"; LifeKind.DEBT -> "debt or loan"; else -> "category" }
     val canSave = when (item.kind) { LifeKind.BUDGET -> amt != null && amt > 0; LifeKind.WALLET -> title.isNotBlank(); else -> title.isNotBlank() && (item.kind == LifeKind.CATEGORY || (amt != null && amt > 0)) }
     FormDialog((if (exists) "Edit " else "New ") + name, canSave = canSave, onDismiss = onDone,
-        extra = { if (exists) TextButton(onClick = { vm.run { life.delete(item.id) }; onDone() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+        extra = { if (exists) DeleteButton("\"${item.title.ifBlank { "Overall" }}\"") { vm.run { life.delete(item.id) }; onDone() } },
         onSave = {
             vm.run {
-                life.put(item.copy(title = if (item.kind == LifeKind.BUDGET) (cats.firstOrNull { it.id == ref }?.title ?: "Overall") else title.trim(), amount = amt ?: 0.0, tag = tag, day = if (item.kind == LifeKind.BILL || item.kind == LifeKind.DEBT) day else item.day,
-                    ref = ref, flag = flag, extra = extra.trim(), body = body.trim()))
+                life.put(item.copy(title = if (item.kind == LifeKind.BUDGET) (cats.firstOrNull { it.id == ref }?.title ?: "Overall") else title.trim(), amount = amt ?: 0.0, tag = tag, day = if (item.kind == LifeKind.BILL || item.kind == LifeKind.DEBT || item.kind == LifeKind.SUBSCRIPTION) day else item.day,
+                    ref = ref, flag = flag, extra = extra.trim(), body = body.trim(), url = url.trim(), at = if (item.kind == LifeKind.SUBSCRIPTION) (if (trial) LifeLogic.startOf(trialEnd) else null) else item.at))
             }
             onDone()
         }) {
@@ -454,6 +561,18 @@ private fun MoneyItemDialog(vm: AppViewModel, item: LifeItem, wallets: List<Life
                 PickItem("Wallet", wallets, ref, { ref = it }, none = "first wallet")
                 PickItem("Category", cats.filter { it.tag == if (flag) Tx.INCOME else Tx.EXPENSE }, extra.ifBlank { null }, { extra = it ?: "" }, none = "none")
             }
+            LifeKind.SUBSCRIPTION -> {
+                Field(title, { title = it }, "Name (Netflix, gym, cloud storage)")
+                AmountField(amount, { amount = it }, "Price each time")
+                Chips(listOf("WEEKLY" to "Weekly", "MONTHLY" to "Monthly", "QUARTERLY" to "Every 3 months", "YEARLY" to "Yearly"), tag) { tag = it }
+                DayButton(day, { day = it }, "Renews next")
+                Chips(listOf("n" to "No free trial", "y" to "Free trial"), if (trial) "y" else "n") { trial = it == "y" }
+                if (trial) DayButton(trialEnd, { trialEnd = it }, "Trial ends")
+                PickItem("Wallet", wallets, ref, { ref = it }, none = "first wallet")
+                PickItem("Category", cats.filter { it.tag == Tx.EXPENSE }, extra.ifBlank { null }, { extra = it ?: "" }, none = "none")
+                Field(url, { url = it }, "Page to manage or cancel it (optional)")
+                Field(body, { body = it }, "Note", singleLine = false)
+            }
             LifeKind.DEBT -> {
                 Field(title, { title = it }, "Person")
                 AmountField(amount, { amount = it }, "Total amount")
@@ -471,25 +590,24 @@ private fun MoneyItemDialog(vm: AppViewModel, item: LifeItem, wallets: List<Life
 }
 
 
-private val pieColors = listOf(0xFF039BE5, 0xFFE67C73, 0xFF33B679, 0xFFF6BF26, 0xFF8E24AA, 0xFF3F51B5, 0xFFF4511E, 0xFF0B8043, 0xFF7986CB, 0xFF616161).map { Color(it) }
-
 /** A donut of the biggest parts; the rest are grouped as Other. */
 @Composable
 fun Pie(parts: List<Pair<String, Double>>) {
     val total = parts.sumOf { it.second }.takeIf { it > 0 } ?: return
-    val shown = parts.take(7) + (parts.drop(7).sumOf { it.second }.takeIf { it > 0 }?.let { listOf("Other" to it) } ?: emptyList())
+    val shown = topParts(parts, 6); val colors = seriesColors()
+    fun color(i: Int) = if (shown[i].first == "Other") OTHER_COLOR else colors[i % colors.size]
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.foundation.Canvas(Modifier.height(120.dp).width(120.dp)) {
             var start = -90f
             shown.forEachIndexed { i, (_, v) ->
-                val sweep = (v / total * 360).toFloat()
-                drawArc(pieColors[i % pieColors.size], start, sweep, false, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 28.dp.toPx()))
+                val sweep = (v / total * 360).toFloat(); val gap = if (shown.size > 1) 2f else 0f
+                drawArc(color(i), start + gap / 2, (sweep - gap).coerceAtLeast(1f), false, topLeft = androidx.compose.ui.geometry.Offset(12.dp.toPx(), 12.dp.toPx()), size = androidx.compose.ui.geometry.Size(size.width - 24.dp.toPx(), size.height - 24.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 20.dp.toPx()))
                 start += sweep
             }
         }
-        Column(Modifier.padding(start = 12.dp)) {
+        Column(Modifier.padding(start = 16.dp)) {
             shown.forEachIndexed { i, (n, v) -> Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(10.dp).height(10.dp).background(pieColors[i % pieColors.size]))
+                Box(Modifier.width(10.dp).height(10.dp).background(color(i), androidx.compose.foundation.shape.RoundedCornerShape(3.dp)))
                 Text("  $n  ${(v / total * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
             } }
         }

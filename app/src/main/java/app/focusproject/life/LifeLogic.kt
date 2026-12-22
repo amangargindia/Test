@@ -32,12 +32,16 @@ object LifeLogic {
         Triple(Tx.INCOME, "Other income", emptyList()),
     )
 
-    val trackerTypes = listOf("COUNT", "AMOUNT", "YESNO", "SCALE", "DURATION")
+    val trackerTypes = listOf("COUNT", "AMOUNT", "YESNO", "SCALE", "DURATION", "TIME")
     val repeats = listOf("NONE", "DAILY", "WEEKLY", "MONTHLY", "YEARLY")
     val moodWords = listOf("", "Awful", "Low", "Okay", "Good", "Great")
 
     fun today(): Long = LocalDate.now().toEpochDay()
     fun date(day: Long): LocalDate = LocalDate.ofEpochDay(day)
+    /** The day a point in time falls on, here. */
+    fun dayOf(ms: Long): Long = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay()
+    fun startOf(day: Long): Long = date(day).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    fun minutes(m: Long): String = if (m >= 60) "${m / 60} h" + (if (m % 60 > 0) " ${m % 60} min" else "") else "$m min"
 
     private val moneyFmt = DecimalFormat("#,##0.##")
     fun money(v: Double): String = moneyFmt.format(v)
@@ -95,9 +99,48 @@ object LifeLogic {
     fun nextDue(bill: LifeItem): Long? {
         val d = bill.day?.let { date(it) } ?: return null
         return when (bill.tag) {
-            "WEEKLY" -> d.plusWeeks(1); "MONTHLY" -> d.plusMonths(1); "YEARLY" -> d.plusYears(1); "DAILY" -> d.plusDays(1); else -> null
+            "WEEKLY" -> d.plusWeeks(1); "MONTHLY" -> d.plusMonths(1); "QUARTERLY" -> d.plusMonths(3); "YEARLY" -> d.plusYears(1); "DAILY" -> d.plusDays(1); else -> null
         }?.toEpochDay()
     }
+
+    /** Bills still to pay and running subscriptions: everything with a next due day. */
+    fun dues(items: List<LifeItem>): List<LifeItem> = items.filter { (it.kind == LifeKind.BILL && it.tag != "DONE") || (it.kind == LifeKind.SUBSCRIPTION && !it.flag) }
+
+    fun isIncome(due: LifeItem) = due.kind == LifeKind.BILL && due.flag
+
+    /** What a repeating payment costs a month, on average. */
+    fun monthly(s: LifeItem): Double = when (s.tag) { "WEEKLY" -> s.amount * 52 / 12; "QUARTERLY" -> s.amount / 3; "YEARLY" -> s.amount / 12; else -> s.amount }
+
+    /** Expenses in reports the user could have avoided or that were wasted. */
+    fun avoidable(tx: List<MoneyTx>, from: Long, to: Long) = tx.filter { it.kind == Tx.EXPENSE && !it.excluded && it.avoidable && it.day in from..to }.sumOf { it.amount }
+    fun wasted(tx: List<MoneyTx>, from: Long, to: Long) = tx.filter { it.kind == Tx.EXPENSE && !it.excluded && it.waste && it.day in from..to }.sumOf { it.amount }
+
+    /** (category title, id, amount) of the main categories, biggest first. */
+    fun byCategory(items: List<LifeItem>, tx: List<MoneyTx>, from: Long, to: Long): List<Triple<String, String?, Double>> {
+        val cats = items.filter { it.kind == LifeKind.CATEGORY }.associateBy { it.id }
+        return tx.filter { it.kind == Tx.EXPENSE && !it.excluded && it.day in from..to }.groupBy { t -> cats[t.categoryId]?.let { it.ref ?: it.id } }
+            .map { (id, l) -> Triple(cats[id]?.title ?: "Uncategorised", id, l.sumOf { it.amount }) }.sortedByDescending { it.third }
+    }
+
+    /**
+     * What is left to spend per day for the rest of the month inside the overall monthly budget, after the bills and
+     * subscriptions still to come. Null without an overall budget.
+     */
+    fun safePerDay(items: List<LifeItem>, tx: List<MoneyTx>, today: Long = today()): Double? {
+        val limit = items.firstOrNull { it.kind == LifeKind.BUDGET && it.ref == null && it.tag == "MONTH" }?.amount ?: return null
+        val (from, to) = period("MONTH", date(today))
+        val coming = dues(items).filter { !isIncome(it) && it.day != null && it.day in today..to }.sumOf { it.amount }
+        return (limit - spent(tx, null, from, to) - coming) / (to - today + 1)
+    }
+
+    /** The category used before for a note like this one: the same words first, then the most words in common. */
+    fun guessCategory(note: String, kind: String, tx: List<MoneyTx>): String? {
+        val words = wordsOf(note).ifEmpty { return null }
+        return tx.filter { it.kind == kind && it.categoryId != null && it.note.isNotBlank() }.map { it.categoryId!! to wordsOf(it.note) }
+            .filter { (_, w) -> w.any { it in words } }.groupBy({ it.first }, { (_, w) -> if (w == words) 3.0 else w.count { it in words }.toDouble() / maxOf(w.size, words.size) })
+            .maxByOrNull { it.value.sum() }?.key
+    }
+    private fun wordsOf(s: String): Set<String> = s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 2 && it !in setOf("the", "and", "for", "with", "from") }.toSet()
 
     /** What is still open on a debt after its repayments. */
     fun debtOpen(d: LifeItem, tx: List<MoneyTx>): Double = d.amount - tx.filter { it.debtId == d.id }.sumOf { it.amount }
@@ -124,10 +167,10 @@ object LifeLogic {
     }
 
     /** Entries that mention a person: "@Name" or the name itself, whole word, ignoring case. */
-    fun mentions(entries: List<LifeItem>, p: LifeItem): List<LifeItem> {
+    fun mentions(entries: List<LifeItem>, p: LifeItem, people: List<LifeItem> = listOf(p)): List<LifeItem> {
         val name = p.title.trim().takeIf { it.isNotEmpty() } ?: return emptyList()
         val re = Regex("(?<![\\p{L}\\p{N}])@?" + Regex.escape(name) + "(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
-        return entries.filter { it.kind == LifeKind.JOURNAL && (re.containsMatchIn(it.body) || re.containsMatchIn(it.title)) }
+        return entries.filter { it.kind == LifeKind.JOURNAL && (re.containsMatchIn(it.body) || re.containsMatchIn(it.title) || LifePeople.isAbout(it.body, p, people)) }
     }
 
     // ------------------------------------------------------------ habits to break
@@ -136,11 +179,29 @@ object LifeLogic {
 
     fun best(h: LifeItem, today: Long = today()): Long = maxOf(h.amount.toLong(), if (h.tag == "ACTIVE") runDays(h, today) else 0)
 
+    val milestones = listOf(1L, 3, 7, 14, 21, 30, 60, 90, 180, 365, 730, 1000)
+
+    /** The next number of clean days worth marking, and the last one reached. */
+    fun nextMilestone(days: Long): Long = milestones.firstOrNull { it > days } ?: ((days / 365 + 1) * 365)
+    fun lastMilestone(days: Long): Long = milestones.lastOrNull { it <= days } ?: 0
+
     // ------------------------------------------------------------ trackers
+
+    /** Minutes of a time log: a finished one's length, or the time so far of one still running. */
+    fun timeMinutes(log: LifeItem, now: Long = System.currentTimeMillis()): Double = if (log.flag && log.at != null) ((now - log.at) / 60_000.0).coerceAtLeast(0.0) else log.amount
+
+    /** The time tracker running now, if any. */
+    fun runningTime(items: List<LifeItem>): LifeItem? = items.firstOrNull { it.kind == LifeKind.TRACK && it.flag && it.at != null }
+
+    /** What a tracker has on a day: the sum, or the last value for a scale or a yes/no. */
+    fun trackerDay(t: LifeItem, logs: List<LifeItem>, day: Long, now: Long = System.currentTimeMillis()): Double? {
+        val l = logs.filter { it.ref == t.id && it.day == day }.ifEmpty { return null }
+        return if (t.tag == "SCALE" || t.tag == "YESNO") l.maxBy { it.createdAt }.amount else l.sumOf { if (t.tag == "TIME") timeMinutes(it, now) else it.amount }
+    }
 
     fun trackerValue(tracker: LifeItem, v: Double): String = when (tracker.tag) {
         "YESNO" -> if (v > 0) "Yes" else "No"
-        "DURATION" -> "${v.toLong() / 60} h ${v.toLong() % 60} min"
+        "DURATION", "TIME" -> "${v.toLong() / 60} h ${v.toLong() % 60} min"
         "SCALE" -> "${v.toInt()}/10"
         else -> money(v) + tracker.extra.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
     }
@@ -164,7 +225,7 @@ object LifeDay {
             t.filter { it.kind == Tx.EXPENSE && !it.excluded }.sumOf { it.amount }, t.filter { it.kind == Tx.INCOME && !it.excluded }.sumOf { it.amount },
             items.filter { (it.kind == LifeKind.TASK || it.kind == LifeKind.EVENT) && it.day == day }.sortedBy { it.at ?: 0L },
             items.filter { it.kind == LifeKind.TRACK && it.day == day }, items.filter { it.kind == LifeKind.SLIP && it.day == day },
-            items.filter { it.kind == LifeKind.BILL && it.tag != "DONE" && it.day == day },
+            LifeLogic.dues(items).filter { it.day == day },
             items.filter { p -> p.kind == LifeKind.PERSON && LifeLogic.birthday(p)?.let { (m, dd, _) -> m == d.monthValue && dd == d.dayOfMonth } == true },
             items.filter { it.kind == LifeKind.JOURNAL && it.day != null && it.day!! < day && LifeLogic.date(it.day!!).let { x -> x.monthValue == d.monthValue && x.dayOfMonth == d.dayOfMonth } }.sortedByDescending { it.day })
     }
@@ -195,22 +256,25 @@ object LifeDay {
 
 /** What the reminders should say. Pure, so it can be tested. */
 object LifeReminders {
-    fun compose(items: List<LifeItem>, today: Long, evening: Boolean): List<String> {
+    fun compose(items: List<LifeItem>, today: Long, evening: Boolean, tx: List<MoneyTx> = emptyList()): List<String> {
         val out = mutableListOf<String>()
         if (!evening) {
-            items.filter { it.kind == LifeKind.BILL && it.tag != "DONE" && it.day != null && it.day!! <= today + 1 }.sortedBy { it.day }.forEach {
-                out += (if (it.flag) "Income due " else "Bill due ") + (if (it.day!! < today) "(late) " else if (it.day == today) "today: " else "tomorrow: ") + "${it.title} ${LifeLogic.money(it.amount)}"
+            LifeLogic.dues(items).filter { it.day != null && it.day!! <= today + 1 }.sortedBy { it.day }.forEach {
+                out += (if (LifeLogic.isIncome(it)) "Income due " else if (it.kind == LifeKind.SUBSCRIPTION) "Subscription renews " else "Bill due ") + (if (it.day!! < today) "(late) " else if (it.day == today) "today: " else "tomorrow: ") + "${it.title} ${LifeLogic.money(it.amount)}"
             }
             items.filter { it.kind == LifeKind.PERSON }.forEach { p -> LifeLogic.nextBirthday(p, LifeLogic.date(today))?.let { (d, age) ->
                 val delta = d.toEpochDay() - today
                 if (delta in 0..1) out += "Birthday ${if (delta == 0L) "today" else "tomorrow"}: ${p.title}" + (age?.let { " (turns $it)" } ?: "")
             } }
             items.filter { it.kind == LifeKind.TASK && !it.flag && it.day == today }.take(5).forEach { out += "Task: ${it.title}" }
+            items.filter { it.kind == LifeKind.SUBSCRIPTION && !it.flag && it.at != null }.forEach { x -> (LifeLogic.dayOf(x.at!!) - today).let { d -> if (d in 0..2) out += "Free trial ends ${if (d == 0L) "today" else "in $d day${if (d == 1L) "" else "s"}"}: ${x.title}" } }
+            LifePeople.overdue(items, tx, today).take(3).forEach { (p, d) -> out += "Get in touch with ${p.title}: $d days since the last time" }
         } else {
             if (items.none { it.kind == LifeKind.JOURNAL && it.day == today }) out += "No journal entry yet today."
             val missing = items.filter { t -> t.kind == LifeKind.TRACKER && items.none { it.kind == LifeKind.TRACK && it.ref == t.id && it.day == today } }
             if (missing.isNotEmpty()) out += "Not logged: " + missing.joinToString { it.title }
             items.filter { it.kind == LifeKind.BADHABIT && it.tag == "ACTIVE" }.forEach { out += "War on ${it.title}: ${LifeLogic.runDays(it, today)} clean days. Still going?" }
+            LifeLogic.runningTime(items)?.let { out += "The time tracker is still running: ${it.title}" }
         }
         return out
     }

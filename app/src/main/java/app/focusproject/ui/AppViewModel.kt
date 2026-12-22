@@ -116,6 +116,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         uiPrefs.edit().putStringSet("collapsed_habits", next).apply()
     }
 
+    // ---- Life: a layer over the rest of the app ----
+
+    /** Which Life page to show; [nonce] tells two requests for the same page apart. */
+    data class LifeOpen(val route: String, val nonce: Long = System.nanoTime())
+
+    /** Life is drawn on top of whatever screen is open while this is set. Closing it shows that screen as it was. */
+    val life = kotlinx.coroutines.flow.MutableStateFlow<LifeOpen?>(null)
+    fun openLife(route: String = "life") { life.value = LifeOpen(route) }
+    fun closeLife() { life.value = null }
+
+    /** Goes from Life to a screen of the study side: Life closes and the screen opens. */
+    val appRoutes = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    fun openInApp(route: String) { closeLife(); appRoutes.tryEmit(route) }
+
     /** Search text of the Notes tab, kept here so a #tag tapped in a note can set it. */
     /** The assistant pop-up, open over any screen. */
     val assistantOpen = kotlinx.coroutines.flow.MutableStateFlow(false)

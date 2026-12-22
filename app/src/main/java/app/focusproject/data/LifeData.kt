@@ -61,14 +61,52 @@ data class MoneyTx(
     val debtId: String? = null,
     /** Left out of reports and budgets (a loan, a refund, a mistake), but the wallet still moves. */
     @androidx.room.ColumnInfo(defaultValue = "0") val excluded: Boolean = false,
+    /** The user could have done without it. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val avoidable: Boolean = false,
+    /** Money wasted: a fine, food thrown away, a thing never used. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val waste: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val deletedAt: Long? = null,
 )
 
+/**
+ * A passage of Life in the search index (see life/LifeIndex.kt), with its meaning vector when the AI service gives one.
+ * Built again from the other tables at any time, so it is not in backups. Passwords are never put here.
+ */
+@Entity(tableName = "life_chunks", indices = [Index("source")])
+data class LifeChunk(
+    @PrimaryKey val id: String,
+    /** "item:<id>", "tx:<id>" or "day:<epoch day>". */
+    val source: String,
+    val kind: String,
+    val text: String,
+    val day: Long? = null,
+    val vector: ByteArray? = null,
+    val model: String = "",
+    /** The source's updatedAt (or a hash of the text) when this was made, to know when to redo it. */
+    val stamp: Long,
+)
+
+/** Something deleted that has no deletedAt of its own (a recording, an off day, a scheduled AI task): enough to put it back. */
+@Serializable
+@Entity(tableName = "trash_box")
+data class TrashEntry(
+    @PrimaryKey val id: String = newId(),
+    /** What it is; see data/TrashBox.kt. */
+    val type: String,
+    val title: String,
+    @androidx.room.ColumnInfo(name = "place") val place: String = "",
+    val payload: String,
+    val deletedAt: Long = System.currentTimeMillis(),
+    val deletedBy: String = "You",
+    /** Set when it was put back; the row stays. */
+    val restoredAt: Long? = null,
+)
+
 object LifeKind {
     const val JOURNAL = "journal"        // day, title, body, amount = mood 1-5 (0 = none)
-    const val PERSON = "person"          // title = name, body = notes, extra = birthday "yyyy-MM-dd" or "--MM-dd"
+    const val PERSON = "person"          // title = name, body = notes, extra = birthday "yyyy-MM-dd" or "--MM-dd", tag = relation, url = photo (att:), amount = keep in touch every N days
     const val BOOK = "book"              // title, extra = author, tag = TO_READ | READING | DONE
     const val QUOTE = "quote"            // body = quote, title = who/where, ref = book id
     const val FIND = "find"              // title, url, body = summary, tag = category
@@ -76,20 +114,31 @@ object LifeKind {
     const val LISTNAME = "listname"      // title = list name
     const val TASK = "task"              // title, day, at = start, amount = minutes, flag = done, tag = repeat NONE|DAILY|WEEKLY|MONTHLY
     const val EVENT = "event"            // title, day, at = start, amount = minutes, tag = colour index
-    const val TRACKER = "tracker"        // title, tag = COUNT|AMOUNT|YESNO|SCALE|DURATION, extra = unit
-    const val TRACK = "track"            // ref = tracker, day, amount = value, body = note
+    const val TRACKER = "tracker"        // title, tag = COUNT|AMOUNT|YESNO|SCALE|DURATION|TIME, extra = unit, amount = daily goal, amount2 = colour index
+    const val TRACK = "track"            // ref = tracker, day, amount = value, body = note; TIME: at = start, amount = minutes, flag = still running
     const val BADHABIT = "badhabit"      // title, day = start of the current run, tag = ACTIVE|WON, amount = best run (days), body = why
     const val SLIP = "slip"              // ref = bad habit, at, body = trigger
+    const val WARLOG = "warlog"          // ref = bad habit, day, at, tag = URGE|WIN|NOTE, amount = strength 1-5, body
     const val GOAL = "goal"              // title, amount = target, amount2 = progress, day = due, flag = done, extra = unit
     const val WALLET = "wallet"          // title, amount = opening balance, extra = currency, flag = counts in the total (stored inverted: flag = hidden)
     const val CATEGORY = "category"      // title, tag = EXPENSE|INCOME, ref = parent id, extra = icon name
     const val BUDGET = "budget"          // ref = category (null = overall), amount = limit, tag = WEEK|MONTH
     const val BILL = "bill"              // title, amount, day = next due, tag = NONE|WEEKLY|MONTHLY|YEARLY, flag = income, ref = wallet, extra = category id
+    const val SUBSCRIPTION = "subscription" // title, amount, day = next charge, tag = WEEKLY|MONTHLY|QUARTERLY|YEARLY, flag = cancelled, ref = wallet, extra = category id, url = link, body = note, at = trial ends
     const val DEBT = "debt"              // title = person, amount = total, tag = OWE|OWED, flag = closed, body = note
+    const val PHOTO = "photo"            // url = att: address, title = caption (with @people), day, ref = journal entry id (or none)
     const val DOC = "doc"                // title, extra = stored file name, tag = mime
     const val PASSWORD = "password"      // title, url, extra = encrypted {user, password, note}
 
-    val searchable = listOf(JOURNAL, PERSON, BOOK, QUOTE, FIND, LISTITEM, TASK, EVENT, TRACKER, BADHABIT, GOAL, DOC, PASSWORD, BILL, DEBT)
+    val searchable = listOf(JOURNAL, PERSON, BOOK, QUOTE, FIND, LISTITEM, TASK, EVENT, TRACKER, BADHABIT, GOAL, DOC, PASSWORD, BILL, DEBT, SUBSCRIPTION, PHOTO, WARLOG, TRACK, SLIP)
+
+    /** What a kind is called in the app. */
+    fun label(kind: String): String = when (kind) {
+        JOURNAL -> "Journal entry"; PERSON -> "Person"; BOOK -> "Book"; QUOTE -> "Quote"; FIND -> "Find"; LISTITEM -> "List item"; LISTNAME -> "List"
+        TASK -> "Life task"; EVENT -> "Event"; TRACKER -> "Tracker"; TRACK -> "Tracker log"; BADHABIT -> "War mode"; SLIP -> "Slip"; WARLOG -> "War log"
+        GOAL -> "Goal"; WALLET -> "Wallet"; CATEGORY -> "Category"; BUDGET -> "Budget"; BILL -> "Bill"; SUBSCRIPTION -> "Subscription"; DEBT -> "Debt"
+        PHOTO -> "Photo"; DOC -> "Document"; PASSWORD -> "Password"; else -> kind.replaceFirstChar { it.uppercase() }
+    }
 }
 
 object Tx {
@@ -118,6 +167,16 @@ interface LifeDao {
     @Query("SELECT * FROM money_tx WHERE deletedAt IS NULL ORDER BY day DESC, createdAt DESC") suspend fun liveTx(): List<MoneyTx>
     @Query("SELECT * FROM life_items") suspend fun allItems(): List<LifeItem>
     @Query("SELECT * FROM money_tx") suspend fun allTx(): List<MoneyTx>
+    @Query("SELECT * FROM life_items WHERE deletedAt IS NOT NULL") suspend fun deletedItems(): List<LifeItem>
+    @Query("SELECT * FROM money_tx WHERE deletedAt IS NOT NULL") suspend fun deletedTx(): List<MoneyTx>
+    @Query("SELECT * FROM life_chunks") suspend fun chunks(): List<LifeChunk>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putChunks(x: List<LifeChunk>)
+    @Query("DELETE FROM life_chunks WHERE source IN (:sources)") suspend fun dropChunks(sources: List<String>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putTrash(x: TrashEntry)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertTrash(x: List<TrashEntry>)
+    @Query("SELECT * FROM trash_box WHERE id = :id") suspend fun trashEntry(id: String): TrashEntry?
+    @Query("SELECT * FROM trash_box") suspend fun allTrash(): List<TrashEntry>
+    @Query("DELETE FROM trash_box") suspend fun clearTrashTable()
     @Query("DELETE FROM life_items") suspend fun clearItems()
     @Query("DELETE FROM money_tx") suspend fun clearTx()
 

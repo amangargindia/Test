@@ -37,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Arrangement
 import app.focusproject.bubble.BubbleService
+import app.focusproject.bubble.LifeBallService
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -192,6 +193,12 @@ fun SettingsScreen(vm: AppViewModel, nav: NavHostController) {
                     }
                     var bubbleSecs by remember { mutableStateOf(prefs.bubbleSeconds) }
                     if (bubbleOn) ToggleRow("Show seconds on the bubble's timer", bubbleSecs) { bubbleSecs = it; prefs.bubbleSeconds = it }
+                    var ballOn by remember { mutableStateOf(prefs.lifeBall && LifeBallService.canShow(ctx)) }
+                    ToggleRow("Life ball over other apps (journal, money, habits, calendar in one tap)", ballOn) { on ->
+                        prefs.lifeBall = on // starts once the permission is given
+                        if (on && !LifeBallService.canShow(ctx)) ctx.startActivity(LifeBallService.permissionIntent(ctx)) else if (on) LifeBallService.start(ctx) else LifeBallService.stop(ctx)
+                        ballOn = on && LifeBallService.canShow(ctx)
+                    }
                     var anim by remember { mutableStateOf(prefs.animationScale) }
                     Text("Screen animations", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

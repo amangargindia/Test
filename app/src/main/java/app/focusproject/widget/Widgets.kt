@@ -66,6 +66,7 @@ import androidx.glance.unit.ColorProvider
 import app.focusproject.FocusApp
 import app.focusproject.MainActivity
 import app.focusproject.R
+import app.focusproject.data.LifeKind
 import app.focusproject.data.RewardTarget
 import app.focusproject.data.SegmentType
 import app.focusproject.data.SessionMode
@@ -73,6 +74,8 @@ import app.focusproject.data.SessionState
 import app.focusproject.data.TaskItem
 import app.focusproject.data.TaskStatus
 import app.focusproject.data.Unlocks
+import app.focusproject.life.LifeLogic
+import app.focusproject.life.TimeBlocks
 import app.focusproject.reminders.DueReminders
 import app.focusproject.stats.Period
 import app.focusproject.stats.Stats
@@ -98,7 +101,7 @@ private val VERSION = longPreferencesKey("version")
 /** Refreshes every widget shortly after data changes (several quick changes cause one refresh). */
 object WidgetUpdater {
     private var job: Job? = null
-    private val all: List<GlanceAppWidget> get() = listOf(TimerWidget(), TodayWidget(), TasksWidget(), CardsWidget(), QuickWidget(), CalendarWidget())
+    private val all: List<GlanceAppWidget> get() = listOf(TimerWidget(), TodayWidget(), TasksWidget(), CardsWidget(), QuickWidget(), CalendarWidget(), WalletWidget(), QuoteWidget(), LifeTodayWidget())
 
     fun request(app: FocusApp, delayMs: Long = 1200) {
         synchronized(this) {
@@ -782,3 +785,115 @@ class CalendarWidget : GlanceAppWidget() {
 }
 
 class CalendarWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = CalendarWidget() }
+
+// =============================== Life ===============================
+
+/** Which wallet a balance widget shows; empty for all of them together. */
+internal val WALLET = stringPreferencesKey("wallet")
+private val QUOTE_STEP = longPreferencesKey("quoteStep")
+
+/** The balance of the wallet chosen when the widget was placed. The plus adds a transaction. */
+class WalletWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
+    private data class State(val name: String, val balance: String, val spent: String, val low: Boolean)
+
+    private suspend fun load(context: Context, id: String): State {
+        val dao = app(context).db.life(); val items = dao.liveItems(); val tx = dao.liveTx()
+        val w = items.firstOrNull { it.id == id && it.kind == LifeKind.WALLET }
+        val today = LifeLogic.today(); val (from, to) = LifeLogic.period("MONTH", LocalDate.now())
+        val own = if (w == null) tx else tx.filter { it.walletId == w.id }
+        val b = if (w == null) LifeLogic.total(items, tx) else LifeLogic.balance(w, tx)
+        return State(w?.title ?: "All wallets", LifeLogic.money(b) + (w?.extra?.takeIf { it.isNotBlank() }?.let { " $it" } ?: ""), "Today ${LifeLogic.money(LifeLogic.spent(own, null, today, today))}  ·  month ${LifeLogic.money(LifeLogic.spent(own, null, from, to))}", b < 0)
+    }
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val colors = colors(context)
+        provideContent { Themed(colors) {
+            val wallet = currentState(WALLET) ?: ""
+            val version = currentState(VERSION) ?: 0L
+            val s by produceState<State?>(null, version, wallet) { value = runCatching { load(context, wallet) }.getOrNull() }
+            val st = s ?: return@Themed Loading()
+            Panel(GlanceModifier.clickable(openApp(context, route = "life/money"))) { Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Column(GlanceModifier.defaultWeight()) {
+                    Label(st.name, 13.sp, GlanceTheme.colors.primary, bold = true)
+                    Label(st.balance, if (LocalSize.current.width > 200.dp) 26.sp else 20.sp, if (st.low) GlanceTheme.colors.error else GlanceTheme.colors.onSurface, bold = true)
+                    if (LocalSize.current.height > 80.dp) Label(st.spent + " spent", 12.sp)
+                }
+                Box(GlanceModifier.size(44.dp).cornerRadius(22.dp).background(GlanceTheme.colors.primary).clickable(openApp(context, route = "life/money?add=1")), contentAlignment = Alignment.Center) { Icon(R.drawable.ic_w_add, GlanceTheme.colors.onPrimary, 22, "Add a transaction") }
+            } }
+        } }
+    }
+}
+
+class WalletWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = WalletWidget() }
+
+/** A quote from the user's own list, another one each day and with every tap. */
+class QuoteWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val colors = colors(context)
+        provideContent { Themed(colors) {
+            val step = currentState(QUOTE_STEP) ?: 0L
+            val list = rememberWidgetData { app(context).db.life().liveItems().let { all -> val byId = all.associateBy { it.id }; all.filter { it.kind == LifeKind.QUOTE && it.body.isNotBlank() }.sortedBy { it.id }.map { it.body to it.title.ifBlank { it.ref?.let { r -> byId[r]?.title }.orEmpty() } } } } ?: return@Themed Loading()
+            val tall = LocalSize.current.height
+            if (list.isEmpty()) Panel(GlanceModifier.clickable(openApp(context, route = "life/journal?tab=Quotes&add=1"))) { Label("Save a quote in Life and it shows here. Tap to add one.", 14.sp, GlanceTheme.colors.onSurface, lines = 3) }
+            else {
+                // A shuffled order that changes daily, walked through by taps, so none repeats until all were seen.
+                val (text, by) = list.shuffled(java.util.Random(LocalDate.now().toEpochDay()))[(step % list.size).toInt()]
+                Panel(GlanceModifier.clickable(actionRunCallback<NextQuoteAction>())) { Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    Label(text, if (text.length < 90 && tall > 110.dp) 18.sp else 14.sp, GlanceTheme.colors.onSurface, lines = ((tall.value - 50) / 19).toInt().coerceIn(2, 14))
+                    if (by.isNotBlank()) { Spacer(GlanceModifier.height(6.dp)); Label(by, 12.sp, GlanceTheme.colors.primary) }
+                } }
+            }
+        } }
+    }
+}
+
+class NextQuoteAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        updateAppWidgetState(context, glanceId) { it[QUOTE_STEP] = (it[QUOTE_STEP] ?: 0L) + 1 }
+        QuoteWidget().update(context, glanceId)
+    }
+}
+
+class QuoteWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = QuoteWidget() }
+
+/** Today in Life: birthdays, events, tasks and bills, with buttons to write, speak, add a payment and add a task. */
+class LifeTodayWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
+    private suspend fun load(context: Context): Pair<String?, List<Pair<String, String>>> {
+        val a = app(context); val items = a.db.life().liveItems(); val today = LifeLogic.today()
+        val off = app.focusproject.data.OffDays.load(a.prefs)[LocalDate.now()]
+        val birthdays = items.filter { it.kind == LifeKind.PERSON && LifeLogic.nextBirthday(it)?.first == LocalDate.now() }.map { "Birthday" to it.title }
+        val plans = items.filter { (it.kind == LifeKind.EVENT && it.day == today) || (it.kind == LifeKind.TASK && !it.flag && it.day != null && it.day <= today) }.sortedBy { it.at ?: 0L }
+            .map { (it.at?.takeIf { _ -> it.day == today }?.let { t -> TimeBlocks.at(t) } ?: if (it.day!! < today) "Late" else if (it.kind == LifeKind.EVENT) "Event" else "Task") to it.title }
+        val dues = LifeLogic.dues(items).filter { it.day != null && it.day <= today }.map { "Due" to "${it.title} ${LifeLogic.money(it.amount)}" }
+        return off to birthdays + plans + dues
+    }
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val colors = colors(context)
+        provideContent { Themed(colors) {
+            val (off, lines) = rememberWidgetData { load(context) } ?: return@Themed Loading()
+            val room = ((LocalSize.current.height.value - 100) / 20).toInt().coerceIn(1, 12)
+            Panel { Column(GlanceModifier.fillMaxSize()) {
+                Column(GlanceModifier.fillMaxWidth().defaultWeight().clickable(openApp(context, route = "life"))) {
+                    Title(off?.let { "Day off: $it" } ?: "Life today")
+                    if (lines.isEmpty()) Label("Nothing planned", 13.sp)
+                    lines.take(room).forEach { (t, n) -> Row(GlanceModifier.fillMaxWidth().padding(top = 2.dp)) { Label(t, 12.sp, GlanceTheme.colors.primary, modifier = GlanceModifier.width(54.dp)); Label(n, 13.sp, GlanceTheme.colors.onSurface, modifier = GlanceModifier.defaultWeight()) } }
+                    if (lines.size > room) Label("and ${lines.size - room} more", 11.sp)
+                }
+                Row(GlanceModifier.fillMaxWidth()) {
+                    listOf(Triple(R.drawable.ic_w_note, "Write in the journal", "life/entry/today"), Triple(R.drawable.ic_w_mic, "Speak a journal entry", "life/entry/today?voice=1"), Triple(R.drawable.ic_w_wallet, "Add a transaction", "life/money?add=1"), Triple(R.drawable.ic_w_check_circle, "Add a task", "life/calendar?add=1")).forEach { (icon, name, route) ->
+                        Box(GlanceModifier.defaultWeight(), contentAlignment = Alignment.Center) { Box(GlanceModifier.size(42.dp).cornerRadius(21.dp).background(GlanceTheme.colors.secondaryContainer).clickable(openApp(context, route = route)), contentAlignment = Alignment.Center) { Icon(icon, GlanceTheme.colors.onSecondaryContainer, 20, name) } }
+                    }
+                }
+            } }
+        } }
+    }
+}
+
+class LifeTodayWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = LifeTodayWidget() }
