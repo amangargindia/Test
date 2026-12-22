@@ -58,13 +58,20 @@ class V132Test {
         override fun history() = JsonArray(emptyList())
     }
 
+    /**
+     * AndroidX keeps the first app object of a process and gives it to every screen. On a phone there is only one; here each
+     * test has its own, and the screen would work with the one of an earlier test.
+     */
+    private fun forgetApp() = androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory::class.java.getDeclaredField("_instance").apply { isAccessible = true }.set(null, null)
+
     @Before fun set() {
+        forgetApp()
         app.prefs.onboardingDone = true; AssistantPrefs(app).keyPromptDismissedAt = 1
         runBlocking { app.repo.createProject("Life", "", 0xFF00AA00, "One"); app.repo.createProject("Making Focus", "", 0xFF0000AA, "One") }
         Rus.put(Rus(app, { "test-key" }, { Fake }, net = { true }).also { it.start() })
     }
     @After fun end() {
-        AddOns.hide(); scenario?.close(); Rus.put(null)
+        AddOns.hide(); scenario?.close(); Rus.put(null); forgetApp()
         // The data is on disk for the whole run; other tests start from an empty app.
         app.prefs.onboardingDone = false; AssistantPrefs(app).keyPromptDismissedAt = 0; kotlin.concurrent.thread { runCatching { app.db.clearAllTables() } }.join()
     }
