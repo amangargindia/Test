@@ -347,9 +347,9 @@ class Repository(private val db: AppDatabase) {
                 val task = dao.task(id) ?: continue
                 if (task.habitId == habitId) continue
                 dao.upsertTask(task.copy(habitId = h.id, phaseId = h.phaseId, projectId = h.projectId, sortOrder = order++, updatedAt = t))
-                dao.allNotes().filter { it.taskId == id }.forEach { dao.upsertNote(it.copy(habitId = h.id, phaseId = h.phaseId, projectId = h.projectId, updatedAt = t)) }
-                dao.allDecks().filter { it.taskId == id }.forEach { dao.upsertDeck(it.copy(habitId = h.id, projectId = h.projectId, updatedAt = t)) }
-                dao.allCards().filter { it.taskId == id && it.habitId != null }.forEach { dao.upsertCard(it.copy(habitId = h.id, updatedAt = t)) }
+                dao.everyNoteOfTask(id).forEach { dao.upsertNote(it.copy(habitId = h.id, phaseId = h.phaseId, projectId = h.projectId, updatedAt = t)) }
+                dao.everyDeckOfTask(id).forEach { dao.upsertDeck(it.copy(habitId = h.id, projectId = h.projectId, updatedAt = t)) }
+                dao.everyCardOfTask(id).filter { it.habitId != null }.forEach { dao.upsertCard(it.copy(habitId = h.id, updatedAt = t)) }
             }
         }
 
@@ -1161,30 +1161,30 @@ class Repository(private val db: AppDatabase) {
             ?: if (syncable) "Kindle sync or another device" else "Not recorded"
         fun inProject(pid: String?) = projects[pid]?.name.orEmpty()
         val out = mutableListOf<TrashItem>()
-        dao.allNotes().filter { it.deletedAt != null }.forEach { n ->
+        dao.deletedNotes().forEach { n ->
             out += TrashItem(TrashKind.NOTE, n.id, n.title.ifBlank { n.body.take(60).ifBlank { "Untitled note" } }, inProject(n.projectId), n.deletedAt!!, who(n.id, n.deletedAt, true))
         }
         val deletedDecks = decks.values.filter { it.deletedAt != null }
         deletedDecks.forEach { d -> out += TrashItem(TrashKind.DECK, d.id, d.name, inProject(d.projectId), d.deletedAt!!, who(d.id, d.deletedAt, true)) }
-        // Cards that went with their deck are restored with it, so they are not listed one by one.
-        dao.allCards().filter { c -> c.deletedAt != null && c.reverseOf == null && decks[c.deckId]?.let { it.deletedAt == null || it.deletedAt != c.deletedAt } != false }
+        // Cards that went with their deck, or a reverse side that went with its front, are restored with it, so they are not listed one by one.
+        val cards = dao.deletedCards(); val fronts = cards.mapTo(HashSet()) { it.id }
+        cards.filter { c -> (c.reverseOf == null || c.reverseOf !in fronts) && decks[c.deckId]?.let { it.deletedAt == null || it.deletedAt != c.deletedAt } != false }
             .forEach { c -> out += TrashItem(TrashKind.CARD, c.id, c.front.take(80), decks[c.deckId]?.name.orEmpty(), c.deletedAt!!, who(c.id, c.deletedAt, true)) }
         val habits = dao.allHabits().associateBy { it.id }
         habits.values.filter { it.deletedAt != null }.forEach { h -> out += TrashItem(TrashKind.HABIT, h.id, h.name, inProject(h.projectId), h.deletedAt!!, who(h.id, h.deletedAt, false)) }
         tasks.values.filter { t -> t.deletedAt != null && habits[t.habitId]?.deletedAt != t.deletedAt }
             .forEach { t -> out += TrashItem(TrashKind.TASK, t.id, t.title, habits[t.habitId]?.name.orEmpty(), t.deletedAt!!, who(t.id, t.deletedAt, false)) }
         dao.allPhases().filter { it.deletedAt != null }.forEach { ph -> out += TrashItem(TrashKind.PHASE, ph.id, ph.name, inProject(ph.projectId), ph.deletedAt!!, who(ph.id, ph.deletedAt, false)) }
-        dao.allSessions().filter { it.deletedAt != null }.forEach { se ->
+        dao.deletedSessions().forEach { se ->
             out += TrashItem(TrashKind.SESSION, se.id, "Session: " + (tasks[se.taskId]?.title ?: "task"), java.text.DateFormat.getDateTimeInstance().format(java.util.Date(se.startedAt)), se.deletedAt!!, who(se.id, se.deletedAt, false))
         }
         projects.values.filter { it.deletedAt != null }.forEach { p -> out += TrashItem(TrashKind.PROJECT, p.id, p.name, "", p.deletedAt!!, who(p.id, p.deletedAt, false)) }
         dao.allKpis().filter { it.deletedAt != null }.forEach { k -> out += TrashItem(TrashKind.KPI, k.id, k.name, habits[k.habitId]?.name ?: inProject(k.projectId), k.deletedAt!!, who(k.id, k.deletedAt, false)) }
         dao.allMistakes().filter { it.deletedAt != null }.forEach { x -> out += TrashItem(TrashKind.MISTAKE, x.id, x.title, habits[x.habitId]?.name ?: inProject(x.projectId), x.deletedAt!!, who(x.id, x.deletedAt, false)) }
         dao.allSources().filter { it.deletedAt != null }.forEach { x -> out += TrashItem(TrashKind.SOURCE, x.id, x.title, inProject(x.projectId), x.deletedAt!!, who(x.id, x.deletedAt, false)) }
-        dao.allSubtasks().filter { st -> st.deletedAt != null && tasks[st.taskId]?.deletedAt == null }
+        dao.deletedSubtasks().filter { st -> tasks[st.taskId]?.deletedAt == null }
             .forEach { st -> out += TrashItem(TrashKind.SUBTASK, st.id, st.title, tasks[st.taskId]?.title.orEmpty(), st.deletedAt!!, who(st.id, st.deletedAt, false)) }
-        val sessions = dao.allSessions().associateBy { it.id }
-        dao.allSegments().filter { g -> g.deletedAt != null && sessions[g.sessionId]?.deletedAt == null }.forEach { g ->
+        dao.deletedSegments().forEach { g ->
             val mins = ((g.endedAt ?: g.startedAt) - g.startedAt) / 60_000
             out += TrashItem(TrashKind.SEGMENT, g.id, (if (g.type == SegmentType.BREAK) "Break" else "Focus") + ", $mins min",
                 java.text.DateFormat.getDateTimeInstance().format(java.util.Date(g.startedAt)), g.deletedAt!!, who(g.id, g.deletedAt, false))
@@ -1193,7 +1193,7 @@ class Repository(private val db: AppDatabase) {
         life.deletedItems().filter { it.kind != LifeKind.WALLET || it.title.isNotBlank() }.forEach { i ->
             out += TrashItem(TrashKind.LIFE, i.id, i.title.ifBlank { i.body.take(80).ifBlank { LifeKind.label(i.kind) } }, LifeKind.label(i.kind), i.deletedAt!!, "You")
         }
-        val names = life.allItems().associateBy { it.id }
+        val names = life.everyOf(LifeKind.CATEGORY).associateBy { it.id }
         life.deletedTx().forEach { x ->
             out += TrashItem(TrashKind.MONEY, x.id, app.focusproject.life.LifeLogic.money(x.amount) + (x.note.takeIf { it.isNotBlank() }?.let { ", $it" } ?: ""),
                 listOfNotNull(x.kind.lowercase(), names[x.categoryId]?.title, java.time.LocalDate.ofEpochDay(x.day).toString()).joinToString(", "), x.deletedAt!!, "You")
@@ -1206,29 +1206,36 @@ class Repository(private val db: AppDatabase) {
     suspend fun restoreItem(kind: TrashKind, id: String, source: String = SRC_USER) = command("restore${kind.name.lowercase().replaceFirstChar { it.uppercase() }}", source, mapOf("id" to id)) {
         val t = now()
         fun near(a: Long?, b: Long?) = a != null && b != null && kotlin.math.abs(a - b) <= 2000
+        // What it is in must be there too, or it would be back and nowhere to be found.
+        suspend fun around(projectId: String?, phaseId: String? = null, habitId: String? = null) {
+            projectId?.let { dao.project(it) }?.takeIf { it.deletedAt != null }?.let { dao.upsertProject(it.copy(deletedAt = null, updatedAt = t)) }
+            phaseId?.let { dao.phase(it) }?.takeIf { it.deletedAt != null }?.let { dao.upsertPhase(it.copy(deletedAt = null, updatedAt = t)) }
+            habitId?.let { dao.habit(it) }?.takeIf { it.deletedAt != null }?.let { dao.upsertHabit(it.copy(deletedAt = null, updatedAt = t)) }
+        }
         when (kind) {
             TrashKind.NOTE -> dao.note(id)?.let { put(it.copy(deletedAt = null, updatedAt = t)) }
             TrashKind.CARD -> dao.card(id)?.let { c ->
                 put(c.copy(deletedAt = null, updatedAt = t))
-                dao.reverseCard(c.id)?.takeIf { near(it.deletedAt, c.deletedAt) }?.let { put(it.copy(deletedAt = null, updatedAt = t)) }
-                dao.deck(c.deckId)?.takeIf { it.deletedAt != null }?.let { put(it.copy(deletedAt = null, updatedAt = t)) }
+                dao.deletedReversesOf(c.id).filter { near(it.deletedAt, c.deletedAt) }.forEach { put(it.copy(deletedAt = null, updatedAt = t)) }
+                dao.deck(c.deckId)?.let { d -> if (d.deletedAt != null) put(d.copy(deletedAt = null, updatedAt = t)); around(d.projectId) }
             }
             TrashKind.DECK -> dao.deck(id)?.let { d ->
-                dao.cards(id).filter { near(it.deletedAt, d.deletedAt) }.forEach { put(it.copy(deletedAt = null, updatedAt = t)) }
-                put(d.copy(deletedAt = null, updatedAt = t))
+                dao.deletedCardsOf(id).filter { near(it.deletedAt, d.deletedAt) }.forEach { put(it.copy(deletedAt = null, updatedAt = t)) }
+                put(d.copy(deletedAt = null, updatedAt = t)); around(d.projectId)
             }
             TrashKind.TASK -> dao.task(id)?.let { tk ->
-                dao.habit(tk.habitId)?.takeIf { it.deletedAt != null }?.let { dao.upsertHabit(it.copy(deletedAt = null, updatedAt = t)) }
+                around(tk.projectId, tk.phaseId, tk.habitId)
                 dao.upsertTask(tk.copy(deletedAt = null, updatedAt = t))
             }
             TrashKind.HABIT -> dao.habit(id)?.let { h ->
-                dao.tasksOfHabit(id).filter { near(it.deletedAt, h.deletedAt) }.forEach { dao.upsertTask(it.copy(deletedAt = null, updatedAt = t)) }
-                dao.upsertHabit(h.copy(deletedAt = null, updatedAt = t))
+                dao.deletedTasksOf(id).filter { near(it.deletedAt, h.deletedAt) }.forEach { dao.upsertTask(it.copy(deletedAt = null, updatedAt = t)) }
+                dao.upsertHabit(h.copy(deletedAt = null, updatedAt = t)); around(h.projectId, h.phaseId)
             }
-            TrashKind.PHASE -> dao.phase(id)?.let { dao.upsertPhase(it.copy(deletedAt = null, updatedAt = t)) }
+            TrashKind.PHASE -> dao.phase(id)?.let { dao.upsertPhase(it.copy(deletedAt = null, updatedAt = t)); around(it.projectId) }
             TrashKind.SESSION -> dao.session(id)?.let { se ->
-                dao.segments(id).filter { near(it.deletedAt, se.deletedAt) }.forEach { dao.upsertSegment(it.copy(deletedAt = null, syncState = SyncState.NONE, updatedAt = t)) }
+                dao.deletedSegmentsOf(id).filter { near(it.deletedAt, se.deletedAt) }.forEach { dao.upsertSegment(it.copy(deletedAt = null, syncState = SyncState.PENDING, updatedAt = t)) }
                 dao.upsertSession(se.copy(deletedAt = null, updatedAt = t))
+                onSegmentsChanged?.invoke()
             }
             TrashKind.PROJECT -> dao.project(id)?.let { dao.upsertProject(it.copy(deletedAt = null, updatedAt = t)) }
             TrashKind.KPI -> dao.kpi(id)?.let { dao.upsertKpi(it.copy(deletedAt = null, updatedAt = t)) }
@@ -1238,6 +1245,7 @@ class Repository(private val db: AppDatabase) {
             TrashKind.SEGMENT -> dao.segment(id)?.let { g ->
                 dao.upsertSegment(g.copy(deletedAt = null, syncState = SyncState.PENDING, updatedAt = t))
                 dao.session(g.sessionId)?.let { dao.upsertSession(recomputed(it).copy(updatedAt = t)) }
+                onSegmentsChanged?.invoke()
             }
             TrashKind.LIFE -> db.life().item(id)?.let { db.life().put(it.copy(deletedAt = null, updatedAt = t)) }
             TrashKind.MONEY -> db.life().tx(id)?.let { db.life().putTx(it.copy(deletedAt = null, updatedAt = t)) }

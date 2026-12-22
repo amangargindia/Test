@@ -7,6 +7,7 @@ import app.focusproject.data.AppDatabase
 import app.focusproject.data.Note
 import app.focusproject.data.Repository
 import app.focusproject.data.TaskStatus
+import app.focusproject.data.TrashKind
 import app.focusproject.export.HabitExport
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -62,6 +63,62 @@ class TaskBatchTest {
         assertEquals(1, repo.dao.subtasksOf(t.id).size)
         repo.replaceAll(snap)
         assertEquals(2, repo.dao.subtasksOf(t.id).size)
+    }
+
+    /** The bin asks the database for deleted rows only; what went together with something bigger is listed under that. */
+    @Test fun theRecycleBinListsEachThingOnce() = runBlocking<Unit> {
+        val p = repo.createProject("Board exams", "", 0xFF3F51B5, "Phase 1")
+        val h = repo.createHabit(p.selectedPhaseId!!, "Mathematics", 0xFF33B679, "math")
+        val kept = repo.createTask(h.id, "Kept", "", null); val gone = repo.createTask(h.id, "Gone", "", null)
+        val step = repo.addSubtask(kept.id, "A step taken out"); repo.addSubtask(kept.id, "A step that stays")
+        val under = repo.addSubtask(gone.id, "Went before its task"); repo.deleteSubtask(step.id); repo.deleteSubtask(under.id); repo.deleteTask(gone.id)
+        val t = 1_780_000_000_000L
+        val whole = repo.logPastSession(kept.id, t, t + 3_600_000, "Sums"); val part = repo.logPastSession(kept.id, t + 86_400_000, t + 90_000_000, "Sums")
+        val stretch = repo.dao.segments(part.id).first(); repo.deleteSegment(stretch.id); repo.deleteSession(whole.id)
+        val card = repo.createCard(null, "2 + 2", "4", taskId = kept.id, reverse = true); repo.deleteCard(card.first().id)
+        val note = Note(projectId = p.id, habitId = h.id, taskId = kept.id, title = "Formulas"); repo.saveNote(note); repo.deleteNote(note.id)
+
+        val bin = repo.trash()
+        assertEquals(setOf(TrashKind.SUBTASK to step.id, TrashKind.TASK to gone.id, TrashKind.SEGMENT to stretch.id, TrashKind.SESSION to whole.id, TrashKind.CARD to card.first().id, TrashKind.NOTE to note.id),
+            bin.map { it.kind to it.id }.toSet())
+        assertEquals("nothing twice", bin.size, bin.map { it.id }.toSet().size)
+        assertEquals("You", bin.first { it.kind == TrashKind.NOTE }.deletedBy)
+        bin.forEach { repo.restoreItem(it.kind, it.id) }
+        assertEquals("only the step that was taken out before its task is still there", listOf(under.id), repo.trash().map { it.id })
+        assertEquals("the reverse side came back with its front", card.map { it.id }.toSet(), repo.dao.cards(card.first().deckId!!).map { it.id }.toSet())
+        assertEquals("a session has its timeline again", 1, repo.dao.segments(whole.id).size); assertEquals(3_600_000L, repo.dao.session(whole.id)!!.focusMs)
+        assertEquals(1, repo.dao.segments(part.id).size); assertEquals(3_600_000L, repo.dao.session(part.id)!!.focusMs)
+    }
+
+    /** Up to 1.30 a habit came back without its tasks and a deck without its cards: the search for them left deleted rows out. */
+    @Test fun whatWentTogetherComesBackTogether() = runBlocking<Unit> {
+        val p = repo.createProject("Board exams", "", 0xFF3F51B5, "Phase 1")
+        val h = repo.createHabit(p.selectedPhaseId!!, "Mathematics", 0xFF33B679, "math")
+        val before = repo.createTask(h.id, "Taken out before", "", null); repo.deleteTask(before.id)
+        repo.dao.upsertTask(repo.dao.task(before.id)!!.let { it.copy(deletedAt = it.deletedAt!! - 60_000) })
+        val a = repo.createTask(h.id, "One", "", null); val b = repo.createTask(h.id, "Two", "", null)
+        repo.deleteHabit(h.id)
+        assertEquals("the habit stands for its tasks", listOf(TrashKind.HABIT, TrashKind.TASK), repo.trash().map { it.kind })
+        repo.restoreItem(TrashKind.HABIT, h.id)
+        assertEquals(setOf(a.id, b.id), repo.dao.tasksOfHabit(h.id).map { it.id }.toSet())
+
+        val d = repo.createDeck(p.id, "Sums"); val cards = repo.createCard(d.id, "2 + 2", "4", reverse = true) + repo.createCard(d.id, "3 + 3", "6")
+        repo.deleteDeck(d.id)
+        assertEquals("the deck stands for its cards", listOf(TrashKind.DECK), repo.trash().map { it.kind }.filter { it != TrashKind.TASK })
+        repo.restoreItem(TrashKind.DECK, d.id)
+        assertEquals(cards.map { it.id }.toSet(), repo.dao.cards(d.id).map { it.id }.toSet())
+
+        // A task is of no use in a habit, a phase and a project that are gone: they come back with it, without their other tasks.
+        repo.createPhase(p.id, "Phase 2", "", null, false); repo.deleteTask(a.id); repo.dao.upsertTask(repo.dao.task(a.id)!!.let { it.copy(deletedAt = it.deletedAt!! - 60_000) })
+        repo.deleteHabit(h.id); repo.deletePhase(h.phaseId); repo.deleteProject(p.id)
+        repo.restoreItem(TrashKind.TASK, a.id)
+        assertEquals(listOf(null, null, null), listOf(repo.dao.project(p.id)!!.deletedAt, repo.dao.phase(h.phaseId)!!.deletedAt, repo.dao.habit(h.id)!!.deletedAt))
+        assertEquals(listOf(a.id), repo.dao.tasksOfHabit(h.id).map { it.id })
+
+        // A reverse side deleted on its own can be found, and put back, on its own.
+        val reverse = cards.first { it.reverseOf != null }; repo.deleteCard(reverse.id)
+        assertEquals(listOf(reverse.id), repo.trash().filter { it.kind == TrashKind.CARD }.map { it.id })
+        repo.restoreItem(TrashKind.CARD, reverse.id); assertEquals(cards.size, repo.dao.cards(d.id).size)
     }
 
     @Test fun severalTasksMoveWithTheirNotesAndCards() = runBlocking {

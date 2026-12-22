@@ -339,8 +339,10 @@ private class ReportPage(
 
     private fun prose(t: String): String = LifeText.plain(t).trim().split(Regex("\n\\s*\n")).filter { it.isNotBlank() }.joinToString("") { p -> "<p>${named(p.trim()).replace("\n", "<br>")}</p>" }
     /** The names of people stand out; everything else is as it was written. */
-    private fun named(s: String): String { val b = StringBuilder(); var at = 0; LifePeople.find(s, people).forEach { m -> if (m.person != null) { b.append(esc(s.substring(at, m.start))).append("<b>").append(esc(m.name)).append("</b>"); at = m.end } }; return b.append(esc(s.substring(at))).toString() }
-    private fun shortened(t: String, n: Int): String = LifeText.plain(t).replace(Regex("(?m)^#+\\s*"), "").replace(Regex("\\s+"), " ").trim().let { if (it.length <= n) it else it.take(n).substringBeforeLast(' ') + "\u2026" }
+    private fun named(s: String): String { val b = StringBuilder(); var at = 0; LifePeople.find(s, people).forEach { m -> if (m.person != null) { b.append(esc(s.substring(at, m.start))).append("<b>").append(esc(m.name)).append("</b>"); at = m.end } }; return b.append(esc(s.substring(at))).toString().replace("\u0001", "<b class='sec'>").replace("\u0002", "</b>") }
+    /** In running text the name of a section is a small label in front of its words. A tag at the start of a line keeps its sign. */
+    private fun labelled(t: String): String = t.replace(Regex("(?m)^#{1,6}[ \\t]+(\\S.*?)[ \\t]*#*[ \\t]*$\\s*")) { "\u0001${it.groupValues[1]}\u0002 " }
+    private fun shortened(t: String, n: Int): String = labelled(LifeText.plain(t)).replace(Regex("\\s+"), " ").trim().let { s -> if (s.length <= n) s else s.take(n).substringBeforeLast(' ').let { if (it.lastIndexOf('\u0001') > it.lastIndexOf('\u0002')) it.substringBeforeLast('\u0001').trimEnd() else it } + "\u2026" }
 
     private fun journal() {
         val shots = if (parts.photos) facts.flatMap { it.photos } else emptyList()
@@ -349,7 +351,7 @@ private class ReportPage(
             val said = if (year) entries.filter { it.flag }.ifEmpty { entries.sortedByDescending { it.body.length }.take(6).sortedBy { it.day } }.take(12) else entries
             if (parts.journal && said.isNotEmpty()) box(if (year) (if (entries.any { it.flag }) "Days you marked" else "Some of the days") else "", said.joinToString("", "<div class='words${if (said.size < 3) " one" else ""}'>", "</div>") { e ->
                 val head = if (one) "" else "<div class='day'>${e.amount.takeIf { it > 0 }?.let { ReportArt.face(it.toInt()) }.orEmpty()}${esc(date(e.day!!))}</div>"
-                "<div class='entry${if (one || e.body.length > 900) " long" else ""}'>" + head + (if (one) LifeSections.of(e.body).let { l -> if (l.isEmpty()) prose(e.body) else l.joinToString("") { s -> (if (s.title.isBlank()) "" else "<h4>${esc(s.title)}</h4>") + prose(LifeSections.text(e.body, s)) } } else if (week) prose(if (e.body.length <= 1200) e.body.replace(Regex("(?m)^#+\\s*"), "") else shortened(e.body, 1200)) else "<p>${named(shortened(e.body, if (year) 360 else 260))}</p>") + "</div>" }, "wide long")
+                "<div class='entry${if (one || e.body.length > 900) " long" else ""}'>" + head + (if (one) LifeSections.of(e.body).let { l -> if (l.isEmpty()) prose(e.body) else l.joinToString("") { s -> (if (s.title.isBlank()) "" else "<h4>${esc(s.title)}</h4>") + prose(LifeSections.text(e.body, s)) } } else if (week) prose(if (e.body.length <= 1200) labelled(e.body) else shortened(e.body, 1200)) else "<p>${named(shortened(e.body, if (year) 360 else 260))}</p>") + "</div>" }, "wide long")
             if (shots.isNotEmpty()) { val n = if (one || month) 12 else if (!year) (if (paper) 8 else 9) else if (paper) 16 else 15; val pics = spread(shots, n).mapNotNull { p -> photo(p.url)?.let { "<figure><img src='$it' alt=''><figcaption>${esc(listOf(if (one) "" else date(p.day!!), LifeText.plain(p.title)).filter { it.isNotBlank() }.joinToString(", "))}</figcaption></figure>" } }
                 if (pics.isNotEmpty()) box("", "<div class='photos${if (pics.size in 1..2 || pics.size == 4) " few" else ""}'>${pics.joinToString("")}</div>" + more(shots.size, pics.size), "wide long") }
             val tags = entries.flatMap { LifeDay.tags(it.body) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(12)

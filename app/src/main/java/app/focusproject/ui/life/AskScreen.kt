@@ -1,5 +1,6 @@
 package app.focusproject.ui.life
 
+import kotlinx.coroutines.launch
 import app.focusproject.ui.theme.marker
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -76,9 +78,14 @@ fun AskScreen(vm: AppViewModel, nav: NavHostController, start: String = "") {
     var pay by remember { mutableStateOf<MoneyTx?>(null) }
     val list = rememberLazyListState()
     // By words at once; by meaning a moment later, when the typing rests.
+    var slow by remember { mutableStateOf(false) }
     LaunchedEffect(q) {
+        slow = false
         if (q.trim().length < 3) { hits = emptyList(); looked = "" } else {
+            // The first search after a big import reads everything once; say so rather than look stuck.
+            val wait = launch { delay(700); slow = looked != q }
             delay(120); quietly("Search") { app.lifeIndex.search(q, 12, perSource = 1, meaning = false) }?.let { hits = it; looked = q }
+            wait.cancel(); slow = false
             delay(400); quietly("Search") { app.lifeIndex.search(q, 12, perSource = 1) }?.let { hits = it; looked = q }
         }
     }
@@ -109,11 +116,12 @@ fun AskScreen(vm: AppViewModel, nav: NavHostController, start: String = "") {
                 if (hits.isNotEmpty() && q.isNotBlank()) {
                     item { Text("Found", Modifier.padding(20.dp, 8.dp), style = MaterialTheme.typography.titleSmall) }
                     items(hits, key = { it.source }) { h -> Column(Modifier.animateItem().padding(horizontal = 20.dp)) { HitRow(h, null, looked) { open(h) } } }
-                } else if (q.trim().length >= 3 && looked == q) item { Hint("Nothing in Life has these words. Ask it as a question to have the AI look at the days and the totals too.") }
+                } else if (slow) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(20.dp, 24.dp)) }
+                else if (q.trim().length >= 3 && looked == q) item { Hint("Nothing in Life has these words. Ask it as a question to have the AI look at the days and the totals too.") }
                 else if (said.isEmpty()) item {
                     Hint("Ask about anything you have kept here: days, people, money, habits, plans. You can name a time, such as last week or in March." + if (LifeAi(app).ready) "" else " Search works now; for written answers, add your AI key in the assistant.")
                     @OptIn(ExperimentalLayoutApi::class)
-                    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { questions.forEach { s -> SuggestionChip(onClick = { ask(s) }, label = { Text(s) }) } }
+                    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { questions.forEach { s -> Idea(s) { ask(s) } } }
                 }
             }
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {

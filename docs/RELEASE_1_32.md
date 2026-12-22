@@ -14,5 +14,7 @@ Rus Reader is now in Focus. Tap the project's name on Home and choose **Russian*
 
 Everything else, and how to take it out again: `RUSSIAN_PROJECT.md`.
 
-This version includes the work on the branch of 1.30.0 up to 22 December. It installs over 1.30.0 and earlier. **It does
-not install over 1.31.0** (pull request #6): that one has a newer database.
+It is built on 1.31.0 (`RELEASE_1_31.md`) and installs over it and everything before it; the database is the same (17), so
+1.31.0 can also be put back. **Do not install it over the other build called 1.31.0** (pull request #6): that one has a
+newer database, which this version cannot open. Your data would be safe, but Focus would not start until that build is
+installed again.

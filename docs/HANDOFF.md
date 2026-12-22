@@ -16,7 +16,8 @@ names. Everything needed to keep working is here or in the repo.
   ```
   Commit and push only to that branch: `git push -u origin claude/vibrant-newton-eni1lp`. On a network error,
   retry up to 4 times with backoff.
-- **Pull request:** #1 (that branch into `main`) is the running release log. Never merge or approve it.
+- **Pull requests:** #1 (that branch into `main`) is the running release log. Newer work may have its own (section 7).
+  Never merge or approve one.
 - **First message idea:** "Read docs/HANDOFF.md and CLAUDE.md, then <the task>." The chat needs nothing else.
 
 ## 2. The toolchain (why new chats "cannot do Android")
@@ -51,7 +52,8 @@ If a session has no setup script:
 
 Other facts:
 - `local.properties` is git-ignored and must contain `sdk.dir=/opt/android-sdk`.
-- There is no emulator and no phone attached. UI and logic are tested with **Robolectric** (sdk 34) in unit tests.
+- No phone is attached. Screens and logic are tested with **Robolectric** (sdk 34) in unit tests. What a simulator
+  cannot do (PDF, video, the optimised release build, memory) runs on an **emulator**, which works here: section 3.
 - Gradle needs internet the first time. The default environment's network is unrestricted.
 
 ## 3. Build, test, ship
@@ -74,13 +76,43 @@ Other facts:
 - **APK:** `app/build/outputs/apk/release/app-release.apk`. It is signed with the fixed key in `app/signing/`, so
   updates install over older versions.
 - **CI:** `.github/workflows/android.yml` runs the tests and the release build on every push.
+- **Pictures of every Life page** (light and dark; look at them after changing one):
+  ```
+  ./gradlew testDebugUnitTest -PlifeFlow -PtestForks=3 -PlifeShots=/tmp/shots --tests "app.focusproject.LifeFlow*"
+  ```
+- **Speed**, with three years of made-up data; the table is written to `app/build/speed.txt`:
+  ```
+  ./gradlew testDebugUnitTest -PspeedTest --tests "app.focusproject.SpeedTest"
+  ```
+  Adding `-PseedTo=/tmp/seed.db` only writes that database to a file, to load into an emulator.
+
+### On an emulator
+
+The container has no hardware acceleration, so an emulator is slow (about 4 minutes to start, pages take seconds), but
+it is a real Android 11. `tools/emulator.sh` downloads, starts and calms one. Then:
+
+- **Walk the release build before it ships.** R8 shrinks it (`app/proguard-rules.pro`), and what it takes away shows only
+  when a page opens. The walk also tells a leak from a cache: after the second round Views, Activities, WebViews and
+  the Java heap must be where they were after the first.
+  ```
+  ./gradlew testDebugUnitTest -PspeedTest -PseedTo=/tmp/seed.db --tests "app.focusproject.SpeedTest"
+  tools/walk_pages.py --apk app/build/outputs/apk/release/app-release.apk --seed /tmp/seed.db --shots /tmp/pages --rounds 2
+  ```
+- **Device tests** (`app/src/androidTest`: the report's PDF, smaller photo, recording and video):
+  ```
+  ./gradlew assembleDebug assembleDebugAndroidTest
+  adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+  adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+  adb shell am instrument -w app.focusproject.test/androidx.test.runner.AndroidJUnitRunner
+  ```
+- **One page by hand:** `adb shell am start -n app.focusproject/.MainActivity --es route "life/money"`.
 
 ### Release flow, one version per batch of user requests
 
 1. Bump `versionCode` and `versionName` in `app/build.gradle.kts`.
 2. Add tests: usually a `V<version>Test.kt` in `app/src/test/java/app/focusproject/`.
 3. Update the matching doc in `docs/`.
-4. Build and test as above. Fix until there are 0 failures.
+4. Build and test as above. Fix until there are 0 failures. Walk the release build on an emulator.
 5. Commit, ending the message with the session's attribution trailer. Push.
 6. Update the PR #1 body: put a new version section on top of the old body.
    ```
@@ -117,11 +149,24 @@ Other facts:
 | AI actions | `ai/`: the action registry the in-app assistant and the local REST/MCP API use. New features get actions too |
 | AI writer | `study/CardWriter.kt` (OpenAI-compatible; each user enters their own key in Settings) |
 | Screens | `ui/screens/*.kt`. Navigation is in `ui/AppRoot.kt` (`Routes`) |
-| Shared UI | `ui/Common.kt`, `ui/Linked.kt` (Linked tabs and link dots), `ui/ToLearn.kt`, `ui/HtmlPreview.kt` |
+| Shared UI | `ui/Common.kt`, `ui/Linked.kt` (Linked tabs and link dots), `ui/ToLearn.kt`, `ui/HtmlPreview.kt`; the table in `LIFE_PROJECT.md` (Status 1.31) lists the parts to reuse |
+| Life | `ui/life/`, `life/`; see the end of `LIFE_PROJECT.md` |
+| Background work | `power/`: `Housekeeping.kt` (the one job), `Changes.kt` (what changed since), `Awake.kt` (screen on or off), `WorkLog.kt` (what the Battery page shows) |
+| Opening a page | `NavHostController.openPage(address)` for anything that comes from outside; `vm.openLife(...)` for Life |
 | Timer | `timer/` and the floating bubble in `bubble/` |
 | Kindle sync | `cloud/` (`StackDoc.kt`, `CloudSync.kt`), rules in `docs/SYNC.md` |
 | Tests | `app/src/test/java/app/focusproject/`, Robolectric |
 | Docs | `docs/`: one file per feature, plus `IDEAS.md` for saved ideas and `LIFE_PROJECT.md` for the next big project |
+
+### Rules that keep it fast and calm
+
+- **Lists:** data that can grow is read with `liveRows` (only the rows that changed are read again) and shown in lazy
+  lists with keys, one entry per row. Never one tall card with all rows in it.
+- **Statistics:** pages ask `StatsPage` and `FocusFacts`, which add up in SQL or once per change, not per frame.
+- **Nothing ticks unseen:** clocks use `rememberNow`; services stop when the screen is off. Never listen to your own
+  saved state and write into it from the same loop: that was the battery bug of 1.30 (`BatteryTest`).
+- **Cancelling is not failing:** use `quietly(...)` or `unlessCancelled()` where a coroutine catches everything.
+- **Colours:** containers can be dark in the light theme. Put `on...` ink on them, or use `colorScheme.marker`.
 
 ### Compiler gotchas seen before
 
@@ -131,6 +176,8 @@ Other facts:
 - **Icons:** some icons, like `Icons.Outlined.Close`, need an explicit import. If one won't resolve, use
   `Icons.Outlined.Clear`.
 - **Pager:** use `androidx.compose.foundation.pager.HorizontalPager` with `rememberPagerState { 2 }`.
+- **`return@key`** inside `key(...) { }` compiles but leaves an illegal call that fails on a phone. `CompiledCodeTest`
+  looks for it.
 - **Old tests:** when behaviour changes on purpose, update the old tests that encoded the old behaviour.
 
 ## 6. Tools and services
@@ -155,15 +202,13 @@ Other facts:
 ## 7. Where things stand
 
 - **1.32.0, the Russian project:** Rus Reader in a module of its own, on branch `claude/vigilant-mendel-halswb`, built on
-  `claude/busy-ride-gyfs9w`. Read `docs/RUSSIAN_PROJECT.md` and `docs/RELEASE_1_32.md`. Its versionCode is **38** on
-  purpose: 1.31.0 (code 39, pull request #6) is a second version of Life with database 18, which this line (17) cannot
-  open. Once the owner has chosen one of the two, bring them together and go past 39.
-- **Latest release:** 1.30.0 (versionCode 38), Life rebuilt. See `docs/RELEASE_1_30.md` and the end of
-  `docs/LIFE_PROJECT.md`.
-- **Branch:** that session could push only to `claude/busy-ride-gyfs9w`. Its pull request goes into
-  `claude/vibrant-newton-eni1lp`. If it is not merged yet, start from `claude/busy-ride-gyfs9w`.
-- **Faster tests:** add `-PtestForks=3`. The Life walk-through is run on its own (command in the release notes);
-  it saves a picture of every page, so look at them after changing a Life screen.
+  1.31.0 of `claude/busy-ride-gyfs9w`. Read `docs/RUSSIAN_PROJECT.md` and `docs/RELEASE_1_32.md`. Its versionCode is
+  still **39**, so 1.31.0 and 1.32.0 can be put over each other. Another build called 1.31.0 (pull request #6, from
+  `claude/inspiring-galileo-0iz6b1`) has database 18, which this line (17) cannot open: do not install over it.
+- **Latest release:** 1.31.0 (versionCode 39). See `docs/RELEASE_1_31.md` and the end of `docs/LIFE_PROJECT.md`.
+- **Branch:** the sessions that made 1.30 and 1.31 could push only to `claude/busy-ride-gyfs9w`. Its pull request (#5)
+  goes into `claude/vibrant-newton-eni1lp`. If it is not merged yet, start from `claude/busy-ride-gyfs9w`.
 - **Simulator limit:** at phone sizes Robolectric never settles on a Material dialog that holds a text field, even
   an empty one outside this app. Tests that type in dialogs use the default small screen.
+- **Not built yet:** encryption of journal and money rows, Kindle highlight sync.
 - **Saved ideas:** `docs/IDEAS.md`.

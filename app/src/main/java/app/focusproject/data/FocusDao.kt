@@ -206,6 +206,12 @@ interface FocusDao {
 
     @Query("SELECT taskId, COUNT(*) AS n FROM notes WHERE deletedAt IS NULL AND taskId IS NOT NULL GROUP BY taskId")
     fun observeNoteCounts(): Flow<List<NoteCount>>
+    @Query("SELECT taskId, COUNT(*) AS n FROM notes WHERE deletedAt IS NULL AND taskId IS NOT NULL GROUP BY taskId") suspend fun noteCounts(): List<NoteCount>
+
+    // Everything filed under a task, deleted things too: it all moves with the task.
+    @Query("SELECT * FROM notes WHERE taskId = :taskId") suspend fun everyNoteOfTask(taskId: String): List<Note>
+    @Query("SELECT * FROM decks WHERE taskId = :taskId") suspend fun everyDeckOfTask(taskId: String): List<Deck>
+    @Query("SELECT * FROM cards WHERE taskId = :taskId") suspend fun everyCardOfTask(taskId: String): List<Card>
 
     // ---------- time per task ----------
     @Query("SELECT taskId, SUM(focusMs) AS focusMs, COUNT(*) AS sessions FROM sessions WHERE deletedAt IS NULL GROUP BY taskId")
@@ -338,6 +344,20 @@ interface FocusDao {
     @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND (instr(body, '@') > 0 OR instr(title, '@') > 0)") suspend fun notesNaming(): List<Note>
     @Query("SELECT * FROM tasks WHERE deletedAt IS NULL AND (instr(title, '@') > 0 OR instr(notes, '@') > 0)") suspend fun tasksNaming(): List<TaskItem>
     @Query("SELECT * FROM event_log ORDER BY id") suspend fun allEvents(): List<EventLog>
+    // Only what is in the recycle bin: a handful of rows, whatever the size of the rest.
+    @Query("SELECT * FROM notes WHERE deletedAt IS NOT NULL") suspend fun deletedNotes(): List<Note>
+    @Query("SELECT * FROM cards WHERE deletedAt IS NOT NULL") suspend fun deletedCards(): List<Card>
+    @Query("SELECT * FROM sessions WHERE deletedAt IS NOT NULL") suspend fun deletedSessions(): List<Session>
+    @Query("SELECT * FROM subtasks WHERE deletedAt IS NOT NULL") suspend fun deletedSubtasks(): List<Subtask>
+    /** Stretches taken out of a session that is still there; the others come back with their session. */
+    @Query("SELECT g.* FROM segments g JOIN sessions s ON s.id = g.sessionId WHERE g.deletedAt IS NOT NULL AND s.deletedAt IS NULL") suspend fun deletedSegments(): List<Segment>
+
+    // What went together with something, to put it back with it. The everyday queries leave deleted rows out.
+    @Query("SELECT * FROM tasks WHERE habitId = :id AND deletedAt IS NOT NULL") suspend fun deletedTasksOf(id: String): List<TaskItem>
+    @Query("SELECT * FROM cards WHERE deckId = :id AND deletedAt IS NOT NULL") suspend fun deletedCardsOf(id: String): List<Card>
+    @Query("SELECT * FROM cards WHERE reverseOf = :id AND deletedAt IS NOT NULL") suspend fun deletedReversesOf(id: String): List<Card>
+    @Query("SELECT * FROM segments WHERE sessionId = :id AND deletedAt IS NOT NULL") suspend fun deletedSegmentsOf(id: String): List<Segment>
+
     @Query("SELECT * FROM event_log WHERE command LIKE 'delete%' OR command = 'cloudApply' OR command = 'syncPush' OR command = 'restore' ORDER BY id DESC LIMIT 3000")
     suspend fun deletionEvents(): List<EventLog>
     @Query("SELECT * FROM event_log WHERE id > :afterId ORDER BY id LIMIT :limit") suspend fun eventsAfter(afterId: Long, limit: Int): List<EventLog>

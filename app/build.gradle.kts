@@ -14,9 +14,9 @@ android {
         applicationId = "app.focusproject"
         minSdk = 26
         targetSdk = 36
-        // 38 on purpose, as 1.30.0: 1.31.0 (39, pull request #6) has a newer database this build cannot open, and Android
-        // refuses to put a lower code over it. Go past 39 only once the two lines of work are one.
-        versionCode = 38
+        // The same code as 1.31.0 on purpose, so either can be put over the other: they share a database. The other build called
+        // 1.31.0 (pull request #6) has a newer one, which this app cannot open; with an equal code that build can be put back.
+        versionCode = 39
         versionName = "1.32.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
