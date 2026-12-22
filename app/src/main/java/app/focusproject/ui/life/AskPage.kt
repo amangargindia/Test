@@ -72,11 +72,18 @@ fun AskPage(vm: AppViewModel, ln: LifeNav, start: String) {
                 val who = w.people.firstOrNull()?.title; val ideas = listOfNotNull("What did I spend on food last month?", who?.let { "When did I last meet $it?" }, "What made my best days good?", "How much did I waste this month?", "What was I worried about last week?", w.items.firstOrNull { it.kind == LifeKind.BADHABIT }?.let { "What triggers ${it.title.lowercase()}?" })
                 Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { ideas.forEach { i -> Pill(i, false, Icons.Outlined.AutoAwesome) { if (ai.ready) ask(i) else q = i } } }
             } }
-            if (found.isNotEmpty()) item { LCard { CardHead("Found", Icons.Outlined.Search); found.forEach { h -> Line(h.chunk.title, h.chunk.text.replace('\n', ' ').take(170), kindIcon(h.chunk.kind), kindColor(h.chunk.kind)) { openChunk(h.chunk, ln) } } } }
+            if (found.isNotEmpty()) item { LCard { CardHead("Found", Icons.Outlined.Search); found.forEach { h -> Line(h.chunk.title, snippet(h.chunk, q), kindIcon(h.chunk.kind), kindColor(h.chunk.kind)) { openChunk(h.chunk, ln) } } } }
             else if (q.isNotBlank()) item { Text("No entry has these words" + if (ai.ready) ". Press send to ask anyway." else ".", Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Row(Modifier.navigationBarsPadding().padding(12.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) { OutlinedTextField(q, { q = it }, Modifier.weight(1f), shape = RoundedCornerShape(28.dp), maxLines = 4, placeholder = { Text("Ask or search") }, keyboardActions = KeyboardActions(onAny = { if (ai.ready) ask(q) })); if (ai.ready) { Spacer(Modifier.width(8.dp)); FilledIconButton(enabled = q.isNotBlank() && !busy, onClick = { ask(q) }, modifier = Modifier.size(52.dp)) { Icon(Icons.AutoMirrored.Outlined.Send, "Ask") } } }
     } } }
+}
+
+/** The day of a passage and the words around the first match. */
+private fun snippet(c: LifeChunk, q: String): String {
+    val body = (if ('\n' in c.text) c.text.substringAfter('\n') else c.text).replace(Regex("\\s+"), " ").trim(); val words = q.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 2 }
+    val at = words.mapNotNull { w -> body.indexOf(w, ignoreCase = true).takeIf { it >= 0 } }.minOrNull() ?: 0; val from = if (at < 60) 0 else body.lastIndexOf(' ', at - 40).coerceAtLeast(0)
+    return listOfNotNull(c.day?.let { LifeLogic.dayLabel(it) }, (if (from > 0) "..." else "") + body.drop(from).trim().take(170)).joinToString("  \u00b7  ")
 }
 
 /** Opens where a passage came from. */

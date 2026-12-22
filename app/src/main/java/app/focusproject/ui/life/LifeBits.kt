@@ -98,7 +98,7 @@ fun rememberCategoryColors(w: World): Map<String, Color> {
     val cs = seriesColors()
     return remember(w.tx, w.categories, cs) {
         val sum = HashMap<String, Double>(); w.tx.forEach { t -> if (t.kind == Tx.EXPENSE && !t.excluded) w.topCategory(t)?.let { sum.merge(it.id, t.amount, Double::plus) } }
-        (sum.entries.sortedByDescending { it.value }.map { it.key }).take(cs.size).mapIndexed { i, id -> id to cs[i] }.toMap()
+        sum.entries.sortedByDescending { it.value }.map { it.key }.take(cs.size).sortedWith(compareBy({ w.categories[it]?.createdAt }, { it })).mapIndexed { i, id -> id to cs[i] }.toMap()
     }
 }
 
@@ -157,7 +157,7 @@ fun aheadOf(w: World, from: Long, days: Int): List<Ahead> {
         when (i.kind) {
             LifeKind.EVENT -> if (i.day != null && i.day in from..from + days) out += Ahead(i.day, i.at, i.title, i.at?.let { clockOf(it) + (if (i.amount > 0) ", ${LifeLogic.span((i.amount * 60_000).toLong())}" else "") } ?: "All day", i.kind, i)
             LifeKind.TASK -> if (i.day != null && !i.flag && i.day <= from + days) out += Ahead(maxOf(i.day, from), i.at?.takeIf { i.day >= from }, i.title, if (i.day < from) "Overdue since ${LifeLogic.dayLabel(i.day)}" else i.at?.let { clockOf(it) } ?: "Task", i.kind, i)
-            LifeKind.BILL -> if (i.tag != "DONE" && i.day != null && i.day <= from + days) out += Ahead(maxOf(i.day, from), null, i.title, (if (i.flag) "Income due" else "Bill due") + (if (i.day < from) " since ${LifeLogic.dayLabel(i.day)}" else "") + "  \u00b7  " + LifeLogic.money(i.amount), i.kind, i)
+            LifeKind.BILL -> if (i.tag != "DONE" && i.day != null && i.day <= from + days) out += Ahead(maxOf(i.day, from), null, i.title, (if (i.day < from) "${if (i.flag) "Income" else "Bill"} was due ${LifeLogic.dayLabel(i.day).lowercase()}" else if (i.flag) "Income due" else "Bill due") + "  \u00b7  " + LifeLogic.money(i.amount), i.kind, i)
             LifeKind.SUBSCRIPTION -> if (LifeLogic.subLive(i) && i.day != null && i.day in from..from + days) out += Ahead(i.day, null, i.title, (if (i.amount2.toInt() == Sub.TRIAL) "Trial ends" else "Renews") + "  \u00b7  " + LifeLogic.money(i.amount), i.kind, i)
             LifeKind.PERSON -> LifeLogic.nextBirthday(i, LocalDate.ofEpochDay(from))?.let { (d, age) -> if (d.toEpochDay() <= from + days) out += Ahead(d.toEpochDay(), null, i.title + "'s birthday", age?.let { "Turns $it" } ?: "Birthday", i.kind, i) }
             LifeKind.GOAL -> if (!i.flag && i.day != null && i.day in from..from + days) out += Ahead(i.day, null, i.title, "Goal due", i.kind, i)
@@ -169,7 +169,7 @@ fun aheadOf(w: World, from: Long, days: Int): List<Ahead> {
 @Composable
 fun AheadRow(a: Ahead, vm: AppViewModel, ln: LifeNav, showDay: Boolean = true) {
     val i = a.item
-    Line(a.title, (if (showDay) LifeLogic.dayLabel(a.day) + "  \u00b7  " else "") + a.sub, if (i.kind == LifeKind.PERSON) Icons.Outlined.Cake else kindIcon(a.kind), if (i.kind == LifeKind.EVENT) Color(TimeBlocks.EVENT_COLORS[(i.tag.toIntOrNull() ?: 0).mod(TimeBlocks.EVENT_COLORS.size)]) else kindColor(a.kind),
+    Line(a.title, (if (showDay) (if (a.sub.startsWith("Overdue") || " was due " in a.sub) "" else LifeLogic.dayLabel(a.day) + "  \u00b7  ") else "") + a.sub, if (i.kind == LifeKind.PERSON) Icons.Outlined.Cake else kindIcon(a.kind), if (i.kind == LifeKind.EVENT) Color(TimeBlocks.EVENT_COLORS[(i.tag.toIntOrNull() ?: 0).mod(TimeBlocks.EVENT_COLORS.size)]) else kindColor(a.kind),
         lead = if (i.kind == LifeKind.TASK) ({ TickBox(i, vm) }) else if (i.kind == LifeKind.PERSON) ({ Avatar(i.title, i.ref, 40.dp) }) else null,
         end = if (i.kind == LifeKind.BILL) ({ TextButton(onClick = { vm.run { vm.app.life.payBill(i); vm.toast("${i.title}: ${if (i.flag) "received" else "paid"} ${LifeLogic.money(i.amount)}") } }) { Text(if (i.flag) "Received" else "Pay") } }) else null,
         onClick = { if (i.kind == LifeKind.PERSON) ln.person(i.id) else ln.edit(i.id) })

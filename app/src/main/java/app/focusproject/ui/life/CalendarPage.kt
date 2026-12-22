@@ -77,7 +77,7 @@ private fun allDayOf(w: World, day: Long): List<AllDay> {
         } }
         w.tasks.values.filter { it.deletedAt == null && it.dueDate != null && World.epochDay(it.dueDate) == day }.forEach { t -> out += AllDay(t.title, if (t.status == TaskStatus.DONE) Icons.Outlined.TaskAlt else Icons.Outlined.School, study, { it.openMain("task/${t.id}") }, t.status == TaskStatus.DONE) }
         val tx = w.txByDay[day].orEmpty(); val spent = tx.filter { it.kind == Tx.EXPENSE }.sumOf { it.amount }; val got = tx.filter { it.kind == Tx.INCOME }.sumOf { it.amount }
-        if (spent > 0) out += AllDay("Spent ${LifeLogic.money(spent)}", Icons.Outlined.Payments, money, { it.day(day) }); if (got > 0) out += AllDay("Received ${LifeLogic.money(got)}", Icons.Outlined.South, money, { it.day(day) })
+        if (spent > 0) out += AllDay("${LifeLogic.money(-spent)}", Icons.Outlined.Payments, money, { it.day(day) }); if (got > 0) out += AllDay("+${LifeLogic.money(got)}", Icons.Outlined.South, money, { it.day(day) })
         out
     }
 }
@@ -137,7 +137,7 @@ fun DayColumn(w: World, day: Long, now: Long, hour: Dp, roomy: Boolean, modifier
     val c = MaterialTheme.colorScheme; val off = w.off[LocalDate.ofEpochDay(day)] != null; val placed = remember(w, day, now / 60_000) { TimeBlocks.place(blocksOf(w, day, now), startOf(day), if (roomy) 22f else 16f) }; val line = c.outlineVariant.copy(alpha = 0.5f); val tint = c.tertiary.copy(alpha = 0.07f); val px = with(LocalDensity.current) { hour.toPx() }
     BoxWithConstraints(modifier.height(hour * (toHour - fromHour)).padding(horizontal = 1.dp).drawBehind { if (off) drawRect(tint); (0..(toHour - fromHour)).forEach { h -> drawLine(line, Offset(0f, px * h), Offset(size.width, px * h), 1f) } }
         .let { if (tapToAdd) it.semantics { contentDescription = "Tap an empty time to add an event" }.pointerInput(day) { detectTapGestures { o -> ln.create(LifeKind.EVENT, day, (fromHour * 60 + (o.y / px * 60).toInt()) / 30 * 30) } } else it }) {
-        placed.filter { it.bottom > fromHour * 60 && it.top < toHour * 60 }.forEach { p -> val b = p.block; val cw = maxWidth / p.lanes; val top = (p.top - fromHour * 60).coerceAtLeast(0f); val len = p.bottom - fromHour * 60 - top; val color = Color(b.color); val soft = b.kind == LifeKind.EVENT || b.kind == LifeKind.TASK
+        placed.filter { it.bottom > fromHour * 60 && it.top < toHour * 60 }.forEach { p -> val b = p.block; val cw = maxWidth / p.lanes; val top = (p.top - fromHour * 60).coerceAtLeast(0f); val len = p.bottom - fromHour * 60 - top; val color = Color(b.color); val soft = b.kind == LifeKind.EVENT || b.kind == LifeKind.TASK || TimeBlocks.isSleep(b.title)
             val h = hour * (len / 60f)
             Box(Modifier.offset(cw * p.lane, hour * (top / 60f)).size(cw, h).padding(1.dp).clip(RoundedCornerShape(if (roomy) 12.dp else 6.dp)).background(c.surfaceContainerLow).background(color.copy(alpha = if (soft) 0.26f else 0.85f)).let { if (b.kind == LifeKind.TIMING) it.border(2.dp, color, RoundedCornerShape(12.dp)) else it }
                 .clickable(onClickLabel = "Open ${b.title}") { openBlock(b, ln) }) {
@@ -145,8 +145,10 @@ fun DayColumn(w: World, day: Long, now: Long, hour: Dp, roomy: Boolean, modifier
                 val ink = if (soft) c.onSurface else onColor(color)
                 Column(Modifier.padding(start = if (soft) (if (roomy) 13.dp else 5.dp) else if (roomy) 10.dp else 3.dp, end = 3.dp, top = if (h > 30.dp && roomy) 5.dp else 0.dp)) {
                     if (roomy) { Text(b.title + if (h < 40.dp) "   " + LifeLogic.span(b.activeMs) else "", style = MaterialTheme.typography.labelLarge, color = ink, maxLines = if (h > 70.dp) 2 else 1, overflow = TextOverflow.Ellipsis); if (h >= 40.dp) Text(listOf("${clockOf(b.start)} to ${if (b.kind == LifeKind.TIMING) "now" else clockOf(b.end)}", LifeLogic.span(b.activeMs), b.sub).filter { it.isNotBlank() }.joinToString("  \u00b7  "), style = MaterialTheme.typography.labelSmall, color = ink.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    else if (h > 14.dp) Text(b.title, fontSize = 9.sp, lineHeight = 10.sp, color = ink, maxLines = (h / 11.dp).toInt().coerceIn(1, 6), overflow = TextOverflow.Ellipsis)
+                    else if (h > 14.dp) Text(b.title, fontSize = 9.sp, lineHeight = 10.sp, letterSpacing = 0.sp, color = ink, maxLines = (h / 11.dp).toInt().coerceIn(1, 6), overflow = TextOverflow.Ellipsis)
                 }
+                // A block taller than the screen says what it is at its end too.
+                if (h > 260.dp) Text(b.title + if (roomy) "   " + LifeLogic.span(b.activeMs) else "", Modifier.align(Alignment.BottomStart).padding(if (roomy) 13.dp else 5.dp, 4.dp), style = if (roomy) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.sp), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (day == World.epochDay(now)) { val m = (now - startOf(day)) / 60_000f - fromHour * 60; if (m in 0f..(toHour - fromHour) * 60f) Row(Modifier.offset(y = hour * (m / 60f) - 4.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(9.dp).clip(CircleShape).background(BAD)); Box(Modifier.weight(1f).height(2.dp).background(BAD)) } }

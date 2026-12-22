@@ -74,6 +74,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
@@ -122,7 +124,7 @@ private val SERIES_DARK = listOf(0xFF338CED, 0xFFE76624, 0xFF00A888, 0xFFD28E05,
 val GOOD = Color(0xFF0AAC23); val WARN = Color(0xFFFBB315); val BAD = Color(0xFFDC3C3D)
 
 /** From low to high: cool to warm, with a neutral middle. Used for moods, always next to a face or a word. */
-@Composable fun moodColor(m: Int): Color = when (m) { 1 -> Color(0xFF257DE0); 2 -> Color(0xFF84B9F3); 3 -> MaterialTheme.colorScheme.outline; 4 -> Color(0xFFF9B27F); 5 -> Color(0xFFF47230); else -> MaterialTheme.colorScheme.surfaceVariant }
+@Composable fun moodColor(m: Int): Color = when (m) { 1 -> Color(0xFF257DE0); 2 -> Color(0xFF84B9F3); 3 -> if (isSystemInDarkTheme()) Color(0xFF9A98A3) else Color(0xFFBDBBC6); 4 -> Color(0xFFF9B27F); 5 -> Color(0xFFF47230); else -> MaterialTheme.colorScheme.surfaceVariant }
 
 /** Gives a part of Life its own colours, derived from its one colour, for light and for dark. */
 @Composable
@@ -191,11 +193,12 @@ fun Pill(text: String, selected: Boolean, icon: ImageVector? = null, color: Colo
 }
 
 @Composable
-fun Pills(options: List<Pair<String, String>>, selected: String, modifier: Modifier = Modifier, onSelect: (String) -> Unit) {
-    Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Spacer(Modifier.width(8.dp))
-        options.forEach { (k, l) -> Pill(l, k == selected) { onSelect(k) } }
-        Spacer(Modifier.width(8.dp))
+fun Pills(options: List<Pair<String, String>>, selected: String, modifier: Modifier = Modifier, inset: Dp = 16.dp, onSelect: (String) -> Unit) {
+    val scroll = rememberScrollState(); val at = remember { androidx.compose.runtime.mutableStateMapOf<String, IntRange>() }; val m = motion()
+    // The chosen one is always in view, also when the page opens on a tab far to the right.
+    LaunchedEffect(selected, at[selected], scroll.maxValue) { at[selected]?.let { r -> val to = ((r.first + r.last) / 2 - scroll.viewportSize / 2).coerceIn(0, scroll.maxValue.takeIf { it < Int.MAX_VALUE } ?: 0); if (m == 0f) scroll.scrollTo(to) else scroll.animateScrollTo(to) } }
+    Row(modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (k, l) -> Box(Modifier.onPlaced { c -> val x = c.positionInParent().x.toInt(); val r = x..x + c.size.width; if (at[k] != r) at[k] = r }) { Pill(l, k == selected) { onSelect(k) } } }
     }
 }
 
@@ -312,8 +315,11 @@ fun AreaLine(values: List<Double?>, labels: (Int) -> String, format: (Double) ->
                 }
                 run = ArrayList()
             }
-            values.forEachIndexed { i, v -> if (v == null) { if (known.size > values.size / 2) flush() } else run += Offset(x(i), y(v)) }
+            // A few empty days do not break the line; a longer silence does. With gaps, every real value gets its dot.
+            var last = -1
+            values.forEachIndexed { i, v -> if (v != null) { if (last >= 0 && i - last > 4) flush(); run += Offset(x(i), y(v)); last = i } }
             flush()
+            if (known.size < values.size && values.size <= 60) values.forEachIndexed { i, v -> if (v != null && x(i) <= size.width * g) drawCircle(color, 2.5.dp.toPx(), Offset(x(i), y(v))) }
             val pick = if (at in values.indices) at else values.indexOfLast { it != null }
             values.getOrNull(pick)?.let { v -> if (at >= 0) drawLine(grid, Offset(x(pick), 0f), Offset(x(pick), size.height), 1.dp.toPx()); drawCircle(surface, 6.dp.toPx(), Offset(x(pick), y(v))); drawCircle(color, 4.dp.toPx(), Offset(x(pick), y(v))) }
         }

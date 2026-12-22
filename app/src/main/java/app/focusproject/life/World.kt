@@ -37,7 +37,12 @@ data class World(
     val loaded: Boolean = false,
 ) {
     val people by lazy { items.filter { it.kind == LifeKind.PERSON } }
-    val categories by lazy { items.filter { it.kind == LifeKind.CATEGORY }.associateBy { it.id } }
+    /** Categories by id, the ones used most lately first, then in the order they were made; "Other" always last. */
+    val categories: Map<String, LifeItem> by lazy {
+        val all = items.filter { it.kind == LifeKind.CATEGORY }.asReversed(); val parent = all.associate { it.id to it.ref }; val uses = HashMap<String, Int>()
+        tx.sortedByDescending { it.day }.take(300).forEach { t -> t.categoryId?.let { c -> uses.merge(c, 1, Int::plus); parent[c]?.let { uses.merge(it, 1, Int::plus) } } }
+        all.sortedWith(compareBy<LifeItem>({ it.title.startsWith("Other", true) }, { -(uses[it.id] ?: 0) }, { it.createdAt })).associateBy { it.id }
+    }
     val wallets by lazy { items.filter { it.kind == LifeKind.WALLET } }
     val byDay by lazy { items.filter { it.day != null }.groupBy { it.day!! } }
     val txByDay by lazy { tx.groupBy { it.day } }
@@ -108,9 +113,9 @@ object TimeBlocks {
                     }
                 }
                 LifeKind.TRACK -> clip(at, at + (i.amount * 60_000).toLong(), from, to)?.let { (s, e) ->
-                    out += TimeBlock(i.id, i.title, "Tracked", s, e, trackerColor(i.ref ?: i.id), LifeKind.TRACK, i)
+                    out += TimeBlock(i.id, i.title, "Tracked", s, e, trackerColor(i.ref ?: i.id, i.title), LifeKind.TRACK, i)
                 }
-                LifeKind.TIMING -> clip(at, now, from, to)?.let { (s, e) -> out += TimeBlock(i.id, i.title, "Running", s, e, trackerColor(i.ref ?: i.id), LifeKind.TIMING, i) }
+                LifeKind.TIMING -> clip(at, now, from, to)?.let { (s, e) -> out += TimeBlock(i.id, i.title, "Running", s, e, trackerColor(i.ref ?: i.id, i.title), LifeKind.TIMING, i) }
             }
         }
         return out.sortedBy { it.start }
@@ -118,7 +123,10 @@ object TimeBlocks {
 
     private fun clip(s: Long, e: Long, from: Long, to: Long): Pair<Long, Long>? = maxOf(s, from).let { a -> minOf(e, to).let { b -> if (b > a) a to b else null } }
 
-    fun trackerColor(id: String): Int = EVENT_COLORS[Math.floorMod(id.hashCode(), EVENT_COLORS.size)]
+    /** A tracker's own colour. Sleep fills a third of every day, so it is a quiet one, and no tracker is red, which means trouble elsewhere. */
+    fun trackerColor(id: String, title: String = ""): Int = if (isSleep(title)) SLEEP else EVENT_COLORS[Math.floorMod(id.hashCode(), EVENT_COLORS.size - 1)]
+    fun isSleep(title: String) = Regex("\\b(sleep|slept|nap)\\b", RegexOption.IGNORE_CASE).containsMatchIn(title)
+    const val SLEEP = 0xFF7C86B8.toInt()
 
     /**
      * Lays out one day. Lanes come from real times only: two blocks sit side by side only if they really ran at the

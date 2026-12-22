@@ -150,7 +150,7 @@ private fun LazyListScope.moods(w: World, ln: LifeNav, year: Int, onYear: (Int) 
             (1..12).forEach { m -> val date = runCatching { LocalDate.of(year, m, d) }.getOrNull(); val e = date?.toEpochDay(); val mood = by[e] ?: 0; val off = date?.let { w.off[it] } != null
                 Box(Modifier.weight(1f).fillMaxHeight().padding(1.dp).clip(RoundedCornerShape(4.dp)).background(when { e == null -> Color.Transparent; mood > 0 -> moodColor(mood); e > today -> MaterialTheme.colorScheme.surfaceContainer; else -> MaterialTheme.colorScheme.surfaceContainerHighest }).let { if (e != null && e <= today) it.clickable(onClickLabel = "$date ${LifeLogic.moodWords[mood]}") { ln.day(e) } else it }, Alignment.Center) { if (off) Box(Modifier.size(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))) } }
         } }
-        Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) { (1..5).forEach { m -> Key(LifeLogic.moodWords[m] + " " + by.values.count { it == m }, moodColor(m)) }; if (w.off.keys.any { it.year == year }) Key("Off day", MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)) }
+        FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { (1..5).forEach { m -> Key(LifeLogic.moodWords[m] + " " + by.values.count { it == m }, moodColor(m)) }; if (w.off.keys.any { it.year == year }) Key("Off day", MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)) }
     } }
     if (by.size >= 5) item(key = "what") { Links(w, by) }
     else item(key = "few") { EmptyState(Icons.Outlined.Mood, "Colour in your year", "Tap a face on the front page each day. After a few days this page shows what your good days have in common.") }
@@ -246,7 +246,7 @@ private fun LazyListScope.books(vm: AppViewModel, w: World, ln: LifeNav) {
     listOf("READING" to "Reading now", "TO_READ" to "To read", "DONE" to "Finished").forEach { (st, label) -> val l = all.filter { it.tag == st }; if (l.isNotEmpty()) item(key = st) { Column {
         Label("$label  ${l.size}", Modifier.padding(start = 24.dp, top = 12.dp))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(16.dp, 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { l.sortedByDescending { it.updatedAt }.forEach { b -> Column(Modifier.width(116.dp).press { ln.edit(b.id) }) { Cover(b); Text(b.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis); val n = w.items.count { it.kind == LifeKind.QUOTE && it.ref == b.id }; val s = listOfNotNull(if (b.amount > 0) "${b.amount.toInt()} of 5" else null, if (n > 0) "$n quote${if (n == 1) "" else "s"}" else null).joinToString(", "); if (s.isNotBlank()) Text(s, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (st != "DONE") TextButton(onClick = { vm.run { vm.app.life.put(b.copy(tag = if (st == "READING") "DONE" else "READING", at = if (st == "READING") System.currentTimeMillis() else b.at)) } }, contentPadding = PaddingValues(0.dp)) { Text(if (st == "READING") "Finished" else "Start") } } } }
+            if (st != "DONE") TextButton(onClick = { vm.run { vm.app.life.put(b.copy(tag = if (st == "READING") "DONE" else "READING", at = if (st == "READING") System.currentTimeMillis() else b.at)) } }, contentPadding = PaddingValues(0.dp)) { Text(if (st == "READING") "Mark finished" else "Start reading") } } } }
     } } }
 }
 
@@ -255,7 +255,7 @@ private fun LazyListScope.books(vm: AppViewModel, w: World, ln: LifeNav) {
 private fun Cover(b: LifeItem) {
     val c = seriesColors().let { it[Math.floorMod(b.title.hashCode(), it.size)] }
     Box(Modifier.fillMaxWidth().height(166.dp).clip(RoundedCornerShape(6.dp, 14.dp, 14.dp, 6.dp)).background(Brush.horizontalGradient(0f to c.copy(alpha = 0.7f), 0.07f to c.copy(alpha = 0.7f), 0.08f to c, 1f to c)).padding(18.dp, 14.dp, 10.dp, 12.dp)) {
-        Text(b.title, fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 19.sp, color = onColor(c), maxLines = 5, overflow = TextOverflow.Ellipsis); Text(b.extra, Modifier.align(Alignment.BottomStart), style = MaterialTheme.typography.labelSmall, color = onColor(c), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(b.title, fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = if (b.title.split(' ').any { it.length > 9 }) 12.sp else 15.sp, lineHeight = 18.sp, letterSpacing = 0.sp, color = onColor(c), maxLines = 5, overflow = TextOverflow.Ellipsis); Text(b.extra, Modifier.align(Alignment.BottomStart), style = MaterialTheme.typography.labelSmall, color = onColor(c), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

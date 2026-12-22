@@ -42,11 +42,11 @@ object LifeLogic {
     fun date(day: Long): LocalDate = LocalDate.ofEpochDay(day)
 
     private val moneyFmt = DecimalFormat("#,##0.##")
-    fun money(v: Double): String = moneyFmt.format(v)
+    fun money(v: Double): String = moneyFmt.format(v).replace('-', '\u2212')
 
     /** "1,200", "1200.50", "Rs 450" and "450 rupees" all read as a number; null when there is none. */
     fun parseAmount(s: String): Double? {
-        val m = Regex("""-?\d[\d,]*\.?\d*|-?\.\d+""").find(s.replace(" ", "")) ?: return null
+        val m = Regex("""-?\d[\d,]*\.?\d*|-?\.\d+""").find(s.replace(" ", "").replace('\u2212', '-')) ?: return null
         return m.value.replace(",", "").toDoubleOrNull()
     }
 
@@ -123,6 +123,9 @@ object LifeLogic {
     }
 
     /** "2 h 05 min", "45 min". */
+    /** As [span], but without the minutes once they no longer matter, for small tiles. */
+    fun shortSpan(ms: Long): String = if (ms >= 36_000_000L) "${(ms + 1_800_000L) / 3_600_000L} h" else span(ms)
+
     fun span(ms: Long): String { val m = ms / 60_000; return if (m >= 60) "${m / 60} h" + (if (m % 60 > 0) " ${m % 60} min" else "") else "$m min" }
 
     /** The value of a day for a tracker: its last entry for a scale or yes/no, else the sum. */

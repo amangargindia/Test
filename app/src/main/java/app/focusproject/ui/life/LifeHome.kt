@@ -75,7 +75,7 @@ fun LifeHome(vm: AppViewModel, ln: LifeNav) {
     var menu by remember { mutableStateOf(false) }; var bells by remember { mutableStateOf(false) }; var offAsk by remember { mutableStateOf(false) }; var offEnd by remember { mutableStateOf(false) }
     val hour = LocalTime.now().hour
     val greeting = when { hour < 5 -> "Still up?"; hour < 12 -> "Good morning"; hour < 17 -> "Good afternoon"; else -> "Good evening" }
-    LifePage(Sec.TODAY, greeting, ln, root = true, subtitle = app.focusproject.life.LifeDocs.date(today), actions = {
+    LifePage(Sec.TODAY, greeting, ln, root = true, subtitle = LocalDate.now().let { "${it.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())} ${it.dayOfMonth} ${it.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())}" }, actions = {
         IconButton(onClick = { ln.go("life/ask") }) { Icon(Icons.Outlined.Search, "Search or ask your life") }
         IconButton(onClick = { ln.go("life/report") }) { Icon(Icons.Outlined.BarChart, "Report") }
         IconButton(onClick = { bells = true }) { Icon(Icons.Outlined.Notifications, "Reminders") }
@@ -275,8 +275,8 @@ fun RemindersSheet(vm: AppViewModel, onDismiss: () -> Unit) {
     var morning by remember { mutableStateOf(prefs.lifeReminderHour) }; var evening by remember { mutableStateOf(prefs.lifeEveningHour) }
     LifeSheet("Reminders", onDismiss) {
         Text("Morning: bills, renewals, birthdays and tasks of the day", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Pills(listOf(-1, 6, 7, 8, 9, 10).map { it.toString() to if (it < 0) "Off" else "$it:00" }, morning.toString()) { morning = it.toInt(); prefs.lifeReminderHour = morning; LifeReminderService.schedule(ctx) }
+        Pills(listOf(-1, 6, 7, 8, 9, 10).map { it.toString() to if (it < 0) "Off" else "$it:00" }, morning.toString(), inset = 0.dp) { morning = it.toInt(); prefs.lifeReminderHour = morning; LifeReminderService.schedule(ctx) }
         Text("Evening: journal, trackers and war mode", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Pills(listOf(-1, 19, 20, 21, 22, 23).map { it.toString() to if (it < 0) "Off" else "$it:00" }, evening.toString()) { evening = it.toInt(); prefs.lifeEveningHour = evening; LifeReminderService.schedule(ctx) }
+        Pills(listOf(-1, 19, 20, 21, 22, 23).map { it.toString() to if (it < 0) "Off" else "$it:00" }, evening.toString(), inset = 0.dp) { evening = it.toInt(); prefs.lifeEveningHour = evening; LifeReminderService.schedule(ctx) }
     }
 }

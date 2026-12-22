@@ -278,10 +278,13 @@ fun LazyListScope.dayView(vm: AppViewModel, w: World, f: DayFacts, ln: LifeNav, 
             Counting(f.focusMs / 60000.0, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)) { LifeLogic.span((it * 60_000).toLong()) }
             Text(if (f.sessions > 0) "studied in ${f.sessions} session${if (f.sessions == 1) "" else "s"}" else "studied", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Stat(LifeLogic.money(f.spent), "spent", Modifier.weight(1f), Icons.Outlined.Payments, Sec.MONEY.color()); Stat("${f.reviews}", "cards" + (f.recall?.let { ", $it% kept" } ?: ""), Modifier.weight(1f), Icons.Outlined.Style, Sec.QUOTES.color()); Stat("${f.studyDone.size + f.tasks.count { it.flag }}", "tasks done", Modifier.weight(1f), Icons.Outlined.TaskAlt, Sec.CALENDAR.color()) }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Stat("${f.events.size}", if (f.events.size == 1) "event" else "events", Modifier.weight(1f), Icons.Outlined.Event, Sec.CALENDAR.color()); Stat("${f.quotes.size}", if (f.quotes.size == 1) "quote added" else "quotes added", Modifier.weight(1f), Icons.Outlined.FormatQuote, Sec.QUOTES.color()); Stat("${f.people.size}", if (f.people.size == 1) "person" else "people", Modifier.weight(1f), Icons.Outlined.People, Sec.PEOPLE.color()) }
+        // The report has these numbers in its head already.
+        if (!report) {
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Stat(LifeLogic.money(f.spent), "spent", Modifier.weight(1f), Icons.Outlined.Payments, Sec.MONEY.color()); Stat("${f.reviews}", "cards" + (f.recall?.let { ", $it% kept" } ?: ""), Modifier.weight(1f), Icons.Outlined.Style, Sec.QUOTES.color()); Stat("${f.studyDone.size + f.tasks.count { it.flag }}", "tasks done", Modifier.weight(1f), Icons.Outlined.TaskAlt, Sec.CALENDAR.color()) }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Stat("${f.events.size}", if (f.events.size == 1) "event" else "events", Modifier.weight(1f), Icons.Outlined.Event, Sec.CALENDAR.color()); Stat("${f.quotes.size}", if (f.quotes.size == 1) "quote added" else "quotes added", Modifier.weight(1f), Icons.Outlined.FormatQuote, Sec.QUOTES.color()); Stat("${f.people.size}", if (f.people.size == 1) "person" else "people", Modifier.weight(1f), Icons.Outlined.People, Sec.PEOPLE.color()) }
+        }
     } }
     if (report || LifeLogic.today() >= f.day) item(key = "story") { val ai = remember { LifeAi(vm.app) }; if (!f.empty) AiCard("The story of the day", "Tell me my day", vm, f.day, "story:${f.day}:${f.day}") { ai.story(w, f.day, f.day, it) } }
     f.birthdays.forEach { p -> item(key = "bd${p.id}") { LCard(color = Sec.PEOPLE.color().copy(alpha = 0.16f), onClick = { ln.person(p.id) }) { Line("${p.title}'s birthday", LifeLogic.birthday(p)?.third?.let { y -> "Turns ${LocalDate.ofEpochDay(f.day).year - y}" } ?: "Say something kind", lead = { Avatar(p.title, p.ref, 48.dp) }, end = { Icon(Icons.Outlined.Cake, null, tint = Sec.PEOPLE.color()) }) } } }

@@ -312,7 +312,7 @@ private fun RepaySheet(vm: AppViewModel, w: World, d: LifeItem, onDismiss: () ->
     LifeTheme(Sec.MONEY) { LifeSheet(if (d.tag == "OWE") "Pay ${d.title} back" else "${d.title} paid you back", onDismiss) {
         Text("Still open: ${LifeLogic.money(open)}")
         OutlinedTextField(amount, { amount = it }, Modifier.fillMaxWidth(), label = { Text("Amount") }, singleLine = true)
-        if (w.wallets.size > 1) Pills(w.wallets.map { it.id to it.title }, wal) { wal = it }
+        if (w.wallets.size > 1) Pills(w.wallets.map { it.id to it.title }, wal, inset = 0.dp) { wal = it }
         Button(enabled = a != null && a > 0 && wal.isNotBlank(), modifier = Modifier.fillMaxWidth(), onClick = { vm.run { vm.app.life.let { l -> l.putTx(MoneyTx(kind = if (d.tag == "OWE") Tx.EXPENSE else Tx.INCOME, walletId = wal, amount = a!!, day = LifeLogic.today(), note = "Repayment ${d.title}", person = d.title, debtId = d.id)); if (open - a <= 0.005) l.put(d.copy(flag = true)) } }; onDismiss() }) { Text("Save") }
     } }
 }

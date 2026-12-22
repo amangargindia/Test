@@ -187,7 +187,7 @@ fun PageTop(title: String, ln: LifeNav, root: Boolean = false, subtitle: String?
         if (root) IconButton(onClick = ln.close) { Icon(Icons.Outlined.KeyboardArrowDown, "Close Life", Modifier.size(30.dp)) }
         else IconButton(onClick = { ln.back() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
         Column(Modifier.weight(1f).padding(start = 4.dp)) {
-            Text(title, style = if (root) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = if (root && subtitle == null) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         actions()

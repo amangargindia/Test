@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,7 +63,7 @@ fun HabitsPage(vm: AppViewModel, ln: LifeNav, start: String) {
     val w by vm.app.life.world.collectAsState(); var tab by rememberSaveable { mutableStateOf(start) }; val now = rememberNow(if (w.items.any { it.kind == LifeKind.TIMING }) 1000 else 30_000); val today = LifeLogic.today()
     val add: Pair<String, () -> Unit> = when (tab) { "war" -> "New war" to { ln.create(LifeKind.BADHABIT) }; "goals" -> "Goal" to { ln.create(LifeKind.GOAL) }; else -> "Tracker" to { ln.create(LifeKind.TRACKER) } }
     LifePage(Sec.HABITS, "Habits", ln, root = true, add = add, header = { Pills(listOf("" to "Trackers", "war" to "War mode", "goals" to "Goals"), tab, Modifier.padding(vertical = 6.dp)) { tab = it } }) {
-        when (tab) { "war" -> wars(w, ln); "goals" -> goals(vm, w, ln); else -> trackers(vm, w, ln, today, now) }
+        when (tab) { "war" -> wars(vm, w, ln); "goals" -> goals(vm, w, ln); else -> trackers(vm, w, ln, today, now) }
     }
 }
 
@@ -128,7 +130,7 @@ fun LogSheet(vm: AppViewModel, t: LifeItem, startDay: Long, onDismiss: () -> Uni
     LifeTheme(Sec.HABITS) { LifeSheet(t.title, onDismiss) {
         when (t.tag) {
             "SCALE" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) { (1..10).forEach { n -> Box(Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(14.dp)).background(if (a != null && n <= a) MaterialTheme.colorScheme.primary.copy(alpha = 0.3f + 0.07f * n) else MaterialTheme.colorScheme.surfaceContainerHighest).clickable { v = "$n" }, Alignment.Center) { Text("$n", fontWeight = FontWeight.SemiBold) } } }
-            "YESNO" -> Pills(listOf("1" to "Yes", "0" to "No"), v) { v = it }
+            "YESNO" -> Pills(listOf("1" to "Yes", "0" to "No"), v, inset = 0.dp) { v = it }
             else -> { Field(v, { v = it }, if (t.tag == "DURATION") "Minutes" else "Amount" + t.extra.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty())
                 val q = if (t.tag == "DURATION") listOf(5, 15, 30, 45, 60, 90) else listOf(1, 2, 3, 5, 10); Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { q.forEach { n -> Pill(if (t.tag == "DURATION") LifeLogic.span(n * 60_000L) else "$n", v == "$n") { v = "$n" } } } }
         }
@@ -162,7 +164,7 @@ fun TrackerPage(vm: AppViewModel, ln: LifeNav, id: String) {
                     else { Stat(if (v.isEmpty()) "\u2013" else fmt(v.average()), "on a usual day", Modifier.weight(1f), Icons.Outlined.Balance); Stat(v.maxOrNull()?.let { fmt(it) } ?: "\u2013", "best day", Modifier.weight(1f), Icons.Outlined.EmojiEvents) } }
             } }
         item(key = "chart") { LCard {
-            CardHead("History", Icons.Outlined.BarChart); Pills(listOf("7" to "Week", "30" to "Month", "90" to "3 months", "365" to "Year"), span, Modifier.padding(vertical = 8.dp)) { span = it }
+            CardHead("History", Icons.Outlined.BarChart); Pills(listOf("7" to "Week", "30" to "Month", "90" to "3 months", "365" to "Year"), span, Modifier.padding(vertical = 8.dp), inset = 0.dp) { span = it }
             val n = span.toInt(); val step = if (n == 365) 7 else if (n == 90) 3 else 1; val first = today - n + 1; val vals = (0 until n step step).map { k -> (0 until step).mapNotNull { byDay[first + k + it] }.let { l -> if (l.isEmpty()) 0.0 else if (mean) l.average() else l.sum() } }
             MiniBars(vals, { k -> shortDay(first + k * step) + if (step > 1) " to ${shortDay(minOf(today, first + k * step + step - 1))}" else "" }, ::fmt, height = 130.dp, highlight = vals.lastIndex, marks = if (step == 1) vals.indices.filter { w.off[LocalDate.ofEpochDay(first + it)] != null }.toSet() else emptySet(), idle = if (t.amount > 0) "Goal: ${fmt(t.amount)} a day" else "Tap a bar for its value", axis = listOf(0 to shortDay(first), vals.lastIndex to "today"))
         } }
@@ -175,15 +177,26 @@ fun TrackerPage(vm: AppViewModel, ln: LifeNav, id: String) {
 
 // ---------------------------------------------------------------------------------------------------------------- war mode
 
-private fun LazyListScope.wars(w: World, ln: LifeNav) {
+private fun LazyListScope.wars(vm: AppViewModel, w: World, ln: LifeNav) {
     val all = w.items.filter { it.kind == LifeKind.BADHABIT }.sortedBy { it.tag != "ACTIVE" }
     if (all.isEmpty()) item(key = "none") { EmptyState(Icons.Outlined.Shield, "Declare war on one habit", "Count clean days, log every urge you beat, and learn what sets you off. A slip restarts the count but never erases your best run.", "Choose the enemy") { ln.create(LifeKind.BADHABIT) } }
-    items(all, key = { it.id }) { h -> val run = LifeLogic.runDays(h); val best = LifeLogic.best(h); val on = h.tag == "ACTIVE"; val logs = w.items.filter { it.ref == h.id && (it.kind == LifeKind.WARLOG || it.kind == LifeKind.SLIP) }; val c = MaterialTheme.colorScheme
-        Surface(Modifier.fillMaxWidth().padding(16.dp, 6.dp).press { ln.go("life/war/${h.id}") }, shape = RoundedCornerShape(30.dp), color = if (on) c.primaryContainer else c.surfaceContainerLowest) { Row(Modifier.background(Brush.linearGradient(listOf(c.primary.copy(alpha = if (on) 0.26f else 0f), Color.Transparent))).padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+    items(all, key = { it.id }) { h -> val run = LifeLogic.runDays(h); val best = LifeLogic.best(h); val on = h.tag == "ACTIVE"; val logs = w.items.filter { it.ref == h.id && (it.kind == LifeKind.WARLOG || it.kind == LifeKind.SLIP) }; val c = MaterialTheme.colorScheme; var urge by remember { mutableStateOf(false) }
+        Surface(Modifier.fillMaxWidth().padding(16.dp, 6.dp).press { ln.go("life/war/${h.id}") }, shape = RoundedCornerShape(30.dp), color = if (on) c.primaryContainer else c.surfaceContainerLowest) { Column(Modifier.background(Brush.linearGradient(listOf(c.primary.copy(alpha = if (on) 0.26f else 0f), Color.Transparent))).padding(20.dp)) { Row(verticalAlignment = Alignment.CenterVertically) {
             Ring(if (on) nextMark(run).let { (a, b) -> (run - a).toFloat() / (b - a) } else 1f, size = 92.dp, stroke = 9.dp) { if (on) Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("$run", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold); Text(if (run == 1L) "day" else "days", style = MaterialTheme.typography.labelSmall) } else Icon(Icons.Outlined.EmojiEvents, "Won", Modifier.size(36.dp), tint = c.primary) }
             Column(Modifier.weight(1f).padding(start = 18.dp)) { Text(h.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold); Text(if (on) "Next mark: ${nextMark(run).second} days  \u00b7  best $best" else "Won after $best days", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant); val beaten = logs.count { it.kind == LifeKind.WARLOG && it.tag != "NOTE" }; if (beaten > 0) Text("$beaten urge${if (beaten == 1) "" else "s"} beaten", style = MaterialTheme.typography.labelLarge, color = c.primary) }
+        }
+            if (on) { Spacer(Modifier.height(14.dp)); Fortnight(logs, h); Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = { urge = true }, modifier = Modifier.weight(1f)) { Icon(Icons.Outlined.Waves, null, Modifier.size(18.dp)); Text("  I feel an urge") }; FilledTonalButton(onClick = { ln.go("life/war/${h.id}") }) { Text("Log") } } }
         } }
+        if (urge) UrgeSheet(vm, w, h) { urge = false }
     }
+}
+
+/** The last fourteen days of a war as beads: clean, an urge beaten, or a slip. */
+@Composable
+private fun Fortnight(logs: List<LifeItem>, h: LifeItem) {
+    val today = LifeLogic.today(); val born = World.epochDay(h.createdAt); val c = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { (13 downTo 0).forEach { k -> val d = today - k; val l = logs.filter { it.day == d }; val slip = l.any { it.kind == LifeKind.SLIP }; val won = l.any { it.kind == LifeKind.WARLOG && it.tag != "NOTE" }
+        Box(Modifier.size(20.dp).clip(CircleShape).background(if (slip) BAD else if (d < born) c.surface.copy(alpha = 0.4f) else c.primary.copy(alpha = if (won) 1f else 0.38f)).semantics { contentDescription = LifeLogic.dayLabel(d) + ": " + if (slip) "slip" else if (won) "urge beaten" else if (d < born) "before the war" else "clean" }, Alignment.Center) { if (slip) Icon(Icons.Outlined.Close, null, Modifier.size(13.dp), tint = Color.White) else if (won) Icon(Icons.Outlined.Check, null, Modifier.size(13.dp), tint = onColor(c.primary)) } } }
 }
 
 private val marks = listOf(0L, 1, 3, 7, 14, 21, 30, 45, 60, 90, 120, 180, 270, 365)
@@ -263,7 +276,7 @@ private fun LazyListScope.goals(vm: AppViewModel, w: World, ln: LifeNav) {
             Ring(frac, size = 84.dp, stroke = 9.dp, color = if (g.flag) GOOD else MaterialTheme.colorScheme.primary) { if (g.flag) Icon(Icons.Outlined.Check, "Done", tint = GOOD) else Text("${Math.round(frac * 100)}%", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
             Column(Modifier.weight(1f).padding(start = 16.dp)) { Text(g.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold); if (g.amount > 0) Text("${LifeLogic.money(have)} of ${LifeLogic.money(g.amount)} ${g.extra}" + if (wal != null) ", in ${wal.title}" else ""); if (!g.flag && left != null) Text(if (left < 0) "Was due ${LifeLogic.dayLabel(g.day)}" else "$left day${if (left == 1L) "" else "s"} left" + if (g.amount > have && left > 0) ", needs ${LifeLogic.money(Math.ceil((g.amount - have) / (left / 30.0).coerceAtLeast(1.0)))} a month" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-            if (!g.flag) Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp)) { if (g.amount > 0 && wal == null) FilledTonalButton(onClick = { more = true }) { Text("Add progress") }; TextButton(onClick = { vm.run { vm.app.life.put(g.copy(flag = true)); vm.toast("Goal reached") } }) { Text("Reached") }; if (ai.ready) TextButton(enabled = !busy, onClick = { busy = true; vm.run { try { steps = ai.steps(g) } finally { busy = false } } }) { Text(if (busy) "Thinking" else "First steps") } }
+            if (!g.flag) Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp)) { if (g.amount > 0 && wal == null) FilledTonalButton(onClick = { more = true }) { Text("Add progress") }; TextButton(onClick = { vm.run { vm.app.life.put(g.copy(flag = true)); vm.toast("Goal reached") } }) { Text("Mark as reached") }; if (ai.ready) TextButton(enabled = !busy, onClick = { busy = true; vm.run { try { steps = ai.steps(g) } finally { busy = false } } }) { Text(if (busy) "Thinking" else "First steps") } }
             steps.forEach { s -> Line(s, icon = Icons.Outlined.AddTask, tint = Sec.CALENDAR.color()) { vm.run { vm.app.life.put(LifeItem(kind = LifeKind.TASK, title = s, day = today, tag = "NONE")); steps = steps - s; vm.toast("Added to today's tasks") } } } }
         if (more) LifeTheme(Sec.HABITS) { LifeSheet(g.title, { more = false }) { var v by remember { mutableStateOf("") }; val a = LifeLogic.calc(v); Field(v, { v = it }, "Add ${g.extra.ifBlank { "progress" }}"); Button(enabled = a != null, onClick = { more = false; vm.run { val n = g.amount2 + a!!; vm.app.life.put(g.copy(amount2 = n, flag = g.amount > 0 && n >= g.amount)); if (n >= g.amount) vm.toast("Goal reached") } }, modifier = Modifier.fillMaxWidth()) { Text("Add") } } } }
 }
