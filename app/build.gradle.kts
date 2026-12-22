@@ -16,6 +16,7 @@ android {
         targetSdk = 36
         versionCode = 38
         versionName = "1.30.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // Phones (64-bit ARM) and the 64-bit emulator.
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -50,7 +51,9 @@ android {
             signingConfig = signingConfigs.getByName("fixed")
         }
         release {
-            isMinifyEnabled = false
+            // See proguard-rules.pro. Check a release build on a phone or emulator after adding a library.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("fixed")
         }
     }
@@ -73,6 +76,7 @@ android {
             if (project.hasProperty("lifeFlow")) it.setForkEvery(1) else it.exclude("**/LifeFlow*")
             // -PspeedTest fills a database with three years of made-up data and prints how long the heavy readers take (SpeedTest).
             if (project.hasProperty("speedTest")) it.systemProperty("speedTest", "1")
+            if (project.hasProperty("seedTo")) it.systemProperty("seedTo", project.property("seedTo").toString())
             // Robolectric downloads Android jars; use Google's Maven Central mirror.
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
             // Optional real Whisper check: -PwhisperDir=<folder with a host libfocuswhisper.so, models and jfk.wav>
@@ -156,4 +160,9 @@ dependencies {
     testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("androidx.room:room-testing:2.8.3")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+
+    // DeviceTest: what only a real Android can do (codecs, the WebView's PDF writer). Not part of the app.
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test:core-ktx:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit-ktx:1.3.0")
 }

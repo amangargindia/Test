@@ -98,7 +98,7 @@ class AppFlowTest {
         type("Name", "Russian course")
         click("Save")
         settle { dao.activeProject()?.name == "Russian course" }
-        waitText("2 projects open")
+        waitText("2 open, tap to switch")
         rule.onNodeWithContentDescription("Switch project").performClick()
         rule.waitForIdle()
         click("Board exams")

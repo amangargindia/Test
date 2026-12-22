@@ -196,11 +196,11 @@ fun AppRoot(activity: MainActivity) {
         if (!app.prefs.onboardingDone) return@LaunchedEffect
         if (r.route.startsWith("life")) vm.openLife(r.route)
         else if (r.route.startsWith("start/") && vm.repo.dao.runningSession() != null) nav.navigate(Routes.TIMER)
-        else nav.navigate(r.route) { launchSingleTop = true }
+        else if (!nav.openPage(r.route)) vm.toast(NO_PAGE)
     }
     // Life lies on top of this screen; going anywhere else on the study side puts it away.
     val lifeOpen by vm.life.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.appRoutes.collect { nav.navigate(it) { launchSingleTop = true } } }
+    LaunchedEffect(Unit) { vm.appRoutes.collect { if (!nav.openPage(it)) vm.toast(NO_PAGE) } }
     androidx.compose.runtime.DisposableEffect(nav) {
         var first = true
         val l = androidx.navigation.NavController.OnDestinationChangedListener { _, d, _ ->
@@ -383,12 +383,12 @@ internal fun AiButton(vm: AppViewModel, modifier: Modifier, edge: Boolean) {
     }
     if (edge) Surface(
         onClick = { vm.assistantOpen.value = true },
-        modifier = modifier.then(drag).size(width = 14.dp, height = 56.dp),
+        modifier = modifier.then(drag).size(width = 11.dp, height = 56.dp),  // Narrower than the 16 dp beside a page, so it never sits on words.
         shape = androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f),
     ) {
         androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.AutoAwesome, "Assistant", Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(Icons.Outlined.AutoAwesome, "Assistant", Modifier.size(10.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     } else androidx.compose.material3.SmallFloatingActionButton(
         onClick = { vm.assistantOpen.value = true },
@@ -408,6 +408,31 @@ private fun RunningBar(onBreak: Boolean, vm: AppViewModel, onClick: () -> Unit) 
                 style = MaterialTheme.typography.bodyMedium)
         }
     }
+}
+
+internal const val NO_PAGE = "That page is not there any more"
+
+/**
+ * Opens a page by its address. An address comes from outside too (a widget placed by an older version, a shortcut, a link
+ * in a note), so one that leads nowhere says so (false) instead of closing the app.
+ *
+ * Another note, day or task gets a page of its own, even when the same kind of page is on top already: reusing that one
+ * ("single top") would keep what it remembers, and so still show the first note.
+ */
+internal fun NavHostController.openPage(route: String): Boolean = try {
+    if (currentBackStackEntry?.let { e -> showsPage(e.destination.route, e.arguments, route) { e.destination.arguments[it]?.defaultValue?.toString() } } != true) navigate(route)
+    true
+} catch (e: IllegalArgumentException) { android.util.Log.w("Focus", "No page for this address", e); false }
+
+private val ARG = Regex("""\{(\w+)\}""")
+
+/** Whether the page opened from [pattern] ("task/{id}?tab={tab}") with [args] is the one that [route] asks for; [usual] is what a part has when an address leaves it out. */
+internal fun showsPage(pattern: String?, args: android.os.Bundle?, route: String, usual: (String) -> String? = { null }): Boolean {
+    if (pattern == null) return false
+    // With a scheme in front, so an id that holds a colon is not taken for one.
+    fun page(s: String) = android.net.Uri.parse("page:/$s")
+    val here = page(ARG.replace(pattern) { Regex.escapeReplacement(android.net.Uri.encode(args?.getString(it.groupValues[1]).orEmpty())) }); val to = page(route)
+    return here.path == to.path && (here.queryParameterNames + to.queryParameterNames).all { here.getQueryParameter(it).orEmpty() == (to.getQueryParameter(it) ?: usual(it)).orEmpty() }
 }
 
 fun NavHostController.backOrHome() {

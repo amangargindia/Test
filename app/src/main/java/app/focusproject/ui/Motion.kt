@@ -1,5 +1,17 @@
 package app.focusproject.ui
 
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.runtime.key
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
@@ -62,6 +74,70 @@ fun Modifier.sink(source: InteractionSource): Modifier = composed {
     val down by source.collectIsPressedAsState()
     val s by animateFloatAsState(if (down && LocalMotion.current > 0f) 0.965f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), label = "press")
     graphicsLayer { scaleX = s; scaleY = s }
+}
+
+/** Grows and shrinks smoothly when what is inside does. */
+@Composable
+fun Modifier.smooth(): Modifier { val ms = (LocalMotion.current * 480).toInt(); return if (ms == 0) this else animateContentSize(tween(ms, easing = FastOutSlowInEasing)) }
+
+/** For the entries of a lazy list with keys: a new one fades in, one that leaves fades out, and the others glide to their new places. */
+@Composable
+fun LazyItemScope.glide(): Modifier {
+    val ms = (LocalMotion.current * 520).toInt()
+    return if (ms == 0) Modifier else Modifier.animateItem(tween(ms), tween(ms, easing = FastOutSlowInEasing), tween(ms / 2))
+}
+
+/**
+ * The rows of a short list that is not lazy. A row that leaves, such as a task that was ticked off, folds up and fades
+ * instead of being gone at once; a new one unfolds.
+ */
+@Composable
+fun <T : Any> FoldingRows(items: List<T>, id: (T) -> String, row: @Composable (place: Int, item: T) -> Unit) {
+    val ms = (LocalMotion.current * 560).toInt()
+    if (ms == 0) { items.forEachIndexed { i, x -> key(id(x)) { row(i, x) } }; return }
+    val fold = remember { Fold(id) }
+    remember(items) { fold.take(items); items }
+    fold.drawn.forEachIndexed { i, x -> key(id(x)) {
+        AnimatedVisibility(fold.states.getValue(id(x)), enter = expandVertically(tween(ms, easing = FastOutSlowInEasing)) + fadeIn(tween(ms)),
+            exit = shrinkVertically(tween(ms, ms / 3, FastOutSlowInEasing)) + fadeOut(tween(ms * 2 / 3, ms / 4))) { Column { row(i, x) } }
+    } }
+}
+
+/** Whether a row was just ticked off here: it shows that at once, while it folds up. It forgets by itself, should the row stay. */
+@Composable
+fun rememberTick(id: String): MutableState<Boolean> {
+    val ticked = remember(id) { mutableStateOf(false) }
+    if (ticked.value) LaunchedEffect(id) { delay(2_000); ticked.value = false }
+    return ticked
+}
+
+/** Something that opens under its heading and closes again: it unfolds and folds up. */
+@Composable
+fun Folding(open: Boolean, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val ms = (LocalMotion.current * 520).toInt()
+    if (ms == 0) { if (open) Column(modifier, content = content); return }
+    AnimatedVisibility(open, modifier, enter = expandVertically(tween(ms, easing = FastOutSlowInEasing), Alignment.Top) + fadeIn(tween(ms, ms / 6)),
+        exit = shrinkVertically(tween(ms, easing = FastOutSlowInEasing), Alignment.Top) + fadeOut(tween(ms / 2))) { Column(content = content) }
+}
+
+/** What [FoldingRows] draws: the rows of now, and between them those that are still folding up, where they were. */
+internal class Fold<T : Any>(private val id: (T) -> String) {
+    var drawn: List<T> = emptyList(); private set
+    val states = HashMap<String, MutableTransitionState<Boolean>>()
+    private var first = true
+
+    fun take(items: List<T>) {
+        val here = items.mapTo(HashSet(), id); val next = items.toMutableList(); var before = 0
+        // Rows are walked in their old order, so one that leaves lands right after the neighbour it had.
+        drawn.forEach { x ->
+            val k = id(x); val s = states[k]
+            if (k in here) before = next.indexOfFirst { id(it) == k } + 1
+            else if (s != null && (s.currentState || !s.isIdle)) { s.targetState = false; next.add(before.coerceAtMost(next.size), x); before++ }
+            else states.remove(k)
+        }
+        items.forEach { x -> states.getOrPut(id(x)) { MutableTransitionState(first) }.targetState = true }
+        first = false; drawn = next
+    }
 }
 
 /** A number that counts up to its value when it appears and slides to a new one when it changes. */

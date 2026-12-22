@@ -334,6 +334,9 @@ interface FocusDao {
     @Query("SELECT * FROM segments WHERE deletedAt IS NULL ORDER BY startedAt") fun observeAllSegments(): Flow<List<Segment>>
     @Query("SELECT * FROM reviews") suspend fun allReviews(): List<Review>
     @Query("SELECT * FROM notes") suspend fun allNotes(): List<Note>
+    /** The notes and tasks that may name a person with @. */
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND (instr(body, '@') > 0 OR instr(title, '@') > 0)") suspend fun notesNaming(): List<Note>
+    @Query("SELECT * FROM tasks WHERE deletedAt IS NULL AND (instr(title, '@') > 0 OR instr(notes, '@') > 0)") suspend fun tasksNaming(): List<TaskItem>
     @Query("SELECT * FROM event_log ORDER BY id") suspend fun allEvents(): List<EventLog>
     @Query("SELECT * FROM event_log WHERE command LIKE 'delete%' OR command = 'cloudApply' OR command = 'syncPush' OR command = 'restore' ORDER BY id DESC LIMIT 3000")
     suspend fun deletionEvents(): List<EventLog>

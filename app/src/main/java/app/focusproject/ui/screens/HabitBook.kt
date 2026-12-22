@@ -1,5 +1,7 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.foundation.layout.Box
+import app.focusproject.ui.glide
 import androidx.compose.foundation.layout.size
 
 import androidx.compose.foundation.layout.Spacer
@@ -106,7 +108,7 @@ fun HabitBookScreen(vm: AppViewModel, nav: NavHostController, habitId: String) {
                         val done = t.status == app.focusproject.data.TaskStatus.DONE
                         if (done && !shownDoneHeader) { shownDoneHeader = true; item(key = "done-header") { SectionTitle("Completed") } }
                         item(key = t.id) {
-                            Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { nav.navigate(Routes.task(t.id, "notes")) }) {
+                            Card(glide().fillMaxWidth().padding(vertical = 3.dp).clickable { nav.navigate(Routes.task(t.id, "notes")) }) {
                                 Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Icon(if (done) Icons.Outlined.TaskAlt else Icons.Outlined.RadioButtonUnchecked, if (done) "Done" else "Open",
                                         Modifier.size(20.dp), tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -131,7 +133,7 @@ fun HabitBookScreen(vm: AppViewModel, nav: NavHostController, habitId: String) {
                     if (habitNotes.isEmpty()) item {
                         EmptyState(Icons.AutoMirrored.Outlined.MenuBook, "No habit notes", "Notes for the habit as a whole, not for one task, appear here.")
                     }
-                    items(habitNotes, key = { it.id }) { n -> NoteCard(n, "", null, null) { nav.navigate(Routes.note(n.id)) } }
+                    items(habitNotes, key = { it.id }) { n -> Box(glide()) { NoteCard(n, "", null, null) { nav.navigate(Routes.note(n.id)) } } }
                 }
                 else -> {
                     item {
@@ -148,7 +150,7 @@ fun HabitBookScreen(vm: AppViewModel, nav: NavHostController, habitId: String) {
                         EmptyState(Icons.Outlined.Style, "No habit flashcards", "Add cards here, or select text in a habit note and choose Make flashcard.")
                     }
                     items(cards, key = { it.id }) { c ->
-                        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { nav.navigate(Routes.card(c.deckId, c.id)) }) {
+                        Card(glide().fillMaxWidth().padding(vertical = 4.dp).clickable { nav.navigate(Routes.card(c.deckId, c.id)) }) {
                             Column(Modifier.padding(14.dp)) {
                                 c.taskId?.let { taskById[it] }?.let { Text(it.title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
                                 Text(app.focusproject.notes.Markdown.plainText(c.front), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)

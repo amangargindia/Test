@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.appear
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -285,7 +286,7 @@ private fun InsightCard(i: Insight) {
         Insight.Kind.WATCH -> Icons.Outlined.ReportProblem to MaterialTheme.colorScheme.error
         Insight.Kind.NEUTRAL -> Icons.Outlined.Lightbulb to MaterialTheme.colorScheme.tertiary
     }
-    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).appear()) {
         Row(Modifier.padding(16.dp)) {
             Icon(icon, null, tint = tint)
             HGap(12)
@@ -303,7 +304,7 @@ private fun SummaryCard(r: StatsResult, previous: StatsResult?, streaks: Pair<In
         Column(Modifier.padding(16.dp)) {
             Text("Focus", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(verticalAlignment = Alignment.Bottom) {
-                Text(formatDuration(r.focusMs), style = MaterialTheme.typography.displaySmall)
+                Text(formatDuration(app.focusproject.ui.counted(r.focusMs.toDouble()).toLong()), style = MaterialTheme.typography.displaySmall)
                 previous?.takeIf { it.focusMs > 0 }?.let { p ->
                     val change = ((r.focusMs - p.focusMs) * 100 / p.focusMs).toInt()
                     HGap(12)
@@ -369,8 +370,8 @@ fun BarChart(data: List<Pair<String, Long>>, color: Color, labelEvery: Int = 1) 
 
 @Composable
 fun HBars(items: List<Triple<String, Long, Color>>, total: Long) {
-    val max = (items.maxOfOrNull { it.second } ?: 0L).coerceAtLeast(1L)
-    Card(Modifier.fillMaxWidth()) {
+    val max = (items.maxOfOrNull { it.second } ?: 0L).coerceAtLeast(1L); val grow = app.focusproject.ui.grown(items.size)
+    Card(Modifier.fillMaxWidth().appear()) {
         Column(Modifier.padding(16.dp)) {
             items.forEach { (label, ms, c) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -379,7 +380,7 @@ fun HBars(items: List<Triple<String, Long, Color>>, total: Long) {
                 }
                 Gap(4)
                 Box(Modifier.fillMaxWidth().height(8.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp))) {
-                    Box(Modifier.fillMaxWidth(ms.toFloat() / max).height(8.dp).background(c, RoundedCornerShape(4.dp)))
+                    Box(Modifier.fillMaxWidth(ms.toFloat() / max * grow).height(8.dp).background(c, RoundedCornerShape(4.dp)))
                 }
                 Gap(10)
             }
@@ -396,7 +397,7 @@ fun Heatmap(days: List<Pair<LocalDate, Long>>, color: Color, off: Set<LocalDate>
     val empty = MaterialTheme.colorScheme.surfaceVariant
     val first = days.first().first
     val offset = first.dayOfWeek.value - 1
-    val weeks = (days.size + offset + 6) / 7
+    val weeks = (days.size + offset + 6) / 7; val grow = app.focusproject.ui.grown(days.size)
     Card(Modifier.fillMaxWidth()) {
         Box(Modifier.padding(16.dp).horizontalScroll(rememberScrollState())) {
             Canvas(Modifier.width((weeks * 14).dp).height((7 * 14).dp)) {
@@ -404,7 +405,9 @@ fun Heatmap(days: List<Pair<LocalDate, Long>>, color: Color, off: Set<LocalDate>
                 days.forEachIndexed { i, (d, v) ->
                     val idx = i + offset
                     val x = (idx / 7) * step; val y = (idx % 7) * step
-                    val c = if (v == 0L) empty else color.copy(alpha = 0.25f + 0.75f * v / max)
+                    // The weeks light up one after the other.
+                    val lit = (grow * (weeks + 8) - idx / 7).div(8f).coerceIn(0f, 1f)
+                    val c = if (v == 0L) empty else color.copy(alpha = (0.25f + 0.75f * v / max) * lit)
                     drawRoundRect(if (v == 0L && d in off) offColor else c, Offset(x, y), Size(cell, cell), CornerRadius(2.dp.toPx()))
                     if (v > 0L && d in off) drawRoundRect(offColor, Offset(x + 1, y + 1), Size(cell - 2, cell - 2), CornerRadius(2.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
                 }

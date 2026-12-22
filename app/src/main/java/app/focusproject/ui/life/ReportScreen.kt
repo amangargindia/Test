@@ -1,12 +1,16 @@
 package app.focusproject.ui.life
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
+import app.focusproject.ui.webOr
+import app.focusproject.ui.SteadyClient
+import app.focusproject.ui.PAGE_TRIES
 import android.annotation.SuppressLint
 import android.content.Context
 import android.print.PdfFile
 import android.print.PrintManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -184,12 +188,13 @@ private fun Part(title: String, icon: ImageVector, tint: Color, value: String, h
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun ReportPage(html: String, background: Int) {
-    var web by remember { mutableStateOf<WebView?>(null) }
-    AndroidView(factory = { ctx -> WebView(ctx).apply {
+    var web by remember { mutableStateOf<WebView?>(null) }; var lost by remember(html) { mutableIntStateOf(0) }
+    if (lost > PAGE_TRIES) { Hint("This phone has too little free memory to show the report. Close some apps and open it again; saving it as a PDF may still work."); return }
+    key(lost) { AndroidView(factory = { c -> webOr(c) { ctx -> WebView(ctx).apply {
         setBackgroundColor(background); settings.javaScriptEnabled = false; settings.allowFileAccess = false; settings.allowContentAccess = false; settings.blockNetworkLoads = true; isVerticalScrollBarEnabled = true
-        webViewClient = object : WebViewClient() { override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true }
+        webViewClient = object : SteadyClient({ lost++ }) { override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true }
         web = this
-    } }, update = { v -> v.setBackgroundColor(background); if (v.tag != html) { v.tag = html; v.loadDataWithBaseURL(null, html, "text/html", "utf-8", null) } }, onRelease = { web = null; it.stopLoading(); it.destroy() }, modifier = Modifier.fillMaxWidth())
+    } } }, update = { v -> if (v is WebView) { v.setBackgroundColor(background); if (v.tag != html) { v.tag = html; v.loadDataWithBaseURL(null, html, "text/html", "utf-8", null) } } }, onRelease = { web = null; (it as? WebView)?.destroy() }, modifier = Modifier.fillMaxWidth()) }
     web?.let { w -> LifecycleResumeEffect(w) { w.onResume(); onPauseOrDispose { w.onPause() } } }
 }
 
@@ -200,21 +205,26 @@ private fun picture(context: Context, src: String, side: Int): String? = quietly
 /** Kept until the page is handed on, or it would be collected before it has loaded. */
 private var printing: WebView? = null
 
-private fun load(context: Context, html: String, ready: (WebView) -> Unit) {
-    val web = WebView(context); printing = web; var told = false
-    web.webViewClient = object : WebViewClient() { override fun onPageFinished(view: WebView, url: String?) { if (!told) { told = true; ready(view) } } }
+/** Lays the page out unseen. [ready] gets it once, or null when it could not be made. */
+private fun load(context: Context, html: String, ready: (WebView?) -> Unit) {
+    var told = false; fun tell(v: WebView?) { if (!told) { told = true; ready(v) } }
+    val web = try { WebView(context) } catch (e: RuntimeException) { android.util.Log.w("Focus", "No WebView", e); return tell(null) }; printing = web
+    web.webViewClient = object : SteadyClient({ tell(null) }) { override fun onPageFinished(view: WebView, url: String?) = tell(view) }
     web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
 }
 
 private fun printPage(context: Context, html: String, name: String) = load(context, html) { v ->
-    (context.getSystemService(Context.PRINT_SERVICE) as PrintManager).print(name, v.createPrintDocumentAdapter(name), PdfFile.A4); printing = null
+    if (v == null) android.widget.Toast.makeText(context, "The page could not be made ready for printing", android.widget.Toast.LENGTH_LONG).show()
+    else (context.getSystemService(Context.PRINT_SERVICE) as PrintManager).print(name, v.createPrintDocumentAdapter(name), PdfFile.A4)
+    printing = null
 }
 
 /** The page as a PDF of A4 sheets, or null when this phone does not let an app make one by itself. */
-private suspend fun pdfFile(context: Context, html: String, name: String): File? = withContext(Dispatchers.Main) {
+internal suspend fun pdfFile(context: Context, html: String, name: String, patience: Long = 90_000): File? = withContext(Dispatchers.Main) {
     val file = File(LifeExport.exports(context), "$name.pdf")
-    val good = withTimeoutOrNull(60_000) { suspendCancellableCoroutine { go -> load(context, html) { v ->
-        fun end(ok: Boolean) { printing = null; v.destroy(); if (go.isActive) go.resume(ok) }
+    val good = withTimeoutOrNull(patience) { suspendCancellableCoroutine { go -> load(context, html) { v ->
+        fun end(ok: Boolean) { printing = null; v?.destroy(); if (go.isActive) go.resume(ok) }
+        if (v == null) return@load end(false)
         try { PdfFile.write(v.createPrintDocumentAdapter(name), file) { problem -> if (problem != null) android.util.Log.w("Focus", "PDF: $problem"); end(problem == null) } } catch (e: Throwable) { android.util.Log.w("Focus", "PDF", e); end(false) }
     } } }
     file.takeIf { good == true && it.length() > 500 }

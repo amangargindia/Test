@@ -1,5 +1,8 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.many
+import androidx.compose.foundation.layout.Box
+import app.focusproject.ui.glide
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -79,8 +82,8 @@ fun TaskScreen(vm: AppViewModel, nav: NavHostController, taskId: String, initial
                     Column {
                         Text(task?.title ?: "Task", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(listOfNotNull(habit?.name, time?.focusMs?.takeIf { it > 0 }?.let { formatDuration(it) + " focused" },
-                            time?.sessions?.takeIf { it > 0 }?.let { "$it sessions" }).joinToString("  ·  "),
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            time?.sessions?.takeIf { it > 0 }?.let { many(it, "session") }).joinToString("  ·  "),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = { IconButton(onClick = { nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
@@ -125,7 +128,7 @@ fun TaskScreen(vm: AppViewModel, nav: NavHostController, taskId: String, initial
                     EmptyState(Icons.AutoMirrored.Outlined.MenuBook, "This notebook is empty",
                         "Notes here belong to ${task?.title ?: "this task"}. Write in Markdown or dictate with the microphone.")
                 }
-                items(notes, key = { it.id }) { n -> NoteCard(n, "", null, null) { nav.navigate(Routes.note(n.id)) } }
+                items(notes, key = { it.id }) { n -> Box(glide()) { NoteCard(n, "", null, null) { nav.navigate(Routes.note(n.id)) } } }
             } else TaskCardsPane(vm, nav, taskId, Modifier.fillMaxWidth())
         }
     }

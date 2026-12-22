@@ -70,7 +70,7 @@ fun TrashScreen(vm: AppViewModel, nav: NavHostController) {
                     kinds.forEach { k -> FilterChip(kind == k, { kind = k }, label = { Text("${k.label} (${all!!.count { it.kind == k }})") }) }
                 }
             }
-            if (all != null && shown.isEmpty()) item { Text("The recycle bin is empty.", Modifier.padding(vertical = 24.dp)) }
+            if (all != null && shown.isEmpty()) item { app.focusproject.ui.EmptyState(Icons.Outlined.RestoreFromTrash, "The recycle bin is empty", "What you delete comes here, and one tap puts it back.") }
             items(shown, key = { it.kind.name + it.id }) { t ->
                 Card(Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {

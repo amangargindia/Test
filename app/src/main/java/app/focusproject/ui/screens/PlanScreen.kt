@@ -1,5 +1,10 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.foundation.lazy.items
+import app.focusproject.ui.CardPiece
+import app.focusproject.ui.rememberTick
+import app.focusproject.ui.glide
+import app.focusproject.ui.LocalMotion
 import app.focusproject.data.unlessCancelled
 import app.focusproject.ui.ConfirmDelete
 import androidx.compose.foundation.clickable
@@ -151,6 +156,9 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
     var selected by remember { mutableStateOf(setOf<String>()) }
     var moving by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
+    val parts = remember(tasks, locks) { tasks.groupBy { it.habitId }.mapValues { HabitTasks(it.value, locks) } }
+    // Whose waiting and finished tasks are shown.
+    var openLocked by rememberSaveable { mutableStateOf(listOf<String>()) }; var openDone by rememberSaveable { mutableStateOf(listOf<String>()) }
     val select: (TaskItem) -> Unit = { t -> selected = if (t.id in selected) selected - t.id else selected + t.id }
 
     Scaffold(
@@ -236,31 +244,58 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
             if (habits.isEmpty()) item {
                 EmptyState(Icons.Outlined.Checklist, "No habits yet", "A habit is a category such as Mathematics. Tasks such as Class 6 go inside it.")
             }
+            // Every row is an entry of the list, so a habit with a hundred tasks costs no more than the rows on the screen.
             habits.forEachIndexed { idx, h ->
+                val p = parts[h.id] ?: HabitTasks.NONE; val shut = h.id in collapsed; val color = h.color.asColor()
+                val canStart = running == null && selected.isEmpty()
+                // The "Reviewing flashcards" habit has no tasks: its time is the flashcard study recorded on it.
+                val review = app.focusproject.data.Repository.isReviewHabit(h.id)
                 item(key = h.id) {
-                    HabitCard(
-                        h, tasks.filter { it.habitId == h.id }, times, locks, taskById, noteCounts, cardCounts,
-                        runningTaskId = running?.taskId, canStart = running == null && selected.isEmpty(),
-                        vm = vm, subtasks = subtasks, selected = selected, onSelect = select,
-                        collapsed = h.id in collapsed, onCollapse = { vm.toggleCollapsed(h.id) },
+                    HabitHead(glide(), h, p, times, review, vm, collapsed = shut, onCollapse = { vm.toggleCollapsed(h.id) }, isFirst = idx == 0, isLast = idx == habits.lastIndex,
                         onEdit = { editHabit = h },
                         onStar = { vm.run { vm.repo.setHabitStarred(h.id, !h.starred) } },
                         onReward = { rewardSpot = RewardSpot(app.focusproject.data.RewardTarget.HABIT, h.id, h.name) },
                         onMove = { up -> vm.run { vm.repo.moveHabit(h.id, up) } },
-                        isFirst = idx == 0, isLast = idx == habits.lastIndex,
                         onDelete = { confirmDelete = "Delete ${h.name} and its tasks? Logged sessions are kept." to { vm.run { vm.repo.deleteHabit(h.id) } } },
-                        onAddTask = { newTaskFor = h },
                         onAddSeries = { seriesFor = h },
-                        onToggle = { t -> vm.toggleTask(t) },
-                        onTask = { if (selected.isNotEmpty()) select(it) else editTask = it },
-                        onStart = { nav.navigate(Routes.start(it.id)) },
-                        onStartSub = { t, s -> nav.navigate(Routes.start(t.id, s.id)) },
                         onHabitBook = { nav.navigate(Routes.habit(h.id)) },
                         onExport = { exportHabit = h },
-                        onNotes = { nav.navigate(Routes.task(it.id, "notes")) },
-                        onCards = { nav.navigate(Routes.task(it.id, "cards")) },
                     )
                 }
+                if (shut) return@forEachIndexed
+                val row: @Composable (TaskItem, Boolean, Boolean) -> Unit = { t, line, start ->
+                    if (line) HorizontalDivider(Modifier.padding(start = 52.dp, end = 16.dp))
+                    TaskRow(t, times[t.id], noteCounts[t.id] ?: 0, cardCounts[t.id] ?: 0, color, running = t.id == running?.taskId, canStart = start,
+                        onToggle = { vm.toggleTask(t) }, onClick = { if (selected.isNotEmpty()) select(t) else editTask = t }, onStart = { nav.navigate(Routes.start(t.id)) },
+                        onNotes = { nav.navigate(Routes.task(t.id, "notes")) }, onCards = { nav.navigate(Routes.task(t.id, "cards")) },
+                        selected = t.id in selected, onLongClick = { select(t) })
+                }
+                items(p.open, key = { it.id }) { t -> CardPiece(glide()) {
+                    row(t, t !== p.open.first(), canStart)
+                    app.focusproject.ui.SubtaskChecklist(vm, subtasks[t.id].orEmpty(), onStart = if (canStart) { sub -> nav.navigate(Routes.start(t.id, sub.id)) } else null)
+                } }
+                if (p.open.isEmpty() && p.all.isNotEmpty() && p.locked.isEmpty()) item(key = h.id + "-clear") { CardPiece(glide()) {
+                    Text("Every task here is done.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp, 8.dp))
+                } }
+                if (p.locked.isNotEmpty()) {
+                    val open = h.id in openLocked
+                    item(key = h.id + "-locked") { CardPiece(glide()) { SectionToggle(Icons.Outlined.Lock, "Up next (${p.locked.size})", open) { openLocked = if (open) openLocked - h.id else openLocked + h.id } } }
+                    if (open) items(p.locked, key = { it.id }) { t -> CardPiece(glide()) {
+                        LockedRow(t, locks[t.id], taskById, noteCounts[t.id] ?: 0, cardCounts[t.id] ?: 0, { if (selected.isNotEmpty()) select(t) else editTask = t },
+                            { nav.navigate(Routes.task(t.id, "notes")) }, { nav.navigate(Routes.task(t.id, "cards")) })
+                    } }
+                }
+                if (p.done.isNotEmpty()) {
+                    val open = h.id in openDone
+                    item(key = h.id + "-done") { CardPiece(glide()) { SectionToggle(Icons.Outlined.TaskAlt, "Completed (${p.done.size})", open) { openDone = if (open) openDone - h.id else openDone + h.id } } }
+                    if (open) items(p.done, key = { it.id }) { t -> CardPiece(glide()) { row(t, t !== p.done.first(), false) } }
+                }
+                item(key = h.id + "-foot") { CardPiece(glide().padding(bottom = 6.dp), last = true) {
+                    if (review) Gap(8) else Row(Modifier.padding(start = 8.dp, bottom = 8.dp)) {
+                        TextButton(onClick = { newTaskFor = h }) { Icon(Icons.Outlined.Add, null); HGap(4); Text("Add task") }
+                        TextButton(onClick = { seriesFor = h }) { Icon(Icons.Outlined.PlaylistAdd, null); HGap(4); Text("Add series") }
+                    }
+                } }
             }
         }
     }
@@ -304,116 +339,77 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
     }
 }
 
+/** A habit's tasks, sorted into what can be done now, what waits for another task and what is done. */
+internal class HabitTasks(val all: List<TaskItem>, locks: Map<String, Unlocks.Lock>) {
+    val done = all.filter { it.status == TaskStatus.DONE }.sortedByDescending { it.completedAt ?: 0 }
+    val locked = all.filter { it.status != TaskStatus.DONE && it.id in locks }
+    val open = all.filter { it.status != TaskStatus.DONE && it.id !in locks }
+    companion object { val NONE = HabitTasks(emptyList(), emptyMap()) }
+}
+
+/** The top of a habit's card: its name, its time, how much of it is done, and its menu. */
 @Composable
-private fun HabitCard(
-    h: Habit, tasks: List<TaskItem>, times: Map<String, TaskTime>, locks: Map<String, Unlocks.Lock>, taskById: Map<String, TaskItem>,
-    noteCounts: Map<String, Int>, cardCounts: Map<String, Int>, runningTaskId: String?, canStart: Boolean, isFirst: Boolean, isLast: Boolean,
-    onEdit: () -> Unit, onReward: () -> Unit, onMove: (Boolean) -> Unit, onDelete: () -> Unit, onAddTask: () -> Unit, onAddSeries: () -> Unit,
-    onToggle: (TaskItem) -> Unit, onTask: (TaskItem) -> Unit, onStart: (TaskItem) -> Unit, onNotes: (TaskItem) -> Unit, onCards: (TaskItem) -> Unit,
-    onStartSub: (TaskItem, app.focusproject.data.Subtask) -> Unit = { _, _ -> },
-    onHabitBook: () -> Unit = {},
-    onExport: () -> Unit = {},
-    vm: AppViewModel? = null, subtasks: Map<String, List<app.focusproject.data.Subtask>> = emptyMap(),
-    selected: Set<String> = emptySet(), onSelect: (TaskItem) -> Unit = {},
-    collapsed: Boolean = false, onCollapse: () -> Unit = {},
-    onStar: () -> Unit = {},
+private fun HabitHead(
+    modifier: Modifier, h: Habit, p: HabitTasks, times: Map<String, TaskTime>, review: Boolean, vm: AppViewModel, collapsed: Boolean, onCollapse: () -> Unit, isFirst: Boolean, isLast: Boolean,
+    onEdit: () -> Unit, onStar: () -> Unit, onReward: () -> Unit, onMove: (Boolean) -> Unit, onDelete: () -> Unit, onAddSeries: () -> Unit, onHabitBook: () -> Unit, onExport: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
-    var showLocked by rememberSaveable(h.id) { mutableStateOf(false) }
-    var showDone by rememberSaveable(h.id + "d") { mutableStateOf(false) }
-    val done = tasks.filter { it.status == TaskStatus.DONE }.sortedByDescending { it.completedAt ?: 0 }
-    val locked = tasks.filter { it.status != TaskStatus.DONE && it.id in locks }
-    val open = tasks.filter { it.status != TaskStatus.DONE && it.id !in locks }
-    // The "Reviewing flashcards" habit has no tasks: its time is the flashcard study recorded on it.
-    val reviewHabit = app.focusproject.data.Repository.isReviewHabit(h.id)
     val reviewTime = times[app.focusproject.data.Repository.reviewTaskId(h.id)]
-    val total = tasks.sumOf { times[it.id]?.focusMs ?: 0 } + (reviewTime?.focusMs ?: 0)
+    val total = p.all.sumOf { times[it.id]?.focusMs ?: 0 } + (reviewTime?.focusMs ?: 0)
     val color = h.color.asColor()
-
-    Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Column(Modifier.padding(vertical = 8.dp)) {
-            Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(habitIcon(h.icon), null, tint = color)
-                HGap(12)
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (h.starred) app.focusproject.ui.StarMark(18)
-                        Text(h.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
-                        vm?.let { HabitKpiButton(it, h.id, h.name) }
-                    }
-                    Text(if (reviewHabit) "${formatDuration(total)} total  ·  ${reviewTime?.sessions ?: 0} study sessions"
-                        else "${formatDuration(total)} total  ·  ${done.size} of ${tasks.size} done",
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    CardPiece(modifier.padding(top = 6.dp, bottom = if (collapsed) 6.dp else 0.dp), first = true, last = collapsed) {
+        Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = if (collapsed) 8.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(habitIcon(h.icon), null, tint = color)
+            HGap(12)
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (h.starred) app.focusproject.ui.StarMark(18)
+                    Text(h.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
+                    HabitKpiButton(vm, h.id, h.name)
                 }
-                IconButton(onClick = onHabitBook) { Icon(Icons.AutoMirrored.Outlined.MenuBook, "Notes and cards of ${h.name}") }
-                app.focusproject.ui.CollapseButton(collapsed, h.name, onCollapse)
-                Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Habit options") }
-                    DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem(text = { Text("Notes and flashcards") }, onClick = { menu = false; onHabitBook() })
-                        DropdownMenuItem(text = { Text("Export as text or PDF") }, onClick = { menu = false; onExport() })
-                        DropdownMenuItem(text = { Text(if (h.starred) "Remove star" else "Star, keep it at the top") }, onClick = { menu = false; onStar() })
-                        DropdownMenuItem(text = { Text("Edit habit") }, onClick = { menu = false; onEdit() })
-                        DropdownMenuItem(text = { Text("Reward for finishing it") }, onClick = { menu = false; onReward() })
-                        DropdownMenuItem(text = { Text("Add a numbered series") }, onClick = { menu = false; onAddSeries() })
-                        if (!isFirst) DropdownMenuItem(text = { Text("Move up") }, onClick = { menu = false; onMove(true) })
-                        if (!isLast) DropdownMenuItem(text = { Text("Move down") }, onClick = { menu = false; onMove(false) })
-                        // Every project keeps its flashcard review habit, so it cannot be deleted.
-                        if (!reviewHabit) DropdownMenuItem(text = { Text("Delete habit") }, onClick = { menu = false; onDelete() })
-                    }
+                Text(if (review) "${formatDuration(total)} total  ·  ${reviewTime?.sessions ?: 0} study sessions"
+                    else "${formatDuration(total)} total  ·  ${p.done.size} of ${p.all.size} done",
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = onHabitBook) { Icon(Icons.AutoMirrored.Outlined.MenuBook, "Notes and cards of ${h.name}") }
+            app.focusproject.ui.CollapseButton(collapsed, h.name, onCollapse)
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Habit options") }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem(text = { Text("Notes and flashcards") }, onClick = { menu = false; onHabitBook() })
+                    DropdownMenuItem(text = { Text("Export as text or PDF") }, onClick = { menu = false; onExport() })
+                    DropdownMenuItem(text = { Text(if (h.starred) "Remove star" else "Star, keep it at the top") }, onClick = { menu = false; onStar() })
+                    DropdownMenuItem(text = { Text("Edit habit") }, onClick = { menu = false; onEdit() })
+                    DropdownMenuItem(text = { Text("Reward for finishing it") }, onClick = { menu = false; onReward() })
+                    DropdownMenuItem(text = { Text("Add a numbered series") }, onClick = { menu = false; onAddSeries() })
+                    if (!isFirst) DropdownMenuItem(text = { Text("Move up") }, onClick = { menu = false; onMove(true) })
+                    if (!isLast) DropdownMenuItem(text = { Text("Move down") }, onClick = { menu = false; onMove(false) })
+                    // Every project keeps its flashcard review habit, so it cannot be deleted.
+                    if (!review) DropdownMenuItem(text = { Text("Delete habit") }, onClick = { menu = false; onDelete() })
                 }
-            }
-            if (collapsed) return@Column
-            if (tasks.isNotEmpty()) LinearProgressIndicator(
-                progress = { done.size / tasks.size.toFloat() }, color = color,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            open.forEachIndexed { i, t ->
-                if (i > 0) HorizontalDivider(Modifier.padding(start = 52.dp, end = 16.dp))
-                TaskRow(t, times[t.id], noteCounts[t.id] ?: 0, cardCounts[t.id] ?: 0, color, running = t.id == runningTaskId, canStart = canStart,
-                    onToggle = { onToggle(t) }, onClick = { onTask(t) }, onStart = { onStart(t) }, onNotes = { onNotes(t) }, onCards = { onCards(t) },
-                    selected = t.id in selected, onLongClick = { onSelect(t) })
-                if (vm != null) app.focusproject.ui.SubtaskChecklist(vm, subtasks[t.id].orEmpty(),
-                    onStart = if (canStart) { s -> onStartSub(t, s) } else null)
-            }
-            if (open.isEmpty() && tasks.isNotEmpty() && locked.isEmpty()) Text("Every task here is done.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp, 8.dp))
-
-            if (locked.isNotEmpty()) {
-                SectionToggle(Icons.Outlined.Lock, "Up next (${locked.size})", showLocked) { showLocked = !showLocked }
-                if (showLocked) locked.forEach { t ->
-                    val waiting = locks[t.id]!!.waitingOn.joinToString("; ") { d ->
-                        "${taskById[d.dependsOnTaskId]?.title ?: "a task"} ${DependencyCriteria.label(d.criteria, d.minutes)}"
-                    }
-                    Row(Modifier.fillMaxWidth().clickable { onTask(t) }.padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                        HGap(16)
-                        Column(Modifier.weight(1f)) {
-                            Text(t.title, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("Unlocks when $waiting", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        NotesButton(noteCounts[t.id] ?: 0) { onNotes(t) }
-                        CardsButton(cardCounts[t.id] ?: 0) { onCards(t) }
-                        Spacer(Modifier.size(48.dp))
-                    }
-                }
-            }
-            if (done.isNotEmpty()) {
-                SectionToggle(Icons.Outlined.TaskAlt, "Completed (${done.size})", showDone) { showDone = !showDone }
-                if (showDone) done.forEachIndexed { i, t ->
-                    if (i > 0) HorizontalDivider(Modifier.padding(start = 52.dp, end = 16.dp))
-                    TaskRow(t, times[t.id], noteCounts[t.id] ?: 0, cardCounts[t.id] ?: 0, color, running = false, canStart = false,
-                        onToggle = { onToggle(t) }, onClick = { onTask(t) }, onStart = {}, onNotes = { onNotes(t) }, onCards = { onCards(t) },
-                        selected = t.id in selected, onLongClick = { onSelect(t) })
-                }
-            }
-            // The flashcard review habit has no tasks of its own: its time is the study recorded on it.
-            if (!reviewHabit) Row(Modifier.padding(start = 8.dp)) {
-                TextButton(onClick = onAddTask) { Icon(Icons.Outlined.Add, null); HGap(4); Text("Add task") }
-                TextButton(onClick = onAddSeries) { Icon(Icons.Outlined.PlaylistAdd, null); HGap(4); Text("Add series") }
             }
         }
+        if (!collapsed && p.all.isNotEmpty()) {
+            val share by androidx.compose.animation.core.animateFloatAsState(p.done.size / p.all.size.toFloat(), androidx.compose.animation.core.tween((LocalMotion.current * 900).toInt()), label = "share")
+            LinearProgressIndicator(progress = { share }, color = color, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+        }
+    }
+}
+
+/** A task that waits for others, with what it waits for. */
+@Composable
+private fun LockedRow(t: TaskItem, lock: Unlocks.Lock?, taskById: Map<String, TaskItem>, notes: Int, cards: Int, onClick: () -> Unit, onNotes: () -> Unit, onCards: () -> Unit) {
+    val waiting = lock?.waitingOn.orEmpty().joinToString("; ") { d -> "${taskById[d.dependsOnTaskId]?.title ?: "a task"} ${DependencyCriteria.label(d.criteria, d.minutes)}" }
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        HGap(16)
+        Column(Modifier.weight(1f)) {
+            Text(t.title, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Unlocks when $waiting", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        NotesButton(notes, onNotes)
+        CardsButton(cards, onCards)
+        Spacer(Modifier.size(48.dp))
     }
 }
 
@@ -433,12 +429,12 @@ private fun TaskRow(
     onToggle: () -> Unit, onClick: () -> Unit, onStart: () -> Unit, onNotes: () -> Unit, onCards: () -> Unit,
     selected: Boolean = false, onLongClick: () -> Unit = {},
 ) {
-    val done = t.status == TaskStatus.DONE
+    var ticked by rememberTick(t.id); val done = (t.status == TaskStatus.DONE) != ticked
     Row(Modifier.fillMaxWidth()
         .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
         .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Select")
         .padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = done, onCheckedChange = { onToggle() })
+        Checkbox(checked = done, onCheckedChange = { ticked = true; onToggle() })
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (t.starred) app.focusproject.ui.StarMark()

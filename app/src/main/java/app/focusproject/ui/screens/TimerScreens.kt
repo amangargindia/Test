@@ -222,7 +222,8 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
     val limitMs: Long? = if (s.mode == SessionMode.POMODORO) ((if (onBreak) s.breakMinutes else s.focusMinutes) ?: 0) * 60_000L else null
     val habit = habitById[s.habitId]
     val task = taskById[s.taskId]
-    val accent = if (onBreak) MaterialTheme.colorScheme.secondary else (habit?.color?.asColor() ?: MaterialTheme.colorScheme.primary)
+    val accent by androidx.compose.animation.animateColorAsState(if (onBreak) MaterialTheme.colorScheme.secondary else (habit?.color?.asColor() ?: MaterialTheme.colorScheme.primary),
+        androidx.compose.animation.core.tween((app.focusproject.ui.LocalMotion.current * 1200).toInt()), label = "accent")
 
     val big: String
     val progress: Float

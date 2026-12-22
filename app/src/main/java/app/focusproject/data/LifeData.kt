@@ -113,28 +113,28 @@ data class TrashEntry(
 
 object LifeKind {
     const val JOURNAL = "journal"        // day, title, body, amount = mood 1-5 (0 = none)
-    const val PERSON = "person"          // title = name, body = notes, extra = birthday "yyyy-MM-dd" or "--MM-dd", tag = relation, url = photo (att:), amount = keep in touch every N days
-    const val BOOK = "book"              // title, extra = author, tag = TO_READ | READING | DONE
-    const val QUOTE = "quote"            // body = quote, title = who/where, ref = book id
-    const val FIND = "find"              // title, url, body = summary, tag = category
+    const val PERSON = "person"          // title = name, body = notes, extra = birthday "yyyy-MM-dd" or "--MM-dd", tag = relation, url = photo (att:), amount = keep in touch every N days, ref = phone number
+    const val BOOK = "book"              // title, extra = author, tag = TO_READ | READING | DONE, amount = stars, amount2 = percent read, at = started, day = finished, url = cover
+    const val QUOTE = "quote"            // body = quote, title = who/where, ref = book id, flag = favourite, url = where it was found
+    const val FIND = "find"              // title, url, body = summary, tag = category, flag = looked at
     const val LISTITEM = "listitem"      // tag = list name, title, flag = done
     const val LISTNAME = "listname"      // title = list name
     const val TASK = "task"              // title, day, at = start, amount = minutes, flag = done, tag = repeat rule (see LifePlan), extra = LifePlan as JSON
     const val EVENT = "event"            // title, day, at = start, amount = minutes, tag = colour index, extra = LifePlan as JSON (place, reminders, repeat, last day)
-    const val TRACKER = "tracker"        // title, tag = COUNT|AMOUNT|YESNO|SCALE|DURATION|TIME, extra = unit, amount = daily goal, amount2 = colour index
+    const val TRACKER = "tracker"        // title, tag = COUNT|AMOUNT|YESNO|SCALE|DURATION|TIME, extra = unit, amount = daily goal, amount2 = colour (1 = the first of EVENT_COLORS)
     const val TRACK = "track"            // ref = tracker, day, amount = value, body = note; TIME: at = start, amount = minutes, flag = still running
     const val BADHABIT = "badhabit"      // title, day = start of the current run, tag = ACTIVE|WON, amount = best run (days), body = why
     const val SLIP = "slip"              // ref = bad habit, at, body = trigger
     const val WARLOG = "warlog"          // ref = bad habit, day, at, tag = URGE|WIN|NOTE, amount = strength 1-5, body
-    const val GOAL = "goal"              // title, amount = target, amount2 = progress, day = due, flag = done, extra = unit
+    const val GOAL = "goal"              // title, amount = target, amount2 = progress, day = due, flag = reached, extra = unit, ref = the savings wallet that fills it
     const val WALLET = "wallet"          // title, amount = opening balance, extra = currency, flag = counts in the total (stored inverted: flag = hidden)
     const val CATEGORY = "category"      // title, tag = EXPENSE|INCOME, ref = parent id, extra = icon name
     const val BUDGET = "budget"          // ref = category (null = overall), amount = limit, tag = WEEK|MONTH
-    const val BILL = "bill"              // title, amount, day = next due, tag = NONE|WEEKLY|MONTHLY|YEARLY, flag = income, ref = wallet, extra = category id
-    const val SUBSCRIPTION = "subscription" // title, amount, day = next charge, tag = WEEKLY|MONTHLY|QUARTERLY|YEARLY, flag = cancelled, ref = wallet, extra = category id, url = link, body = note, at = trial ends
+    const val BILL = "bill"              // title, amount, day = next due, tag = NONE|WEEKLY|MONTHLY|YEARLY, flag = income, ref = wallet, extra = category id, at = the day of the month it was first due when that is 29-31
+    const val SUBSCRIPTION = "subscription" // title, amount, day = next charge, tag = WEEKLY|MONTHLY|QUARTERLY|YEARLY, flag = cancelled, ref = wallet, extra = category id, url = link, body = note, at = trial ends (a time), or the day of the month as for a bill (a number up to 31)
     const val DEBT = "debt"              // title = person, amount = total, tag = OWE|OWED, flag = closed, body = note
     const val PHOTO = "photo"            // url = att: address, title = caption (with @people), day, ref = journal entry id (or none)
-    const val DOC = "doc"                // title, extra = stored file name, tag = mime, day = valid until, body = note, url = folder
+    const val DOC = "doc"                // title, extra = stored file name, tag = mime, day = valid until, url = shelf, amount = size in bytes, body = its number and note, encrypted
     const val REVIEW = "review"          // a report's review: title = its headline, tag = DAY|WEEK|MONTH|YEAR, day = first day, body = JSON
     const val PASSWORD = "password"      // title, url, tag = LOGIN|CARD|WIFI|NOTE, flag = favourite, extra = encrypted {user, password, note}
 

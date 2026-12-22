@@ -314,8 +314,15 @@ internal fun ListsPage(vm: AppViewModel, nav: NavHostController, name: String, s
     if (name.isNotBlank()) { ListPage(vm, nav, name, items); return }
     val names = remember(items) { listNames(items) }; val things = remember(items) { items.filter { it.kind == LifeKind.LISTITEM }.groupBy { it.tag.trim().lowercase() } }; var new by rememberSaveable { mutableStateOf(startAdd) }; val tint = Shelf.LISTS.tint
     fun open(n: String) = nav.navigate("life/journal?tab=Lists&q=${Uri.encode(n)}")
+    fun make(n: String) { vm.run { if (names.none { it.equals(n, true) }) vm.app.life.put(LifeItem(kind = LifeKind.LISTNAME, title = n)) }; open(n) }
+    val ideas = remember(names) { listOf("Groceries", "To watch", "Gift ideas", "Packing").filter { s -> names.none { it.equals(s, true) } } }
     LifeScaffold("Lists", nav, fab = { AddFab(tint, "New list") { new = true } }) { pad ->
-        if (names.isEmpty()) Column(Modifier.padding(pad)) { Hint("Groceries, films to watch, things to pack. Add to a list by voice too: \"Add milk and eggs to groceries\" works in the assistant and in quick add.") }
+        if (names.isEmpty()) Column(Modifier.padding(pad)) { Hint("Groceries, films to watch, things to pack. Add to a list by voice too: \"Add milk and eggs to groceries\" works in the assistant and in quick add.")
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ideas.forEach { n -> AssistChip({ make(n) }, { Text(n) }, leadingIcon = { Icon(listIcon(n), null, Modifier.size(18.dp), tint) }) }
+            }
+        }
         LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.padding(pad), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 96.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(names, key = { it.lowercase() }) { n -> val l = things[n.lowercase()].orEmpty(); val left = l.filter { !it.flag }
                 Column(Modifier.appear(names.indexOf(n)).clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow).clickable { open(n) }.padding(16.dp).heightIn(min = 136.dp)) {
@@ -326,7 +333,7 @@ internal fun ListsPage(vm: AppViewModel, nav: NavHostController, name: String, s
                 } }
         }
     }
-    if (new) NameSheet("New list", "Name", listOf("Groceries", "To watch", "Gift ideas", "Packing").filter { s -> names.none { it.equals(s, true) } }, "", { new = false }, none = null) { n -> vm.run { if (names.none { it.equals(n, true) }) vm.app.life.put(LifeItem(kind = LifeKind.LISTNAME, title = n)) }; open(n) }
+    if (new) NameSheet("New list", "Name", ideas, "", { new = false }, none = null) { n -> make(n) }
 }
 
 /** One list: tap a line to tick it, its pencil to change it. Several things can be added at once with commas. */

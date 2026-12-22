@@ -77,8 +77,8 @@ class LifeStore(private val app: FocusApp) {
         if (items.isNotEmpty()) dao.insertItems(items)
         dao.allTx().mapNotNull { t -> t.copy(note = fix(t.note), person = LifePeople.renameField(t.person, p, name, people)).takeIf { it != t }?.copy(updatedAt = now) }.let { if (it.isNotEmpty()) dao.insertTxs(it) }
         val study = app.repo.dao
-        study.allNotes().filter { it.deletedAt == null }.forEach { n -> n.copy(title = fix(n.title), body = fix(n.body)).takeIf { it != n }?.let { app.repo.saveNote(it) } }
-        study.allTasks().filter { it.deletedAt == null }.forEach { t -> t.copy(title = fix(t.title), notes = fix(t.notes)).takeIf { it != t }?.let { app.repo.updateTask(t.id, it.title, it.notes, t.estimateMinutes, t.habitId) } }
+        study.notesNaming().forEach { n -> n.copy(title = fix(n.title), body = fix(n.body)).takeIf { it != n }?.let { app.repo.saveNote(it) } }
+        study.tasksNaming().forEach { t -> t.copy(title = fix(t.title), notes = fix(t.notes)).takeIf { it != t }?.let { app.repo.updateTask(t.id, it.title, it.notes, t.estimateMinutes, t.habitId) } }
     }
     suspend fun putTx(t: MoneyTx): MoneyTx = t.copy(updatedAt = System.currentTimeMillis()).also { dao.putTx(it); changed() }
 

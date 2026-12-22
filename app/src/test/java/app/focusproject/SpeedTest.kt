@@ -54,6 +54,9 @@ class SpeedTest {
         items.chunked(2000).forEach { life.insertItems(it) }
         (0 until 6000).map { val d = day0 + it % 1090; MoneyTx(id = "m$it", kind = if (it % 9 == 0) Tx.INCOME else if (it % 31 == 0) Tx.TRANSFER else Tx.EXPENSE, walletId = "w${it % 5}", toWalletId = if (it % 31 == 0) "w${(it + 1) % 5}" else null, categoryId = "k${it % 40}", amount = 10.0 + it % 700, day = d, note = "Payment $it", person = if (it % 10 == 0) "Person ${it % 60}" else "", createdAt = at(d, 13)) }.chunked(2000).forEach { life.insertTxs(it) }
 
+        // -PseedTo=<file> only makes the database, to try the app with it on a phone or emulator (docs/HANDOFF.md).
+        System.getProperty("seedTo")?.let { to -> app.db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }; app.getDatabasePath(AppDatabase.NAME).copyTo(java.io.File(to), overwrite = true); return@runBlocking }
+
         val out = StringBuilder()
         suspend fun time(name: String, times: Int = 5, block: suspend () -> Any?) { block(); val l = (0 until times).map { val a = System.nanoTime(); block(); (System.nanoTime() - a) / 1e6 }.sorted(); out.appendLine("%-34s %8.1f ms".format(name, l[l.size / 2])) }
         time("read all items") { life.liveItems() }; time("read all payments") { life.liveTx() }

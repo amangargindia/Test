@@ -101,6 +101,7 @@ object LifeFacts {
             else if (i.kind == LifeKind.TRACK && i.at != null && (i.flag || i.amount > 0)) { val e = if (i.flag) now else i.at + (i.amount * 60_000).toLong(); if (i.at < end && e > start) for (k in at(maxOf(i.at, start))..at(minOf(e, end) - 1).coerceAtMost(n - 1)) timed[k] += i }
         }
         val color = trackColor(li); val plain = 0xFF3F6BD8
+        val late = LifePlan.expand(li, from - 1, to).filter(TimeBlocks::overnight).groupBy { it.day!! }
         LifeDay.days(li, lt, from, to).mapIndexed { k, life ->
             ensureActive()
             val d = life.day; val s = starts[k]; val e = starts[k + 1]; val r = rows[k]
@@ -114,7 +115,7 @@ object LifeFacts {
                 slices({ it.habitId }, { habits[it]?.name ?: "Habit" }, { (habits[it]?.color ?: plain).toInt() }),
                 slices({ it.taskId }, { tasks[it]?.title ?: "Focus" }, { CalendarSync.taskColor(it) }),
                 (TimeBlocks.sessions(r, s, e, now, { tasks[it.taskId]?.title ?: "Focus" }, { projects[it.projectId]?.name ?: "" }, { (projects[it.projectId]?.color ?: plain).toInt() }) +
-                    TimeBlocks.life(life.tasks + timed[k], d, now, ::eventColor, color)).sortedBy { it.start },
+                    TimeBlocks.life(life.tasks + late[d - 1].orEmpty() + timed[k], d, now, ::eventColor, color)).sortedBy { it.start },
                 answers[k].size, answers[k].count { it.grade > 1 },
                 notes[k].map { it.id to it.title.ifBlank { "Untitled note" } },
                 done[k].sortedBy { it.completedAt }.map { t ->

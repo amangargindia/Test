@@ -99,7 +99,7 @@ fun SubtaskChecklist(vm: AppViewModel, subs: List<Subtask>, startPadding: Int = 
             Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, if (open) "Hide subtasks" else "Show subtasks",
                 tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
         }
-        if (open) subs.forEach { s ->
+        Folding(open) { subs.forEach { s ->
             Row(Modifier.fillMaxWidth().clickable { vm.run { vm.repo.updateSubtask(s.id, done = !s.done) } }, verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(s.done, { vm.run { vm.repo.updateSubtask(s.id, done = it) } }, Modifier.size(36.dp))
                 Text(s.title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
@@ -111,7 +111,7 @@ fun SubtaskChecklist(vm: AppViewModel, subs: List<Subtask>, startPadding: Int = 
                     Icon(Icons.Outlined.PlayArrow, "Start a session for ${s.title}", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 }
             }
-        }
+        } }
     }
 }
 

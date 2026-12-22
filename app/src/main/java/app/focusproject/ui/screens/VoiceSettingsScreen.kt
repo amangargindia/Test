@@ -83,7 +83,7 @@ fun VoiceSettingsScreen(vm: AppViewModel, nav: NavHostController) {
                 Column(Modifier.padding(16.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(cfg.engine == VoiceConfig.ENGINE_WHISPER, { set(cfg.copy(engine = VoiceConfig.ENGINE_WHISPER)) }, label = { Text("Whisper on this phone") })
-                        FilterChip(cfg.engine == VoiceConfig.ENGINE_ANDROID, { set(cfg.copy(engine = VoiceConfig.ENGINE_ANDROID)) }, label = { Text("Phone's recogniser") })
+                        FilterChip(cfg.engine == VoiceConfig.ENGINE_ANDROID, { set(cfg.copy(engine = VoiceConfig.ENGINE_ANDROID)) }, label = { Text("Android's own") })
                     }
                     Text(if (cfg.engine == VoiceConfig.ENGINE_WHISPER) "Private and offline: audio never leaves the phone. Text appears after each pause."
                         else "Uses Android's speech service. Words appear as you speak, but it may send audio to Google.",
@@ -101,7 +101,7 @@ fun VoiceSettingsScreen(vm: AppViewModel, nav: NavHostController) {
                         Row(Modifier.fillMaxWidth().clickable(enabled = installed) { set(cfg.copy(model = m.id)) }.padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(m.label + if (m.id == WhisperModels.RECOMMENDED) "  (recommended)" else "", style = MaterialTheme.typography.titleSmall,
+                                Text(m.label + if (m.id == WhisperModels.RECOMMENDED) " (recommended)" else "", style = MaterialTheme.typography.titleSmall,
                                     color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                                 Text("${m.sizeMb} MB · ${m.note}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 val d = download
