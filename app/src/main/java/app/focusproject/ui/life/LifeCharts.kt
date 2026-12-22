@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -98,7 +99,7 @@ fun YearInPixels(entries: List<LifeItem>, year: Int, onDay: (Long) -> Unit) {
         (1..12).forEach { m ->
             val first = java.time.LocalDate.of(year, m, 1)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(first.month.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault()), Modifier.size(14.dp, 14.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(first.month.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault()), Modifier.width(14.dp), fontSize = 10.sp, lineHeight = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 (1..31).forEach { d ->
                     if (d > first.lengthOfMonth()) Box(Modifier.weight(1f).height(12.dp)) else {
                         val day = first.withDayOfMonth(d).toEpochDay(); val v = mood[day]

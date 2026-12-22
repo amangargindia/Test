@@ -83,6 +83,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -139,6 +141,9 @@ enum class LifeArea(val route: String, val label: String, val icon: ImageVector,
     VAULT("life/vault", "Vault", Icons.Outlined.Lock, Color(0xFF546E7A)),
 }
 
+/** The colour of a part of Life for words: lighter in the dark, where the plain one is hard to read. */
+val LifeArea.ink: Color @Composable get() = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) color else lerp(color, Color.White, 0.4f)
+
 /** A page inside a part of Life, for the round ball. */
 data class MiniPage(val label: String, val route: String, val icon: ImageVector)
 
@@ -146,7 +151,7 @@ val LifeArea.minis: List<MiniPage> get() = when (this) {
     LifeArea.HOME -> listOf(MiniPage("Ask", "life/ask", Icons.Outlined.AutoAwesome), MiniPage("Report", "life/report", Icons.Outlined.Assessment), MiniPage("Settings", "life/settings", Icons.Outlined.Settings))
     LifeArea.JOURNAL -> listOf(MiniPage("Write", "life/entry/today", Icons.Outlined.Edit), MiniPage("Speak", "life/entry/today?voice=1", Icons.Outlined.Mic), MiniPage("My day", "life/day/today", Icons.Outlined.WbSunny), MiniPage("People", "life/journal?tab=People", Icons.Outlined.People), MiniPage("Lists", "life/journal?tab=Lists", Icons.Outlined.Checklist),
         MiniPage("Quotes", "life/journal?tab=Quotes", Icons.Outlined.FormatQuote), MiniPage("Photos", "life/journal?tab=Photos", Icons.Outlined.PhotoLibrary), MiniPage("Books", "life/journal?tab=Books", Icons.Outlined.MenuBook), MiniPage("Saved", "life/journal?tab=Collections", Icons.Outlined.Bookmark))
-    LifeArea.MONEY -> listOf(MiniPage("Add", "life/money?add=1", Icons.Outlined.Add), MiniPage("Payments", "life/money?tab=Transactions", Icons.Outlined.ReceiptLong), MiniPage("Budgets", "life/money?tab=Budgets", Icons.Outlined.Savings), MiniPage("Subscrip- tions", "life/money?tab=Subscriptions", Icons.Outlined.Autorenew),
+    LifeArea.MONEY -> listOf(MiniPage("Add", "life/money?add=1", Icons.Outlined.Add), MiniPage("Payments", "life/money?tab=Transactions", Icons.Outlined.ReceiptLong), MiniPage("Budgets", "life/money?tab=Budgets", Icons.Outlined.Savings), MiniPage("Renewals", "life/money?tab=Subscriptions", Icons.Outlined.Autorenew),
         MiniPage("Bills", "life/money?tab=Bills", Icons.Outlined.EventRepeat), MiniPage("Debts", "life/money?tab=Debts", Icons.Outlined.Handshake), MiniPage("Reports", "life/money?tab=Reports", Icons.Outlined.PieChart), MiniPage("Wallets", "life/money?tab=Wallets", Icons.Outlined.AccountBalanceWallet))
     LifeArea.HABITS -> listOf(MiniPage("Trackers", "life/habits?tab=Trackers", Icons.Outlined.Timer), MiniPage("War mode", "life/habits?tab=War%20mode", Icons.Outlined.Shield), MiniPage("Goals", "life/habits?tab=Goals", Icons.Outlined.Flag))
     LifeArea.CALENDAR -> listOf(MiniPage("Add", "life/calendar?add=1", Icons.Outlined.Add), MiniPage("Tasks", "life/calendar?tab=Tasks", Icons.Outlined.TaskAlt), MiniPage("Day", "life/calendar?tab=Day", Icons.Outlined.CalendarViewDay), MiniPage("Week", "life/calendar?tab=Week", Icons.Outlined.CalendarViewWeek), MiniPage("Month", "life/calendar?tab=Month", Icons.Outlined.CalendarMonth))

@@ -64,8 +64,8 @@ val moodIcons: List<ImageVector> = listOf(Icons.Outlined.Mood, Icons.Outlined.Se
 @Composable
 fun MoodRow(mood: Int, onPick: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        (1..5).forEach { m -> IconToggleButton(mood == m, { onPick(if (mood == m) 0 else m) }) { Icon(moodIcons[m], LifeLogic.moodWords[m], Modifier.size(28.dp), tint = if (mood == m) LifeArea.JOURNAL.color else MaterialTheme.colorScheme.onSurfaceVariant) } }
-        if (mood in 1..5) Text(LifeLogic.moodWords[mood], Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge)
+        (1..5).forEach { m -> IconToggleButton(mood == m, { onPick(if (mood == m) 0 else m) }, Modifier.size(44.dp)) { Icon(moodIcons[m], LifeLogic.moodWords[m], Modifier.size(28.dp), tint = if (mood == m) LifeArea.JOURNAL.color else MaterialTheme.colorScheme.onSurfaceVariant) } }
+        if (mood in 1..5) Text(LifeLogic.moodWords[mood], Modifier.padding(start = 6.dp), softWrap = false, maxLines = 1, style = MaterialTheme.typography.labelLarge)
     }
 }
 

@@ -14,8 +14,8 @@ android {
         applicationId = "app.focusproject"
         minSdk = 26
         targetSdk = 36
-        versionCode = 37
-        versionName = "1.29.0"
+        versionCode = 38
+        versionName = "1.30.0"
         ndk {
             // Phones (64-bit ARM) and the 64-bit emulator.
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -63,9 +63,14 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.maxHeapSize = "3g"
+            // -PtestForks=3 runs the test classes in that many processes at once; each has its own data.
+            it.maxParallelForks = (project.findProperty("testForks") ?: "1").toString().toInt()
+            // Optional: -PlifeShots=<folder> makes LifeFlowTest save a picture of every Life screen.
+            it.systemProperty("life.shots", (project.findProperty("lifeShots") ?: "").toString())
             // The Life screen walk-through shares the on-disk app data with AppFlowTest, so the two cannot run in one JVM.
-            // Run it on its own: ./gradlew testDebugUnitTest -PlifeFlow --tests app.focusproject.LifeFlowTest
-            if (!project.hasProperty("lifeFlow")) it.exclude("**/LifeFlowTest*")
+            // Run it on its own: ./gradlew testDebugUnitTest -PlifeFlow -PtestForks=3 --tests "app.focusproject.LifeFlow*"
+            // Each walk starts a fresh app, so each has a process of its own.
+            if (project.hasProperty("lifeFlow")) it.setForkEvery(1) else it.exclude("**/LifeFlow*")
             // Robolectric downloads Android jars; use Google's Maven Central mirror.
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
             // Optional real Whisper check: -PwhisperDir=<folder with a host libfocuswhisper.so, models and jfk.wav>

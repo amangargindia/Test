@@ -353,12 +353,12 @@ internal fun AiButton(vm: AppViewModel, modifier: Modifier, edge: Boolean) {
     }
     if (edge) Surface(
         onClick = { vm.assistantOpen.value = true },
-        modifier = modifier.then(drag).size(width = 22.dp, height = 52.dp),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp),
+        modifier = modifier.then(drag).size(width = 14.dp, height = 56.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp),
         color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.9f), shadowElevation = 3.dp,
     ) {
         androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.AutoAwesome, "Assistant", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer)
+            Icon(Icons.Outlined.AutoAwesome, "Assistant", Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer)
         }
     } else androidx.compose.material3.SmallFloatingActionButton(
         onClick = { vm.assistantOpen.value = true },

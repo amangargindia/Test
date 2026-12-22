@@ -114,7 +114,8 @@ private fun LifeRoot(vm: AppViewModel, open: AppViewModel.LifeOpen, snackbar: Sn
                         done = open.nonce
                         if (open.route != "life") { if (bar.any { it.route == open.route.substringBefore('?') }) nav.toArea(open.route) else nav.navigate(open.route) { launchSingleTop = true } }
                     }
-                    if (route != null && route != "life/ask?q={q}") AiButton(vm, Modifier.align(Alignment.CenterStart), edge = true)
+                    // Not on the calendar, where it would sit on the hours and the dates.
+                    if (route != null && route != "life/ask?q={q}" && !route.startsWith("life/calendar")) AiButton(vm, Modifier.align(Alignment.CenterStart), edge = true)
                 }
             }
         }

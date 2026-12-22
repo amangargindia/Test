@@ -201,7 +201,7 @@ object LifeLogic {
 
     fun trackerValue(tracker: LifeItem, v: Double): String = when (tracker.tag) {
         "YESNO" -> if (v > 0) "Yes" else "No"
-        "DURATION", "TIME" -> "${v.toLong() / 60} h ${v.toLong() % 60} min"
+        "DURATION", "TIME" -> minutes(Math.round(v))
         "SCALE" -> "${v.toInt()}/10"
         else -> money(v) + tracker.extra.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
     }

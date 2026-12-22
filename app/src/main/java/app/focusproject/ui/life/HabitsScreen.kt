@@ -231,7 +231,7 @@ private fun WarCard(vm: AppViewModel, items: List<LifeItem>, h: LifeItem, onOpen
         Text(if (active) "$run clean day${if (run == 1L) "" else "s"}" else "Won", style = MaterialTheme.typography.headlineMedium)
         if (active) { Gap(6); Bar(((run - last).toFloat() / (next - last).coerceAtLeast(1)), LifeArea.HABITS.color); Text("Next mark: $next days", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         Gap(4)
-        Text("Best ${LifeLogic.best(h)} days  ·  ${logs.count { it.tag == "WIN" }} resisted  ·  ${logs.count { it.tag == "URGE" }} urges  ·  ${items.count { it.kind == LifeKind.SLIP && it.ref == h.id }} slips", style = MaterialTheme.typography.bodySmall)
+        Text("Best ${LifeLogic.best(h)} days  ·  ${logs.count { it.tag == "WIN" }} resisted  ·  ${many(logs.count { it.tag == "URGE" }, "urge")}  ·  ${many(items.count { it.kind == LifeKind.SLIP && it.ref == h.id }, "slip")}", style = MaterialTheme.typography.bodySmall)
         if (active) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { FilledTonalButton(onClick = onLog) { Text("Add log") }; OutlinedButton(onClick = onSlip) { Text("I slipped") } }
     }
 }
@@ -381,3 +381,5 @@ internal fun HabitDialog(vm: AppViewModel, item: LifeItem, all: List<LifeItem>, 
         }
     }
 }
+
+private fun many(n: Int, what: String) = "$n $what" + if (n == 1) "" else "s"

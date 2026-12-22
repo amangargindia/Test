@@ -19,7 +19,26 @@ class LifeStore(private val app: FocusApp) {
     val items = dao.observeItems().stateIn(app.appScope, SharingStarted.Eagerly, emptyList())
     val tx = dao.observeTx().stateIn(app.appScope, SharingStarted.Eagerly, emptyList())
 
-    suspend fun put(i: LifeItem): LifeItem = i.copy(updatedAt = System.currentTimeMillis()).also { dao.put(it); changed() }
+    suspend fun put(i: LifeItem): LifeItem {
+        val old = if (i.kind == LifeKind.PERSON && i.title.isNotBlank()) dao.item(i.id)?.takeIf { it.title.isNotBlank() && it.title.trim() != i.title.trim() } else null
+        if (old != null) renamed(old, i.title)
+        return i.copy(updatedAt = System.currentTimeMillis()).also { dao.put(it); changed() }
+    }
+
+    /** A person has a new name: everywhere they are named with @ takes it, so their page keeps everything about them. */
+    private suspend fun renamed(p: LifeItem, name: String) {
+        val people = LifePeople.people(dao.ofKind(LifeKind.PERSON)); val now = System.currentTimeMillis()
+        fun fix(s: String) = LifePeople.rename(s, p, name, people)
+        val items = dao.allItems().filter { it.kind != LifeKind.PASSWORD && it.kind != LifeKind.DOC && it.id != p.id }.mapNotNull { x ->
+            val title = if (x.kind == LifeKind.DEBT && x.title.trim().equals(p.title.trim(), true)) name.trim() else fix(x.title)
+            x.copy(title = title, body = fix(x.body)).takeIf { it != x }?.copy(updatedAt = now)
+        }
+        if (items.isNotEmpty()) dao.insertItems(items)
+        dao.allTx().mapNotNull { t -> t.copy(note = fix(t.note), person = LifePeople.renameField(t.person, p, name, people)).takeIf { it != t }?.copy(updatedAt = now) }.let { if (it.isNotEmpty()) dao.insertTxs(it) }
+        val study = app.repo.dao
+        study.allNotes().filter { it.deletedAt == null }.forEach { n -> n.copy(title = fix(n.title), body = fix(n.body)).takeIf { it != n }?.let { app.repo.saveNote(it) } }
+        study.allTasks().filter { it.deletedAt == null }.forEach { t -> t.copy(title = fix(t.title), notes = fix(t.notes)).takeIf { it != t }?.let { app.repo.updateTask(t.id, it.title, it.notes, t.estimateMinutes, t.habitId) } }
+    }
     suspend fun putTx(t: MoneyTx): MoneyTx = t.copy(updatedAt = System.currentTimeMillis()).also { dao.putTx(it); changed() }
 
     /** Soft delete: the row stays in the database (and in backups) with deletedAt set. */

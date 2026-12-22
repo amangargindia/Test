@@ -114,15 +114,14 @@ class LifeIndex(private val app: FocusApp) {
 
         private fun head(d: Doc) = listOfNotNull(LifeKind.label(d.kind).takeIf { d.kind != "tx" } ?: "Payment", d.day?.let { LifeLogic.date(it).let { x -> "$x ${x.dayOfWeek.name.take(3).lowercase()}" } }, d.title.takeIf { it.isNotBlank() }).joinToString(", ") + ": "
 
-        /** Everything in Life that may be searched, as text. Passwords are left out here, so they can never reach the index or the AI. */
+        /** Everything in Life that may be searched, as text. The vault is left out here, so they can never reach the index or the AI. */
         fun documents(items: List<LifeItem>, tx: List<MoneyTx>): List<Doc> {
             val byId = items.associateBy { it.id }
             val out = mutableListOf<Doc>()
             items.forEach { i ->
                 fun doc(title: String, text: String, day: Long? = i.day, part: String = "") { if (title.isNotBlank() || text.isNotBlank()) out += Doc("item:${i.id}$part", i.kind, title, text, day, i.updatedAt) }
                 when (i.kind) {
-                    LifeKind.PASSWORD, LifeKind.CATEGORY, LifeKind.BUDGET, LifeKind.WALLET, LifeKind.LISTNAME -> {}
-                    LifeKind.DOC -> doc(i.title, "A document in the vault")
+                    LifeKind.PASSWORD, LifeKind.DOC, LifeKind.CATEGORY, LifeKind.BUDGET, LifeKind.WALLET, LifeKind.LISTNAME -> {}
                     LifeKind.JOURNAL -> {
                         val mood = if (i.amount > 0) " (mood ${LifeLogic.moodWords.getOrElse(i.amount.toInt()) { "" }})" else ""
                         val secs = LifeSections.of(i.body)
@@ -218,10 +217,10 @@ object LifeDates {
         if (has("this week")) return of("WEEK", today, "this week"); if (has("last week")) return of("WEEK", today.minusWeeks(1), "last week"); if (has("next week")) return of("WEEK", today.plusWeeks(1), "next week")
         if (has("this month")) return of("MONTH", today, "this month"); if (has("last month")) return of("MONTH", today.minusMonths(1), "last month"); if (has("next month")) return of("MONTH", today.plusMonths(1), "next month")
         if (has("this year")) return of("YEAR", today, "this year"); if (has("last year")) return of("YEAR", today.minusYears(1), "last year")
-        // A month name: "may" and "march" need "in" or a year next to them, since they are also ordinary words.
-        Regex("(?<![\\p{L}])(in\\s+|during\\s+|since\\s+)?($monthNames)(?![\\p{L}])(?:\\s+(\\d{4}))?").findAll(s).forEach { m ->
+        // A month name: "may" and "march" need a word like "in" or "was", or a year, next to them, since they are also ordinary words.
+        Regex("(?<![\\p{L}])((?:in|during|since|for|of|was|is|about|from)\\s+)?($monthNames)(?![\\p{L}])(?:\\s+(\\d{4}))?").findAll(s).forEach { m ->
             val (pre, name, year) = m.destructured
-            if (pre.isBlank() && year.isBlank() && name in setOf("may", "march", "mar", "dec", "sun", "jan", "jun", "sep", "oct")) return@forEach
+            if (pre.isBlank() && year.isBlank() && name in setOf("may", "march", "mar", "jan")) return@forEach
             var y = year.toIntOrNull() ?: today.year
             if (year.isBlank() && LocalDate.of(y, months.getValue(name), 1).isAfter(today)) y--
             val r = of("MONTH", LocalDate.of(y, months.getValue(name), 1), "${name.replaceFirstChar { it.uppercase() }} $y")

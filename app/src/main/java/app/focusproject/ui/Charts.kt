@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -112,7 +113,8 @@ fun TapBars(bars: List<Bar>, format: (Long) -> String, labelEvery: Int = 1, heig
     Row(Modifier.fillMaxWidth()) {
         bars.forEachIndexed { i, b ->
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                if (i % labelEvery == 0) Text(b.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // A label may be wider than its bar; its neighbours are left out, so there is room.
+                if (i % labelEvery == 0) Text(b.label, if (labelEvery > 1) Modifier.wrapContentWidth(if (i == 0) Alignment.Start else if (i == bars.lastIndex) Alignment.End else Alignment.CenterHorizontally, unbounded = true) else Modifier, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

@@ -113,7 +113,7 @@ Other facts:
 | App | `app/`, package `app.focusproject`, Kotlin 2.2, Compose Material3, Room, WorkManager, minSdk 26 |
 | Hierarchy | Project > Phase > Habit > Task > Subtask |
 | Data | `data/`: `Entities.kt`, `EntitiesV2.kt`, the DAO, `Repository.kt` (every change goes through `command(...)`, which writes the event log) |
-| Database | Room, currently version 13. Add columns with an `AutoMigration` and commit the generated schema JSON in `app/schemas/` |
+| Database | Room, currently version 17. Add columns with an `AutoMigration` and commit the generated schema JSON in `app/schemas/` |
 | AI actions | `ai/`: the action registry the in-app assistant and the local REST/MCP API use. New features get actions too |
 | AI writer | `study/CardWriter.kt` (OpenAI-compatible; each user enters their own key in Settings) |
 | Screens | `ui/screens/*.kt`. Navigation is in `ui/AppRoot.kt` (`Routes`) |
@@ -152,13 +152,14 @@ Other facts:
   and screenshots with `SendUserFile`.
 - **Long commands:** run builds in the background, or with a timeout up to 10 minutes.
 
-## 7. Where things stand (end of the first long chat)
+## 7. Where things stand
 
-- **Latest release:** 1.26.0 (versionCode 33).
-  - Notes, mistakes and sources link in every direction.
-  - Each has a "Linked" swipe page, plus a new source page.
-  - Link dots on cards.
-  - "Add a picture" in notes can use the camera.
-- **CI:** green on PR #1.
-- **Next big piece:** the Life project, in `docs/LIFE_PROJECT.md`. Not started. Its open questions are listed there.
-- **Other saved ideas:** `docs/IDEAS.md`.
+- **Latest release:** 1.30.0 (versionCode 38), Life rebuilt. See `docs/RELEASE_1_30.md` and the end of
+  `docs/LIFE_PROJECT.md`.
+- **Branch:** that session could push only to `claude/busy-ride-gyfs9w`. Its pull request goes into
+  `claude/vibrant-newton-eni1lp`. If it is not merged yet, start from `claude/busy-ride-gyfs9w`.
+- **Faster tests:** add `-PtestForks=3`. The Life walk-through is run on its own (command in the release notes);
+  it saves a picture of every page, so look at them after changing a Life screen.
+- **Simulator limit:** at phone sizes Robolectric never settles on a Material dialog that holds a text field, even
+  an empty one outside this app. Tests that type in dialogs use the default small screen.
+- **Saved ideas:** `docs/IDEAS.md`.

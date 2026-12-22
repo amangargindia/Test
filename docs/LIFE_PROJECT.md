@@ -1,4 +1,4 @@
-# The Life project (ideas, not started)
+# The Life project (built; the first part is the original plan)
 
 Everything discussed so far about the Life project lives here, so the ideas are in one place when work starts.
 Nothing on this page is built yet.
@@ -256,3 +256,16 @@ Journal, Money, Habits, Calendar and Vault are in the app (see `docs/RELEASE_1_2
 ### Column meanings per kind (`life_items`)
 
 The meanings are written next to each constant in `data/LifeData.kt` (`LifeKind`). In short: journal = day, title, body, amount = mood 0 to 5; person = title, extra = birthday, body = notes; book = title, extra = author, tag = TO_READ|READING|DONE, amount = rating; quote = body, title = source, ref = book; find = title, url, tag, body; list = LISTNAME rows and LISTITEM rows (tag = list name, flag = ticked); task/event = day, at, amount = minutes, tag = repeat; tracker/track; badhabit/slip; goal; wallet/category/budget/bill/debt; doc (file `life-docs/<id>.enc`); password (extra = encrypted JSON).
+
+## Status: rebuilt in 1.30.0
+
+See `docs/RELEASE_1_30.md`. Reminders and search by meaning are built. Not built: encryption of journal and money rows, Kindle highlight sync.
+
+### How it fits together
+- `ui/life/LifeLayer.kt`: Life has its own navigation, drawn over the app. Any `life/...` route opens the layer; the page below stays as it was.
+- `life/LifeFacts.kt`: everything about a day in one place (`DayFacts`). The overview, the report and the AI read this. A new kind of data goes here first.
+- `life/TimeBlocks.kt`: study, tracked and event blocks, and which of them really overlap.
+- `life/LifePeople.kt`: finds @names in text. Names are matched, not stored; when a person is renamed, `LifeStore.put` writes the new name wherever they were @mentioned.
+- `life/LifeIndex.kt`: the search index (table `life_chunks`), rebuilt for what changed.
+- `life/TrashBox.kt`: what was deleted outside Life's own tables, and how to put it back. A new Delete button must use `ConfirmDelete` and something the recycle bin can restore.
+- `bubble/LifeBallService.kt`: the round ball. Its pages come from `LifeArea.minis`.

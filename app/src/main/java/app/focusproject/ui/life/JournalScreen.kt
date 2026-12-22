@@ -157,7 +157,7 @@ private fun EntriesTab(nav: NavHostController, items: List<LifeItem>, query: Str
             LifeCard(null, onClick = { nav.navigate("life/entry/${e.day}" + if (section.isNotBlank()) "?tab=${Uri.encode(section)}" else "") }) {
                 Row {
                     Column(Modifier.width(52.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("${d.dayOfMonth}", style = MaterialTheme.typography.headlineSmall, color = LifeArea.JOURNAL.color)
+                        Text("${d.dayOfMonth}", style = MaterialTheme.typography.headlineSmall, color = LifeArea.JOURNAL.ink)
                         Text(d.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) + if (d.year != LocalDate.now().year) " ${d.year % 100}" else "", style = MaterialTheme.typography.labelMedium)
                         if (e.amount > 0) Icon(moodIcons[e.amount.toInt().coerceIn(0, 5)], LifeLogic.moodWords[e.amount.toInt().coerceIn(0, 5)], Modifier.padding(top = 4.dp), tint = LifeArea.JOURNAL.color)
                         if (e.flag) Icon(Icons.Outlined.Star, "Favourite", tint = Color(0xFFF4A100))
@@ -217,7 +217,7 @@ private fun BooksTab(items: List<LifeItem>, onEdit: (LifeItem) -> Unit) {
     LazyColumn {
         if (books.isEmpty()) item { Hint("Track books: to read, reading, finished. Quotes you save can be linked to a book.") }
         names.forEach { (st, label) ->
-            val l = books.filter { it.tag == st }
+            val l = books.filter { it.tag == st || (st == "TO_READ" && it.tag !in names) }
             if (l.isNotEmpty()) {
                 item(key = st) { Text(label, Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
                 items(l, key = { it.id }) { b -> LifeRow(b.title, subtitle = listOf(b.extra, "${quotes.count { it.ref == b.id }} quotes", if (b.amount > 0) "${b.amount.toInt()}/5" else "").filter { it.isNotBlank() && it != "0 quotes" }.joinToString("  ·  "), onClick = { onEdit(b) }) }

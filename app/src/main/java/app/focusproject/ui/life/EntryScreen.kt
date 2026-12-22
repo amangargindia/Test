@@ -195,7 +195,7 @@ private fun Entry(vm: AppViewModel, nav: NavHostController, day: Long, tab: Stri
             if (!typing) {
                 Column(Modifier.padding(horizontal = 12.dp)) {
                     MoodRow(item?.amount?.toInt() ?: 0) { m -> vm.run { life.editEntry(day) { it.copy(amount = m.toDouble()) } } }
-                    facts?.let { f -> dayLine(f).takeIf { it.isNotBlank() }?.let { Text(it, Modifier.fillMaxWidth().clickable { onTab("overview") }.padding(8.dp, 4.dp), style = MaterialTheme.typography.labelMedium, color = LifeArea.JOURNAL.color) } }
+                    facts?.let { f -> dayLine(f).takeIf { it.isNotBlank() }?.let { Text(it, Modifier.fillMaxWidth().clickable { onTab("overview") }.padding(8.dp, 4.dp), style = MaterialTheme.typography.labelMedium, color = LifeArea.JOURNAL.ink) } }
                     if (photos.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { photos.forEach { p -> Column { Thumb(p.url, p.title, Modifier.size(88.dp)) { photo = p }; if (p.title.isNotBlank()) Text(p.title.take(14), style = MaterialTheme.typography.labelSmall) } } }
                 }
                 RecordingsPanel(vm, journalAudio(day), recTick + (if (dictation.listening) 1 else 0)) { t -> replaceAll((body.trimEnd() + "\n\n" + t).trim()) }

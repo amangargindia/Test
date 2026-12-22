@@ -304,7 +304,7 @@ private fun BillsTab(vm: AppViewModel, items: List<LifeItem>, onEdit: (LifeItem)
             val late = (b.day ?: Long.MAX_VALUE) < LifeLogic.today()
             LifeRow(b.title, subtitle = "${if (b.flag) "Income" else "Bill"}  ·  ${LifeLogic.dayLabel(b.day)}" + if (b.tag != "NONE") "  ·  ${b.tag.lowercase()}" else "", trailing = LifeLogic.money(b.amount),
                 onClick = { onEdit(b) },
-                leading = { TextButton(onClick = { vm.run { life.payBill(b) } }) { Text(if (b.flag) "Received" else "Paid", color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) } })
+                leading = { TextButton(onClick = { vm.run { life.payBill(b) } }) { Text(if (b.flag) "Mark received" else "Mark paid", color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) } })
         }
     }
 }
@@ -340,7 +340,7 @@ private fun SubscriptionsTab(vm: AppViewModel, items: List<LifeItem>, tx: List<M
                     Text(LifeLogic.money(x.amount), style = MaterialTheme.typography.titleMedium)
                 }
                 Row {
-                    TextButton(onClick = { vm.run { life.payBill(x) } }) { Text("Paid") }
+                    TextButton(onClick = { vm.run { life.payBill(x) } }) { Text("Mark paid") }
                     TextButton(onClick = { vm.run { life.skipDue(x) } }) { Text("Skip once") }
                     if (x.url.isNotBlank()) TextButton(onClick = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(x.url.let { if ("://" in it) it else "https://$it" })).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { vm.toast("The link could not be opened") } }) { Text("Manage") }
                     TextButton(onClick = { vm.run { life.put(x.copy(flag = true)) } }) { Text("Cancelled") }

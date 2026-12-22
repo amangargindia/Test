@@ -118,7 +118,7 @@ fun PersonScreen(vm: AppViewModel, nav: NavHostController, id: String) {
             if (g.entries.isNotEmpty()) item {
                 LifeCard("Journal", icon = LifeArea.JOURNAL.icon, tint = LifeArea.JOURNAL.color) {
                     (if (allEntries) g.entries else g.entries.take(6)).forEach { e -> Column(Modifier.fillMaxWidth().clickable { nav.navigate("life/entry/${e.day}") }.padding(vertical = 6.dp)) {
-                        Text(LifeLogic.dayLabel(e.day), style = MaterialTheme.typography.labelLarge, color = LifeArea.JOURNAL.color)
+                        Text(LifeLogic.dayLabel(e.day), style = MaterialTheme.typography.labelLarge, color = LifeArea.JOURNAL.ink)
                         MentionText(around(e.body, p, people), people, maxLines = 4, onPerson = { if (it.id != id) nav.navigate("life/person/${it.id}") })
                     } }
                     if (g.entries.size > 6) TextButton(onClick = { allEntries = !allEntries }) { Text(if (allEntries) "Show fewer" else "Show all ${g.entries.size}") }

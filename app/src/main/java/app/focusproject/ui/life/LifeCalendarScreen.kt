@@ -1,6 +1,7 @@
 package app.focusproject.ui.life
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -188,7 +189,7 @@ internal fun dayLines(items: List<LifeItem>, d: LocalDate, off: String?): List<D
         LifeKind.SUBSCRIPTION -> if (!i.flag) out += DayLine(i.id, "Renews: ${i.title} ${LifeLogic.money(i.amount)}", LifeArea.MONEY.color, "money", go = "life/money?tab=Subscriptions")
         LifeKind.DEBT -> if (!i.flag) out += DayLine(i.id, "Debt due: ${i.title}", LifeArea.MONEY.color, "money", go = "life/money?tab=Debts")
         LifeKind.GOAL -> if (!i.flag) out += DayLine(i.id, "Goal due: ${i.title}", LifeArea.HABITS.color, "goal", go = "life/habits?tab=Goals")
-        LifeKind.SLIP -> out += DayLine(i.id, "Slipped: ${i.title}", Color(0xFF8D3B3B), "goal", go = "life/habits?tab=War mode")
+        LifeKind.SLIP -> out += DayLine(i.id, "Slipped: ${i.title}", Color(0xFF8D3B3B), "goal", go = "life/habits?tab=War%20mode")
     } }
     items.filter { it.kind == LifeKind.SUBSCRIPTION && !it.flag && it.at != null && LifeLogic.dayOf(it.at!!) == e }.forEach { out += DayLine("t${it.id}", "Trial ends: ${it.title}", LifeArea.MONEY.color, "money", go = "life/money?tab=Subscriptions") }
     return out
@@ -235,7 +236,7 @@ private fun TimeGrid(days: List<LocalDate>, blocks: Map<LocalDate, List<TimeBloc
 }
 
 /** Black or white, whichever reads better on the colour. */
-internal fun inkOn(c: Color): Color = if (c.luminance() > 0.4f) Color(0xFF191919) else Color.White
+internal fun inkOn(c: Color): Color = if (c.luminance() > 0.25f) Color(0xFF191919) else Color.White
 
 @Composable
 private fun BlockBox(b: TimeBlocks.Block, modifier: Modifier, tall: Dp, wide: Boolean, onClick: () -> Unit) {
@@ -264,10 +265,10 @@ private fun MonthGrid(days: List<LocalDate>, anchor: LocalDate, blocks: Map<Loca
         Row { DayOfWeek.entries.forEach { Text(it.getDisplayName(TextStyle.NARROW, Locale.getDefault()), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center) } }
         days.chunked(7).filter { w -> w.any { it.month == anchor.month } }.forEach { week ->
             Row(Modifier.fillMaxWidth()) { week.forEach { d ->
-                val l = lines[d].orEmpty().filter { it.kind != "off" }.map { it.title to it.color } + blocks[d].orEmpty().filter { it.kind != "focus" && it.kind != "time" }.map { it.title to Color(it.color) }
+                val l = lines[d].orEmpty().filter { it.kind != "off" }.map { it.title.removePrefix("Renews: ").removePrefix("Bill: ").removePrefix("Slipped: ") to it.color } + blocks[d].orEmpty().filter { it.kind != "focus" && it.kind != "time" }.map { it.title to Color(it.color) }
                 val focus = blocks[d].orEmpty().filter { it.kind == "focus" }
-                Column(Modifier.weight(1f).height(92.dp).padding(1.dp).clip(RoundedCornerShape(8.dp)).background(if (d in off) OffColor.copy(alpha = 0.3f) else if (d == today) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (d.month == anchor.month) 1f else 0.35f)).clickable { onDay(d) }.padding(3.dp)) {
-                    Row { Text("${d.dayOfMonth}", Modifier.weight(1f), fontSize = 11.sp, fontWeight = if (d == today) FontWeight.Bold else null); if (d in off) Text("off", fontSize = 9.sp) else if (focus.isNotEmpty()) Text("%.1f h".format(focus.sumOf { it.focus } / 60.0), fontSize = 9.sp) }
+                Column(Modifier.weight(1f).height(92.dp).padding(1.dp).clip(RoundedCornerShape(8.dp)).background(if (d in off) OffColor.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (d.month == anchor.month) 1f else 0.35f)).then(if (d == today) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier).clickable { onDay(d) }.padding(3.dp)) {
+                    Row { Text("${d.dayOfMonth}", Modifier.weight(1f), fontSize = 11.sp, color = if (d == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontWeight = if (d == today) FontWeight.Bold else null); if (d in off) Text("off", fontSize = 9.sp) else if (focus.isNotEmpty()) Text("%.1f h".format(focus.sumOf { it.focus } / 60.0), fontSize = 9.sp) }
                     l.take(3).forEach { (t, c) -> Text(t, Modifier.fillMaxWidth().padding(top = 1.dp).clip(RoundedCornerShape(3.dp)).background(c).padding(horizontal = 2.dp), fontSize = 8.sp, lineHeight = 11.sp, maxLines = 1, overflow = TextOverflow.Clip, color = inkOn(c)) }
                     if (l.size > 3) Text("+${l.size - 3}", fontSize = 8.sp, lineHeight = 10.sp)
                     if (focus.isNotEmpty()) { Box(Modifier.weight(1f)); Row(Modifier.fillMaxWidth().height(5.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) { focus.groupBy { it.color }.forEach { (c, g) -> Box(Modifier.weight(g.sumOf { it.focus }.coerceAtLeast(1).toFloat()).fillMaxSize().clip(RoundedCornerShape(2.dp)).background(Color(c))) } } }

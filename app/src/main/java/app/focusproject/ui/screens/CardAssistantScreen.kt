@@ -352,7 +352,7 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
                                     if (!draft.empty) pending.add(draft)
                                     pending.removeAt(i); draft = d; assistant.edit(d)
                                 }) { Icon(Icons.Outlined.Edit, "Edit this card") }
-                                DeleteIcon("this suggested card", d.front.take(120), label = "Drop this card") { pending.remove(d); vm.run { vm.app.trashBox.draftCard(d.front, d.back) } }
+                                DeleteIcon("this suggested card", d.front.take(120), label = "Drop this card") { pending.remove(d); vm.run { vm.app.trashBox.draftCard(d.front, d.back, taskId) } }
                                 IconButton(onClick = {
                                     pending.removeAt(i)
                                     vm.run { vm.repo.createCard(null, d.front, d.back, taskId = taskId, reverse = d.reverse).let { made.add(0, it.first()); if (it.size > 1) reverses.add(it.first().id) } }

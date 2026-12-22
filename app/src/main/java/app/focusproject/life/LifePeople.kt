@@ -42,6 +42,20 @@ object LifePeople {
         return out
     }
 
+    /** The text with every @mention of [p] written with their new name. [people] still has the old one. */
+    fun rename(text: String, p: LifeItem, name: String, people: List<LifeItem>): String {
+        val hits = find(text, people).filter { it.person?.id == p.id }
+        return hits.foldRight(text) { m, s -> s.substring(0, m.start) + "@" + name.trim() + s.substring(m.end) }
+    }
+
+    /** The same for the person field of a payment, which holds one name or several. */
+    fun renameField(field: String, p: LifeItem, name: String, people: List<LifeItem>): String =
+        field.split(Regex("(?<=[,&;])|(?=[,&;])")).joinToString("") { part ->
+            val n = part.trim().removePrefix("@")
+            val theirs = n.isNotEmpty() && (n.equals(p.title.trim(), true) || (n.equals(firstName(p), true) && people.count { firstName(it).equals(n, true) } == 1))
+            if (theirs) part.takeWhile { it == ' ' } + name.trim() + part.takeLastWhile { it == ' ' } else part
+        }
+
     fun firstName(p: LifeItem) = p.title.trim().substringBefore(' ')
 
     /** Names written with @ that belong to nobody yet. */

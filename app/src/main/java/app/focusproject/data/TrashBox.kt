@@ -51,7 +51,7 @@ class TrashBox(private val app: FocusApp) {
     }
 
     /** A suggested card that was dropped before it was saved. */
-    suspend fun draftCard(front: String, back: String) = keep(DRAFT_CARD, front.take(80), "Suggested card", front + SPLIT + back, "You")
+    suspend fun draftCard(front: String, back: String, taskId: String) = keep(DRAFT_CARD, front.take(80), "Suggested card", front + SPLIT + back + SPLIT + taskId, "You")
 
     suspend fun restore(e: TrashEntry) {
         when (e.type) {
@@ -61,7 +61,7 @@ class TrashBox(private val app: FocusApp) {
             OFF_DAY -> { val (d, r) = e.payload.split("|", limit = 2); OffDays.set(app.prefs, LocalDate.parse(d), r) }
             REWARD -> app.repo.dao.allRewards().firstOrNull { it.id == e.payload }?.let { app.repo.dao.upsertReward(it.copy(deletedAt = null, updatedAt = System.currentTimeMillis())) }
             KPI_ENTRY -> { val (id, day, v, note) = e.payload.split("|", limit = 4); app.repo.recordKpi(id, LocalDate.parse(day), v.toDouble(), note) }
-            DRAFT_CARD -> { val (front, back) = e.payload.split(SPLIT, limit = 2); app.repo.createCard(null, front, back) }
+            DRAFT_CARD -> { val (front, back, task) = e.payload.split(SPLIT, limit = 3); app.repo.createCard(null, front, back, taskId = task) }
             BREAK_REASON -> BreakReasons.saveCustom(BreakReasons.custom.map { if (it.id == e.payload) it.copy(hidden = false) else it })
         }
         app.backup.requestSoon()

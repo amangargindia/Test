@@ -7,6 +7,8 @@ import app.focusproject.data.MoneyTx
 import app.focusproject.data.Tx
 import app.focusproject.life.LifeExport
 import app.focusproject.life.LifeLogic
+import app.focusproject.life.DayFacts
+import app.focusproject.life.LifeDay
 import app.focusproject.life.LifeReport
 import app.focusproject.life.LifeVault
 import kotlinx.coroutines.flow.first
@@ -133,7 +135,7 @@ class V128Test {
         val tx = listOf(MoneyTx(kind = Tx.EXPENSE, walletId = "w", categoryId = "c", amount = 99.0, day = LocalDate.now().toEpochDay(), note = "tea, with milk"))
         val csv = LifeExport.moneyCsv(items, tx)
         assertTrue(csv.lines().first().startsWith("date,type,amount")); assertTrue(csv.contains("\"tea, with milk\""))
-        val html = LifeReport.html(LocalDate.now(), items, tx)
+        val html = LocalDate.now().toEpochDay().let { d -> LifeReport.html("DAY", LifeReport.label("DAY", d), listOf(DayFacts(d, LifeDay.build(items, tx, d))), emptyList(), items, tx) }
         assertTrue(html.contains("Food")); assertTrue(html.contains("&lt;b&gt;nice")); assertEquals(7, LifeExport.all(items, tx).size)
     }
 
