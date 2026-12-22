@@ -1,0 +1,15 @@
+{
+  "items": [
+    {
+      "name": "KindleStack",
+      "priority": 0,
+      "items": [
+        {"name": "Sync notes (My Clippings)", "priority": 1, "action": "bin/sync_notes.sh", "exitmenu": false, "refresh": false},
+        {"name": "Sync flashcards (EPUB deck)", "priority": 2, "action": "bin/sync_flashcards.sh", "exitmenu": false, "refresh": true},
+        {"name": "Fetch newsletters", "priority": 3, "action": "bin/fetch_newsletters.sh", "exitmenu": false, "refresh": true},
+        {"name": "Review flashcards (browser)", "priority": 4, "action": "bin/review.sh", "exitmenu": true, "refresh": false},
+        {"name": "Sync everything", "priority": 5, "action": "bin/sync_all.sh", "exitmenu": false, "refresh": true}
+      ]
+    }
+  ]
+}
