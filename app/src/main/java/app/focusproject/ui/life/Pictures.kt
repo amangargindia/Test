@@ -1,5 +1,6 @@
 package app.focusproject.ui.life
 
+import androidx.compose.ui.graphics.compositeOver
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
@@ -65,10 +66,10 @@ fun rememberPicture(src: String, side: Int): Bitmap? {
 @Composable
 fun Avatar(p: LifeItem, size: Int = 40) {
     val pic = rememberPicture(p.url, if (size > 90) 480 else 200)
-    val c = Color(CalendarSync.taskColor(p.id))
+    val c = Color(CalendarSync.taskColor(p.id)); val ground = c.copy(alpha = 0.25f).compositeOver(MaterialTheme.colorScheme.surface); val ink = remember(c, ground) { c.readableOn(ground) }
     Box(Modifier.size(size.dp).clip(CircleShape).background(c.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
         pic?.let { Image(it.asImageBitmap(), p.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-            ?: Text(p.title.trim().take(1).uppercase(), style = if (size > 60) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium, color = c)
+            ?: Text(p.title.trim().take(1).uppercase(), style = if (size > 60) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium, color = ink)
     }
 }
 

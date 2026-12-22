@@ -1,10 +1,10 @@
 package app.focusproject.share
 
+import app.focusproject.ui.SteadyActivity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -73,7 +73,7 @@ import kotlinx.coroutines.withContext
  * "Add to Focus" in the phone's share menu: text, links, pictures, PDFs, HTML pages or any other
  * file become a new note, go at the end of an existing note, or become sources.
  */
-class ShareActivity : ComponentActivity() {
+class ShareActivity : SteadyActivity() {
 
     private lateinit var shared: Shared
 

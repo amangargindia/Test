@@ -1,10 +1,10 @@
 package app.focusproject.widget
 
+import app.focusproject.ui.SteadyActivity
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -30,7 +30,7 @@ import app.focusproject.ui.theme.FocusTheme
 import kotlinx.coroutines.launch
 
 /** Asks which wallet a new balance widget shows. Long-pressing the widget and choosing its settings asks again. */
-class WalletWidgetConfigActivity : ComponentActivity() {
+class WalletWidgetConfigActivity : SteadyActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setResult(Activity.RESULT_CANCELED)

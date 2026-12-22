@@ -1,5 +1,6 @@
 package app.focusproject.cloud
 
+import app.focusproject.backup.BackupManager
 import android.content.Context
 import androidx.core.content.edit
 import androidx.work.Constraints
@@ -102,6 +103,7 @@ class CloudSync(private val app: FocusApp, private val cloudFor: (String) -> Sta
         withContext(Dispatchers.IO) {
             val key = token
             if (key.isBlank()) return@withContext "Add the sync key first."
+            if (app.startupProblem != null) return@withContext BackupManager.WAITING
             fresh = false
             val seen = app.changes.news(WorkLog.CLOUD, Changes.STUDY, Changes.NOTES)
             val error = runCatching { run(cloudFor(key)) }.exceptionOrNull()?.let { (it as? CloudError)?.message ?: "Sync failed: ${it.message ?: it::class.simpleName}" }

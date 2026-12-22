@@ -39,11 +39,14 @@ class LifeStore(private val app: FocusApp) {
     private val itemOrder = Comparator<LifeItem> { a, b -> (b.day ?: 0L).compareTo(a.day ?: 0L).let { if (it != 0) it else b.createdAt.compareTo(a.createdAt) }.let { if (it != 0) it else a.id.compareTo(b.id) } }
     private val txOrder = Comparator<MoneyTx> { a, b -> b.day.compareTo(a.day).let { if (it != 0) it else b.createdAt.compareTo(a.createdAt) }.let { if (it != 0) it else a.id.compareTo(b.id) } }
 
-    /** The rows are in memory while Focus is on screen or something listens to them, and for five minutes after that. */
+    /**
+     * The rows are in memory while Focus is on screen or something listens to them, and for five minutes after that. When
+     * nothing listens yet they are read when the first page is drawn, so that page has the database to itself.
+     */
     @OptIn(ExperimentalCoroutinesApi::class)
     private val wanted = SharingStarted { listeners ->
-        combine(listeners, Awake.app) { n, open -> n > 0 || open }.distinctUntilChanged()
-            .transformLatest { if (it) emit(SharingCommand.START) else { delay(5 * 60_000L); emit(SharingCommand.STOP_AND_RESET_REPLAY_CACHE) } }
+        combine(listeners, Awake.app) { n, open -> if (n > 0) 2 else if (open) 1 else 0 }.distinctUntilChanged()
+            .transformLatest { if (it > 0) { if (it == 1) Awake.calm(); emit(SharingCommand.START) } else { delay(5 * 60_000L); emit(SharingCommand.STOP_AND_RESET_REPLAY_CACHE) } }
     }
 
     /** Everything in Life for the screens, newest day first. It follows a change a moment later: what acts on the data reads [itemsNow]. */
@@ -179,11 +182,10 @@ class LifeStore(private val app: FocusApp) {
 
     /** Adds text to a day's entry (made if there is none), at the end or in the section named [section]. */
     suspend fun addToJournal(day: Long, text: String, section: String? = null, mood: Int? = null): LifeItem = editEntry(day) { e ->
-        val body = if (section.isNullOrBlank()) (e.body.trimEnd() + "\n\n" + text).trim() else {
-            val b = if (LifeSections.of(e.body).any { it.title.equals(section, true) }) e.body else LifeSections.add(e.body, section)
-            val s = LifeSections.of(b).first { it.title.equals(section, true) }
-            LifeSections.replace(b, s, (LifeSections.text(b, s).trimEnd() + "\n" + text).trim())
-        }
+        val name = section.orEmpty().lineSequence().first().trim().trimStart('#').trim(); fun named(b: String) = LifeSections.of(b).firstOrNull { it.title.equals(name, true) }
+        val b = if (name.isEmpty() || named(e.body) != null) e.body else LifeSections.add(e.body, name)
+        // A name that cannot be a heading must not cost the words: they go to the end then.
+        val body = (if (name.isEmpty()) null else named(b))?.let { s -> LifeSections.replace(b, s, (LifeSections.text(b, s).trimEnd() + "\n" + text).trim()) } ?: (e.body.trimEnd() + "\n\n" + text).trim()
         e.copy(body = body, amount = mood?.toDouble() ?: e.amount)
     }
 

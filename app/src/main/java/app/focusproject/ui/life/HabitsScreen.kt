@@ -1,5 +1,6 @@
 package app.focusproject.ui.life
 
+import app.focusproject.ui.FollowToday
 import app.focusproject.ui.many
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -105,8 +106,8 @@ internal fun Ring(part: Float, tint: Color, size: Dp, width: Dp = 5.dp, modifier
 fun HabitsScreen(vm: AppViewModel, nav: NavHostController, startTab: String = "", startAdd: Boolean = false) {
     val life = vm.app.life; val items by life.items.collectAsState(); val tx by life.tx.collectAsState(); val today = LifeLogic.today()
     var tab by rememberSaveable { mutableIntStateOf(tabs.indexOf(startTab).coerceAtLeast(0)) }
-    var editing by remember { mutableStateOf<LifeItem?>(null) }; var logging by remember { mutableStateOf<Pair<LifeItem, Long>?>(null) }; var progress by remember { mutableStateOf<LifeItem?>(null) }
-    var warlog by remember { mutableStateOf<Pair<LifeItem, String>?>(null) }; var slipping by remember { mutableStateOf<LifeItem?>(null) }
+    var editing by rememberOpen(); var logging by remember { mutableStateOf<Pair<LifeItem, Long>?>(null) }; var progress by rememberOpen()
+    var warlog by remember { mutableStateOf<Pair<LifeItem, String>?>(null) }; var slipping by rememberOpen()
     fun add() { editing = when (tab) { 0 -> LifeItem(kind = LifeKind.TRACKER, tag = "COUNT"); 1 -> LifeItem(kind = LifeKind.BADHABIT, tag = "ACTIVE", day = today); else -> LifeItem(kind = LifeKind.GOAL) } }
     var added by rememberSaveable { mutableStateOf(!startAdd) }
     LaunchedEffect(Unit) { if (!added) { added = true; add() } }
@@ -225,7 +226,8 @@ private fun WarButton(label: String, icon: ImageVector, tint: Color, modifier: M
 @Composable
 private fun GoalCard(g: LifeItem, wallet: LifeItem?, tx: List<app.focusproject.data.MoneyTx>, today: Long, modifier: Modifier, onOpen: () -> Unit, onProgress: () -> Unit, onDone: (Boolean) -> Unit) {
     val have = if (wallet != null) LifeLogic.balance(wallet, tx) else g.amount2; val part = if (g.flag) 1f else if (g.amount > 0) (have / g.amount).toFloat().coerceIn(0f, 1f) else 0f; val tint = if (g.flag) LifeArea.MONEY.color else LifeArea.HABITS.color
-    fun say(v: Double) = if (wallet != null) LifeLogic.cash(v) else LifeLogic.money(v) + g.extra.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+    val hide = LocalHideMoney.current
+    fun say(v: Double) = if (wallet != null) (if (hide) "\u2022\u2022\u2022\u2022" else LifeLogic.cash(v)) else LifeLogic.money(v) + g.extra.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
     val left = g.day?.let { it - today }
     LifeCard(null, modifier, onClick = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -249,7 +251,8 @@ private fun GoalCard(g: LifeItem, wallet: LifeItem?, tx: List<app.focusproject.d
 @Composable
 fun TrackerScreen(vm: AppViewModel, nav: NavHostController, id: String) {
     val items by vm.app.life.items.collectAsState(); val t = items.firstOrNull { it.id == id }
-    var edit by remember { mutableStateOf(false) }; var log by remember { mutableStateOf<LifeItem?>(null) }; var add by remember { mutableStateOf<Long?>(null) }; var span by rememberSaveable { mutableIntStateOf(1) }; var month by remember { mutableStateOf(YearMonth.now()) }; var all by rememberSaveable { mutableStateOf(false) }
+    var edit by rememberSaveable { mutableStateOf(false) }; var log by rememberOpen(); var add by remember { mutableStateOf<Long?>(null) }; var span by rememberSaveable { mutableIntStateOf(1) }; var month by remember { mutableStateOf(YearMonth.now()) }; var all by rememberSaveable { mutableStateOf(false) }
+    FollowToday(month, { YearMonth.from(it) }) { month = it }
     if (t == null) { LifeScaffold("Tracker", nav) { pad -> Column(Modifier.padding(pad)) { Hint("This tracker is not here. It may be in the recycle bin.") } }; return }
     Tinted(trackTint(t)) { val tint = trackTint(t)
         LifeScaffold(t.title, nav, actions = { IconButton(onClick = { edit = true }) { Icon(Icons.Outlined.Edit, "Edit tracker") } }, fab = { FloatingActionButton(onClick = { add = LifeLogic.today() }, containerColor = tint, contentColor = Color.White) { Icon(Icons.Outlined.Add, "Add a log") } }) { pad ->
@@ -295,7 +298,8 @@ private fun brief(t: LifeItem, v: Double): String = if (t.tag == "TIME" || t.tag
 @Composable
 fun WarScreen(vm: AppViewModel, nav: NavHostController, id: String) {
     val life = vm.app.life; val items by life.items.collectAsState(); val h = items.firstOrNull { it.id == id }
-    var edit by remember { mutableStateOf(false) }; var add by remember { mutableStateOf<String?>(null) }; var slip by remember { mutableStateOf(false) }; var log by remember { mutableStateOf<LifeItem?>(null) }; var help by rememberSaveable { mutableStateOf("") }; var month by remember { mutableStateOf(YearMonth.now()) }; var all by rememberSaveable { mutableStateOf(false) }
+    var edit by rememberSaveable { mutableStateOf(false) }; var add by remember { mutableStateOf<String?>(null) }; var slip by remember { mutableStateOf(false) }; var log by rememberOpen(); var help by rememberSaveable { mutableStateOf("") }; var month by remember { mutableStateOf(YearMonth.now()) }; var all by rememberSaveable { mutableStateOf(false) }
+    FollowToday(month, { YearMonth.from(it) }) { month = it }
     val job = rememberAiJob(vm); val good = LifeArea.MONEY.color; val urge = Color(0xFFE0A100)
     LifeScaffold(h?.title ?: "War mode", nav, actions = { if (h != null) IconButton(onClick = { edit = true }) { Icon(Icons.Outlined.Edit, "Edit habit") } }) { pad ->
         if (h == null) { Column(Modifier.padding(pad)) { Hint("This habit is not here. It may be in the recycle bin.") }; return@LifeScaffold }
@@ -371,8 +375,8 @@ private fun BigNumber(value: String, onChange: (String) -> Unit, unit: String, s
 @Composable
 internal fun TrackDialog(vm: AppViewModel, t: LifeItem, existing: LifeItem? = null, day: Long = LifeLogic.today(), onDone: () -> Unit) {
     val items by vm.app.life.items.collectAsState(); val tint = trackTint(t); val timed = t.tag == "TIME"; val minutes = timed || t.tag == "DURATION"
-    var v by remember { mutableStateOf(existing?.let { LifeLogic.money(it.amount).replace(",", "") } ?: "") }; var note by remember { mutableStateOf(existing?.body ?: "") }; var on by remember { mutableLongStateOf(existing?.day ?: day) }
-    var from by remember { mutableStateOf(existing?.at?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalTime().withSecond(0).withNano(0) }) }; var pick by remember { mutableStateOf("") }; val amt = LifeLogic.parseAmount(v)
+    var v by rememberSaveable { mutableStateOf(existing?.let { LifeLogic.money(it.amount).replace(",", "") } ?: "") }; var note by rememberSaveable { mutableStateOf(existing?.body ?: "") }; var on by rememberSaveable { mutableLongStateOf(existing?.day ?: day) }
+    var from by rememberSaveable { mutableStateOf(existing?.at?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalTime().withSecond(0).withNano(0) }) }; var pick by rememberSaveable { mutableStateOf("") }; val amt = LifeLogic.parseAmount(v)
     // The values used most, for one tap.
     val often = remember { val l = items.filter { it.kind == LifeKind.TRACK && it.ref == t.id && !it.flag && it.amount > 0 }.groupingBy { it.amount }.eachCount().entries.sortedByDescending { it.value }.map { it.key }; (if (minutes) (l.take(2) + listOf(15.0, 30.0, 45.0, 60.0, 90.0)) else l).distinct().take(5).sorted() }
     fun save(value: Double) { val at = if (timed) LifeLogic.date(on).atTime(from ?: LocalTime.NOON).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() else existing?.at
@@ -404,7 +408,7 @@ private fun Reasons(text: String, known: List<String>, onChange: (String) -> Uni
 /** An urge, a time it was resisted, or just a note, on the war with a habit. */
 @Composable
 internal fun WarLogDialog(vm: AppViewModel, h: LifeItem, existing: LifeItem? = null, kind: String = "URGE", onDone: () -> Unit) {
-    val items by vm.app.life.items.collectAsState(); var k by remember { mutableStateOf(existing?.tag ?: kind) }; var strong by remember { mutableIntStateOf(existing?.amount?.toInt()?.takeIf { it > 0 } ?: 3) }; var text by remember { mutableStateOf(existing?.body ?: "") }
+    val items by vm.app.life.items.collectAsState(); var k by rememberSaveable { mutableStateOf(existing?.tag ?: kind) }; var strong by rememberSaveable { mutableIntStateOf(existing?.amount?.toInt()?.takeIf { it > 0 } ?: 3) }; var text by rememberSaveable { mutableStateOf(existing?.body ?: "") }
     val known = remember { triggers(items.filter { (it.kind == LifeKind.WARLOG || it.kind == LifeKind.SLIP) && it.ref == h.id }).map { it.first }.take(4) }; val kinds = listOf("WIN" to "I resisted", "URGE" to "Urge", "NOTE" to "Note")
     val tint = when (k) { "WIN" -> LifeArea.MONEY.color; "URGE" -> LifeArea.HABITS.color; else -> LifeArea.VAULT.color }
     Tinted(tint) { Sheet(onDone) { Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
@@ -424,7 +428,7 @@ internal fun WarLogDialog(vm: AppViewModel, h: LifeItem, existing: LifeItem? = n
 /** A slip: when it was and what set it off. The run starts again from that day; the best run stays. */
 @Composable
 internal fun SlipDialog(vm: AppViewModel, h: LifeItem, existing: LifeItem? = null, onDone: () -> Unit) {
-    val life = vm.app.life; val items by life.items.collectAsState(); var why by remember { mutableStateOf(existing?.body ?: "") }; var day by remember { mutableLongStateOf(existing?.day ?: LifeLogic.today()) }; var pick by remember { mutableStateOf(false) }
+    val life = vm.app.life; val items by life.items.collectAsState(); var why by rememberSaveable { mutableStateOf(existing?.body ?: "") }; var day by rememberSaveable { mutableLongStateOf(existing?.day ?: LifeLogic.today()) }; var pick by rememberSaveable { mutableStateOf(false) }
     val known = remember { triggers(items.filter { (it.kind == LifeKind.WARLOG || it.kind == LifeKind.SLIP) && it.ref == h.id }).map { it.first }.take(4) }; val run = LifeLogic.runDays(h)
     Sheet(onDone) { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Text(if (existing == null) "A slip is data, not failure" else "Slip on ${LifeLogic.dayWords(existing.day)}", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge); if (existing != null) DeleteButton("this slip", "The day count is not changed; edit \"Clean since\" for that.") { vm.run { life.delete(existing.id) }; onDone() } }
@@ -461,8 +465,8 @@ private val types = listOf(TrackType("COUNT", "Count", "Glasses, pages, push-ups
 @Composable
 internal fun HabitDialog(vm: AppViewModel, item: LifeItem, all: List<LifeItem>, onDone: () -> Unit) {
     val life = vm.app.life; val people = remember(all) { LifePeople.people(all) }; val exists = all.any { it.id == item.id }
-    var title by remember { mutableStateOf(item.title) }; var tag by remember { mutableStateOf(item.tag) }; var extra by remember { mutableStateOf(item.extra) }; var body by remember { mutableStateOf(TextFieldValue(item.body, TextRange(item.body.length))) }; var hue by remember { mutableIntStateOf(item.amount2.toInt()) }
-    var target by remember { mutableStateOf(if (item.amount > 0 && item.kind != LifeKind.BADHABIT) LifeLogic.money(item.amount).replace(",", "") else "") }; var day by remember { mutableStateOf(item.day) }; var ref by remember { mutableStateOf(item.ref) }; var pick by remember { mutableStateOf("") }; var delete by remember { mutableStateOf(false) }
+    var title by rememberSaveable { mutableStateOf(item.title) }; var tag by rememberSaveable { mutableStateOf(item.tag) }; var extra by rememberSaveable { mutableStateOf(item.extra) }; var body by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(item.body, TextRange(item.body.length))) }; var hue by rememberSaveable { mutableIntStateOf(item.amount2.toInt()) }
+    var target by rememberSaveable { mutableStateOf(if (item.amount > 0 && item.kind != LifeKind.BADHABIT) LifeLogic.money(item.amount).replace(",", "") else "") }; var day by rememberSaveable { mutableStateOf(item.day) }; var ref by rememberSaveable { mutableStateOf(item.ref) }; var pick by rememberSaveable { mutableStateOf("") }; var delete by rememberSaveable { mutableStateOf(false) }
     val tint = if (item.kind == LifeKind.TRACKER && hue > 0) Color(LifeFacts.EVENT_COLORS[(hue - 1).mod(LifeFacts.EVENT_COLORS.size)]) else LifeArea.HABITS.color
     Tinted(tint) { Editor((if (exists) "" else "New ") + when (item.kind) { LifeKind.TRACKER -> "tracker"; LifeKind.BADHABIT -> "habit to break"; else -> "goal" }.let { if (exists) it.replaceFirstChar { c -> c.uppercase() } else it }, onDone, canSave = title.isNotBlank(), state = listOf(title, tag, extra, body.text, hue, target, day, ref), tint = tint,
         actions = { if (exists) IconButton(onClick = { delete = true }) { Icon(Icons.Outlined.DeleteOutline, "Delete") } },

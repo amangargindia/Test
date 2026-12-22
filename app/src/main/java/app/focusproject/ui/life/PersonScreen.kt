@@ -95,7 +95,7 @@ fun PersonScreen(vm: AppViewModel, nav: NavHostController, id: String) {
     if (p == null) { LifeScaffold("Person", nav) { pad -> Box(Modifier.padding(pad)) { Hint("This person is not here. They may be in the recycle bin.") } }; return }
     val people = remember(items) { LifePeople.people(items) }; val byId = remember(items) { items.associateBy { it.id } }
     val page by produceState<LifePeople.Page?>(null, items, tx, id) { value = withContext(Dispatchers.Default) { LifePeople.page(p, items, tx, vm.repo.dao.notesNaming(), vm.repo.dao.tasksNaming()) } }
-    var edit by remember { mutableStateOf(false) }; var event by remember { mutableStateOf<LifeItem?>(null) }; var photo by remember { mutableStateOf<String?>(null) }; var pay by remember { mutableStateOf(false) }; var editTx by remember { mutableStateOf<MoneyTx?>(null) }; var delete by remember { mutableStateOf(false) }
+    var edit by rememberSaveable { mutableStateOf(false) }; var event by rememberOpen(); var photo by remember { mutableStateOf<String?>(null) }; var pay by rememberSaveable { mutableStateOf(false) }; var editTx by rememberOpenTx(); var delete by remember { mutableStateOf(false) }
     var summary by rememberSaveable(id) { mutableStateOf("") }; var allEntries by rememberSaveable { mutableStateOf(false) }; val job = rememberAiJob(vm)
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris -> if (uris.isNotEmpty()) vm.run { addTaken(vm, context, uris, "@${p.title}") } }
     val wallets = items.filter { it.kind == LifeKind.WALLET }; val walletById = wallets.associateBy { it.id }; val toPerson: (LifeItem) -> Unit = { if (it.id != id) nav.navigate("life/person/${it.id}") }
@@ -177,8 +177,8 @@ private fun Fact(icon: ImageVector, color: Color, value: String, sub: String, mo
 @Composable
 internal fun PersonEditor(vm: AppViewModel, p: LifeItem, items: List<LifeItem>, onDone: () -> Unit) {
     val context = LocalContext.current; val people = remember(items) { LifePeople.people(items) }; val born = remember { LifeLogic.birthday(p) }
-    var name by remember { mutableStateOf(p.title) }; var who by remember { mutableStateOf(p.tag) }; var face by remember { mutableStateOf(p.url) }; var phone by remember { mutableStateOf(phoneOf(p)) }; var every by remember { mutableIntStateOf(p.amount.toInt()) }; var body by remember { mutableStateOf(TextFieldValue(p.body)) }
-    var birthday by remember { mutableStateOf(born?.let { (m, d, y) -> runCatching { java.time.LocalDate.of(y ?: 2000, m, d) }.getOrNull() }) }; var noYear by remember { mutableStateOf(born != null && born.third == null) }; var pick by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf(p.title) }; var who by rememberSaveable { mutableStateOf(p.tag) }; var face by rememberSaveable { mutableStateOf(p.url) }; var phone by rememberSaveable { mutableStateOf(phoneOf(p)) }; var every by rememberSaveable { mutableIntStateOf(p.amount.toInt()) }; var body by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(p.body)) }
+    var birthday by rememberSaveable { mutableStateOf(born?.let { (m, d, y) -> runCatching { java.time.LocalDate.of(y ?: 2000, m, d) }.getOrNull() }) }; var noYear by rememberSaveable { mutableStateOf(born != null && born.third == null) }; var pick by rememberSaveable { mutableStateOf("") }
     val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) vm.run { face = Attachments.importImage(context, u) } }
     val touch = listOf(0 to "Do not remind me", 7 to "Every week", 14 to "Every two weeks", 30 to "Every month", 90 to "Every three months")
     val used = people.any { it.id != p.id && it.title.trim().equals(name.trim(), true) }

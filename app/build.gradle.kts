@@ -77,6 +77,7 @@ android {
             // -PspeedTest fills a database with three years of made-up data and prints how long the heavy readers take (SpeedTest).
             if (project.hasProperty("speedTest")) it.systemProperty("speedTest", "1")
             if (project.hasProperty("seedTo")) it.systemProperty("seedTo", project.property("seedTo").toString())
+            if (project.hasProperty("speedPages")) it.systemProperty("speedPages", project.property("speedPages").toString())
             // Robolectric downloads Android jars; use Google's Maven Central mirror.
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
             // Optional real Whisper check: -PwhisperDir=<folder with a host libfocuswhisper.so, models and jfk.wav>

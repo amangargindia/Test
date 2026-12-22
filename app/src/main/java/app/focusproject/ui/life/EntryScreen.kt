@@ -215,7 +215,7 @@ private fun Entry(vm: AppViewModel, nav: NavHostController, day: Long, from: Int
                         if (prefs.journalMood) { val m = item?.amount?.toInt()?.coerceIn(0, 5) ?: 0; IconButton(onClick = { feel = !feel }) { Icon(moodIcons[m], if (m > 0) "Mood: ${LifeLogic.moodWords[m]}" else "How was the day?", tint = if (m > 0) LifeArea.JOURNAL.color else MaterialTheme.colorScheme.onSurfaceVariant) } }
                     }
                     AnimatedVisibility(feel) { Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp), contentAlignment = Alignment.CenterEnd) { MoodRow(item?.amount?.toInt() ?: 0) { m -> feel = false; vm.run { life.editEntry(day) { it.copy(amount = m.toDouble()) } } } } }
-                    if (prefs.journalFacts && !typing) facts?.let { f -> dayLine(f.copy(off = offHere)).takeIf { it.isNotBlank() }?.let { Text(it, Modifier.fillMaxWidth().clickable { onTab("overview") }.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = LifeArea.JOURNAL.ink) } }
+                    if (prefs.journalFacts && !typing) facts?.let { f -> dayLine(f.copy(off = offHere), cash(f.life.spent)).takeIf { it.isNotBlank() }?.let { Text(it, Modifier.fillMaxWidth().clickable { onTab("overview") }.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = LifeArea.JOURNAL.ink) } }
 
                     doc.pieces.forEachIndexed { i, piece -> key(piece.id) { when (piece) {
                         is EntryDoc.Words -> if (reading) { if (piece.value.text.isNotBlank()) Box(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) { PeopleLinks(nav) { MarkdownView(mentionMarkdown(piece.value.text, people), onTag = { nav.navigate("life/journal?tab=Entries&q=%23$it") }) } } }
@@ -410,6 +410,6 @@ private fun MoveSheet(day: Long, items: List<LifeItem>, photos: Int, sounds: Int
 internal fun usedSections(items: List<LifeItem>): List<String> =
     items.filter { it.kind == LifeKind.JOURNAL }.flatMap { LifeSections.of(it.body) }.map { it.title }.filter { it.isNotBlank() }.groupingBy { it.lowercase().replaceFirstChar { c -> c.uppercase() } }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
 
-/** The day in one line: "Studied 3 h · 40 cards · spent 450 · 2 events". */
-internal fun dayLine(f: DayFacts): String = listOfNotNull(f.off?.let { "Day off, $it" }, if (f.focusMin > 0) "Studied ${LifeLogic.minutes(f.focusMin)}" else null, if (f.cards > 0) "${f.cards} cards" else null, if (f.life.spent > 0) "spent ${LifeLogic.money(f.life.spent)}" else null,
+/** The day in one line: "Studied 3 h · 40 cards · spent 450 · 2 events". [spent] is the amount as the screen shows it. */
+internal fun dayLine(f: DayFacts, spent: String): String = listOfNotNull(f.off?.let { "Day off, $it" }, if (f.focusMin > 0) "Studied ${LifeLogic.minutes(f.focusMin)}" else null, if (f.cards > 0) "${f.cards} cards" else null, if (f.life.spent > 0) "spent $spent" else null,
     f.life.tasks.size.takeIf { it > 0 }?.let { "$it plan${if (it == 1) "" else "s"}" }, f.life.birthdays.takeIf { it.isNotEmpty() }?.let { "birthday of " + it.joinToString { p -> p.title } }, f.quotes.size.takeIf { it > 0 }?.let { "$it quote${if (it == 1) "" else "s"}" }).joinToString("  ·  ")

@@ -228,6 +228,10 @@ class Prefs(context: Context) {
     var jobsVersion: Int
         get() = sp.getInt("jobsVersion", 0)
         set(v) { sp.edit { putInt("jobsVersion", v) } }
+    /** When the whole database file was last read through and found whole. */
+    var checkedAt: Long
+        get() = sp.getLong("checkedAt", 0)
+        set(v) { sp.edit { putLong("checkedAt", v) } }
     /** How many syncs with the Kindle in a row found nothing new. */
     var cloudQuiet: Int
         get() = sp.getInt("cloudQuiet", 0)
@@ -242,7 +246,7 @@ class Prefs(context: Context) {
         get() = sp.getLong("widgetsAt", 0)
         set(v) { sp.edit { putLong("widgetsAt", v) } }
 
-    private val deviceOnly = setOf("vaultFinger", "vaultFingerAsked", "widgetsAt", "jobsVersion", "cloudQuiet", "timerBoot", "backupFolderUri", "calendarId", "lastVersionCode", "deviceId", "driveFolderId", "driveLastOk", "driveLastError", "driveApkName", "lastBackupAt", "lastBackupError", "cloudLastOk", "cloudLastError", "lifeBall", "lifeBallX", "lifeBallY", "walletNotice", "planAlarmAt")
+    private val deviceOnly = setOf("vaultFinger", "vaultFingerAsked", "widgetsAt", "jobsVersion", "checkedAt", "cloudQuiet", "timerBoot", "backupFolderUri", "calendarId", "lastVersionCode", "deviceId", "driveFolderId", "driveLastOk", "driveLastError", "driveApkName", "lastBackupAt", "lastBackupError", "cloudLastOk", "cloudLastError", "lifeBall", "lifeBallX", "lifeBallY", "walletNotice", "planAlarmAt")
 
     var lastBackupAt: Long
         get() = sp.getLong("lastBackupAt", 0)

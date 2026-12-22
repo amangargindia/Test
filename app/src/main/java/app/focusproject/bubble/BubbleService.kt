@@ -134,7 +134,7 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
     override val savedStateRegistry: SavedStateRegistry get() = saved.savedStateRegistry
     private val app get() = application as FocusApp
     private lateinit var wm: WindowManager
-    private var view: ComposeView? = null
+    private var view: BackFrame? = null
     private lateinit var params: WindowManager.LayoutParams
 
     // The panel's contents live here so they survive minimising.
@@ -208,10 +208,11 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.START; x = app.prefs.bubbleX; y = app.prefs.bubbleY }
-        val v = ComposeView(this).apply {
+        // Back closes the open panel; what was typed in it is kept.
+        val v = BackFrame(this, { open }) { showPanel(false) }.apply {
             setViewTreeLifecycleOwner(this@BubbleService)
             setViewTreeSavedStateRegistryOwner(this@BubbleService)
-            setContent { FocusTheme { Bubble() } }
+            addView(ComposeView(this@BubbleService).apply { setContent { FocusTheme { Bubble() } } })
         }
         view = v
         wm.addView(v, params)
@@ -240,7 +241,7 @@ class BubbleService : LifecycleService(), SavedStateRegistryOwner {
             params.x = app.prefs.bubbleX
             params.y = app.prefs.bubbleY
         }
-        runCatching { wm.updateViewLayout(v, params) }
+        runCatching { wm.updateViewLayout(v, params) }; v.listen()
     }
 
     private fun moveBy(dx: Float, dy: Float) {

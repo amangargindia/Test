@@ -93,9 +93,7 @@ private fun LifeRoot(vm: AppViewModel, nav: NavHostController, open: AppViewMode
     val motion = Motion(LocalMotion.current)
     // Written after the first composition; a rotation must not open the page again.
     var done by rememberSaveable { mutableLongStateOf(0L) }
-    val prefs = vm.app.prefs
-    val hidden by remember { prefs.changes.map { prefs.moneyHidden } }.collectAsState(prefs.moneyHidden)
-    CompositionLocalProvider(LocalCloseLife provides { vm.closeLife() }, LocalHideMoney provides hidden) {
+    CompositionLocalProvider(LocalCloseLife provides { vm.closeLife() }) {
         Surface(Modifier.fillMaxSize()) {
             BackHandler { vm.closeLife() }
             Scaffold(contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0), bottomBar = {

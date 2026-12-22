@@ -28,12 +28,15 @@ The main cause was a loop. The app lock and the notification blocker listened fo
 
 Also:
 - Backups, both search indexes and the calendar upload are one job, done together once you leave Focus, and never on a low battery. A switch makes it wait for the charger.
+- That job steps aside while Focus is open. Android holds waiting jobs back and starts them the moment an app is opened, so the backup and the indexes used to run just while the first page was being drawn.
 - Clocks, widgets, the bubble and the timer stand still when the screen is off or nobody can see them.
 - Settings > Battery shows what Focus did in the background, for how long, and what you can turn off.
 
 ## Speed and size
-- The app is 38 MB, down from 53.
+- The app is 38 MB, down from 49.
+- Backups are packed: about a tenth of the size. Focus keeps up to 90 copies of itself, and with three years of data that was more than 2 GB. The old copies are packed too, a few at a time, each compared with the original before that goes. Versions before 1.31 cannot read them.
 - With three years of made-up data (9,000 logs, 6,000 payments, 2,500 photos), today's facts take 30 ms instead of 238, a month 34 instead of 391, and a year 87 instead of 2,454, measured on a server.
+- Opening Focus does about half the work it did. The file check at every start, two searches through every word of Life and the making of the whole assistant are gone from it, jobs and alarms are set off the main thread, and Life is read once the first page is drawn.
 - A long list of tasks draws only the rows on the screen. Plan and Focus used to draw all of them.
 
 ## The parts know each other
@@ -48,6 +51,21 @@ Also:
 Day, week, month or year. The PDF is A4, with nothing cut across pages. The AI review (headline, best moment, wins, what to watch, next steps) is written once, can be corrected by hand, and is kept with the report. Money, or anything private, can be left out for a report you want to show to someone.
 
 ## Bugs found on the way
+- **A damaged data file was deleted without a word.** When the phone's storage spoils the database file, Android's own answer is to delete it, and Focus would have opened as if it were new. Now the file is kept, Focus starts again by itself and shows your backups to choose from. Until you choose, nothing is backed up or synced, so an empty app cannot push the good copies out. The whole file is checked once a week in the background.
+- **A big backup could be too big to read back.** It was read as one text, which took about six times its size in memory. It is read piece by piece now.
+- **Half-written things vanished.** Dark mode at sunset, turning the phone, split screen or a larger font built the window again, and an open plan, payment, quote or book was gone. It stays now, also when Android closes Focus while the camera or another app is in front.
+- **Open over midnight, Focus could go on showing yesterday,** and a habit, a mood or a check-in tapped then was saved for the day before. Everything on the screen follows the date now. A page left on today, or on this month, moves to the new one; what you were writing stays.
+- After such a rebuild, the page a widget or notification had once asked for opened again.
+- An all-day plan was reminded of at 08:50, from "10 minutes before". It is nine o'clock that day now, and the choices say so: "On the day, 09:00", "The day before, 21:00".
+- A backup that was cut off left its half-written file behind for good. It is cleared at the next one.
+- On a full phone, a photo could be saved as half a file without a word. Nothing is added then, and a line says there is no room.
+- With a full backup folder, every backup left half a file in it and the old copies on the phone were never cleared, so they piled up. Now it costs that one copy, and Settings says so.
+- "Hide amounts" left the amounts in the calendar, on goals and on the study pages.
+- **The report lay over its own buttons.** Day, Week, Month, Year and the date above the page could not be seen.
+- On a phone without a file app or a camera, choosing a backup folder, a file or a photo closed Focus. It says so now.
+- On Android 16, Back did nothing while the round ball or the study bubble was open. It closes them now, and what was typed in the bubble stays.
+- Words sent to a journal section whose name cannot be a heading ("C#") were lost. They go to the end of the entry then.
+- A restore went on even if the copy of what is on the phone could not be saved first. Now nothing is changed in that case.
 - **The recycle bin put things back incomplete.** A habit came back without its tasks, a deck without its cards, a study session without its timeline, a flashcard without its reverse side. Each now comes back with everything that went with it, and with the project or phase it belongs in. Nothing was erased: what is missing from something you restored earlier is in the bin under its own name.
 - The "Life today" widget showed a weekly plan on its first day only.
 - A quick double tap on a flashcard answer counted as two reviews.
@@ -65,4 +83,4 @@ Day, week, month or year. The PDF is A4, with nothing cut across pages. The AI r
 - Video is made smaller by the phone's own encoder; how long it takes depends on the phone.
 
 ## Tests
-`V131Test`, `BatteryTest`, `SearchTest`, `WordsTest`, `LifeStoreTest`, `TextTest` and `ReportTest` are new. `DeviceTest` runs on a real Android and covers what a simulator cannot: the PDF, and smaller photos, recordings and videos. How to run each is in `HANDOFF.md`.
+`V131Test`, `BatteryTest`, `DamagedTest`, `NextDayTest`, `SearchTest`, `WordsTest`, `LifeStoreTest`, `TextTest` and `ReportTest` are new. `DeviceTest` runs on a real Android and covers what a simulator cannot: the PDF, and smaller photos, recordings and videos. How to run each is in `HANDOFF.md`.

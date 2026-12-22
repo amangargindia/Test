@@ -1,5 +1,7 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.openFirst
+import app.focusproject.ui.SteadyActivity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -126,9 +128,7 @@ fun rememberStrictStatus(): StrictStatus {
     return status
 }
 
-private fun open(ctx: Context, vararg intents: Intent) {
-    for (i in intents) if (runCatching { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
-}
+private fun open(ctx: Context, vararg intents: Intent) { ctx.openFirst(*intents) }
 
 private fun appDetails(ctx: Context) = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
 
@@ -195,7 +195,7 @@ fun StrictSetupScreen(vm: AppViewModel, nav: NavHostController) {
                         "If the phone says this is a restricted setting, do \"Allow restricted settings\" above first.",
                     "Switch on") {
                     // The activation screen must be opened for a result (not as a new task), or it closes at once.
-                    val ask = Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                    val ask = Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).putExtra(SteadyActivity.OWN_WAY, true)
                         .putExtra(android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN, app.focusproject.strict.LockAdmin.component(ctx))
                         .putExtra(android.app.admin.DevicePolicyManager.EXTRA_ADD_EXPLANATION,
                             "Keeps Focus installed and running while a focus lock you started is running.")

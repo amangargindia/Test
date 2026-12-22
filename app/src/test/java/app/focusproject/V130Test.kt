@@ -152,6 +152,9 @@ class V130Test {
         a.life.addToJournal(d, "Fixed the bug", section = "Job"); a.life.addToJournal(d, "Second", section = "job")
         val e = a.life.journal(d)!!
         assertTrue(e.body.endsWith("# Job\nFixed the bug\nSecond")); assertEquals(1, a.db.life().ofKind(LifeKind.JOURNAL).count { it.day == d })
+        // A name as people and assistants write it; one that cannot be found again as a heading does not cost the words.
+        a.life.addToJournal(d, "Third", section = " # Job "); a.life.addToJournal(d, "Kept too", section = "C#")
+        a.life.journal(d)!!.body.let { assertTrue(it, "Second\nThird" in it && it.endsWith("Kept too")) }
     }
 
     // ---- time blocks ----

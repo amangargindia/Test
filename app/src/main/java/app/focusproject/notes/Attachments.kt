@@ -41,15 +41,27 @@ object Attachments {
         if (side <= 0 && kind != null) return@withContext SCHEME + copy(context, uri, kind)
         val bitmap = decode(context, uri, if (side <= 0) 8000 else side) ?: error("The picture could not be read")
         val name = UUID.randomUUID().toString() + ".jpg"
-        File(dir(context), name).outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, if (side <= 0) 95 else p?.photoQuality ?: 82, it) }
-        bitmap.recycle()
+        try { whole(File(dir(context), name)) { bitmap.compress(Bitmap.CompressFormat.JPEG, if (side <= 0) 95 else p?.photoQuality ?: 82, it) } } finally { bitmap.recycle() }
         SCHEME + name
     }
 
     private fun copy(context: Context, uri: Uri, ext: String): String {
-        val name = UUID.randomUUID().toString() + "." + ext; val f = File(dir(context), name)
-        try { (context.contentResolver.openInputStream(uri) ?: error("The file could not be read")).use { input -> f.outputStream().use { input.copyTo(it, 1 shl 16) } } } catch (e: Throwable) { f.delete(); throw e }
-        return name
+        val name = UUID.randomUUID().toString() + "." + ext
+        copy(context, uri, File(dir(context), name)); return name
+    }
+
+    /** Copies a file from another app in. */
+    internal fun copy(context: Context, uri: Uri, to: File) {
+        (context.contentResolver.openInputStream(uri) ?: error("The file could not be read")).use { input -> whole(to) { input.copyTo(it, 1 shl 16); true } }
+    }
+
+    /**
+     * Writes a new file in full or not at all. On a phone without room half a picture would otherwise stay, and look saved:
+     * Android says so only by [write] being false.
+     */
+    internal fun whole(f: File, write: (java.io.OutputStream) -> Boolean) {
+        var done = false
+        try { f.outputStream().use { done = write(it) }; check(done) { "There is not enough free space on this phone" } } catch (e: Throwable) { f.delete(); throw e }
     }
 
     /** A photo or video that was brought in: its address, and when it was taken if it says so. */
@@ -84,8 +96,7 @@ object Attachments {
         }.getOrNull() ?: "page.html"
         val mime = cr.getType(uri)
         require(app.focusproject.ui.HtmlViewerActivity.isHtml(display, mime)) { "Choose an .html file" }
-        val name = UUID.randomUUID().toString() + ".html"
-        cr.openInputStream(uri)!!.use { input -> File(dir(context), name).outputStream().use { input.copyTo(it) } }
+        val name = copy(context, uri, "html")
         SCHEME + name to display.substringBeforeLast('.').replace("[", "(").replace("]", ")").ifBlank { "Page" }
     }
 
@@ -107,9 +118,7 @@ object Attachments {
             else -> {
                 val ext = display.substringAfterLast('.', "").take(8).filter { it.isLetterOrDigit() }.lowercase()
                     .ifBlank { android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin" }
-                val name = UUID.randomUUID().toString() + "." + ext
-                cr.openInputStream(uri)!!.use { input -> File(dir(context), name).outputStream().use { input.copyTo(it) } }
-                Imported(SCHEME + name, shown, false)
+                Imported(SCHEME + copy(context, uri, ext), shown, false)
             }
         }
     }

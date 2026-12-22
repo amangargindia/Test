@@ -1,10 +1,10 @@
 package app.focusproject.bubble
 
+import app.focusproject.ui.SteadyActivity
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 
@@ -14,7 +14,7 @@ import androidx.core.content.ContextCompat
  * started while one of the app's screens is showing. So this asks for the permission when needed,
  * tells the bubble to start recording while it is on screen, and closes straight away.
  */
-class BubbleMicActivity : ComponentActivity() {
+class BubbleMicActivity : SteadyActivity() {
     private var handled = false
 
     private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> finishWith(ok) }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Summarize
@@ -125,6 +126,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import app.focusproject.data.LifeItem
 import app.focusproject.data.LifeKind
@@ -164,10 +166,10 @@ fun kindLook(kind: String): Pair<ImageVector, LifeArea> = when (kind) {
     LifeKind.REVIEW -> Icons.Outlined.Summarize to LifeArea.HOME; else -> Icons.Outlined.Bookmark to LifeArea.JOURNAL
 }
 
-/** This colour, moved towards black or white just far enough to be read as words on [ground]. */
-fun Color.readableOn(ground: Color): Color {
+/** This colour, moved towards black or white just far enough to be read as words on [ground], or seen as a picture there with [least] at 3. */
+fun Color.readableOn(ground: Color, least: Float = 4.6f): Color {
     val a = ground.luminance(); val to = if (a > 0.4f) Color.Black else Color.White; var c = this; var n = 0
-    while (n < 12 && c.luminance().let { l -> (maxOf(l, a) + 0.05f) / (minOf(l, a) + 0.05f) } < 4.6f) { n++; c = lerp(this, to, n * 0.07f) }
+    while (n < 12 && c.luminance().let { l -> (maxOf(l, a) + 0.05f) / (minOf(l, a) + 0.05f) } < least) { n++; c = lerp(this, to, n * 0.07f) }
     return c
 }
 
@@ -208,10 +210,12 @@ val LifeArea.minis: List<MiniPage> get() = when (this) {
 @Composable
 fun LifeScaffold(title: String, nav: NavHostController, root: Boolean = false, settings: LifeArea? = null, onTitle: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}, fab: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
     val close = LocalCloseLife.current
+    // A long date or name becomes a little smaller before it is cut off.
+    val size = MaterialTheme.typography.titleLarge.fontSize.let { full -> remember(full) { TextAutoSize.StepBased(16.sp, full, 1.sp) } }
     Scaffold(topBar = {
         TopAppBar(title = {
-            if (onTitle == null) Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            else Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onTitle).padding(end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) { Text(title, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis); Icon(Icons.Outlined.ArrowDropDown, null) }
+            if (onTitle == null) Text(title, autoSize = size, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            else Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onTitle).padding(end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) { Text(title, Modifier.weight(1f, fill = false), autoSize = size, maxLines = 1, overflow = TextOverflow.Ellipsis); Icon(Icons.Outlined.ArrowDropDown, null) }
         }, navigationIcon = {
             if (root) IconButton(onClick = close) { Icon(Icons.Outlined.KeyboardArrowDown, "Close Life") }
             else IconButton(onClick = { if (!nav.popBackStack()) close() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
@@ -238,7 +242,8 @@ fun LifeCard(title: String?, modifier: Modifier = Modifier, icon: ImageVector? =
 /** An icon on a round, softly coloured ground. */
 @Composable
 fun AreaDot(icon: ImageVector, tint: Color, size: Int = 36, label: String? = null) {
-    Box(Modifier.size(size.dp).background(tint.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size((size * 0.58f).dp), tint = tint) }
+    val ground = tint.copy(alpha = 0.18f).compositeOver(MaterialTheme.colorScheme.surface); val ink = remember(tint, ground) { tint.readableOn(ground, 3f) }
+    Box(Modifier.size(size.dp).background(tint.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size((size * 0.58f).dp), tint = ink) }
 }
 
 /** A number with its name under it. */

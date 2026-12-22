@@ -127,6 +127,7 @@ class DriveSync(private val app: FocusApp, private val open: (suspend () -> Driv
 
     /** Runs one backup now. Returns null when it worked, otherwise what went wrong. */
     suspend fun backupNow(): String? = withContext(Dispatchers.IO) {
+        if (app.startupProblem != null) return@withContext BackupManager.WAITING
         mutex.withLock {
             val seen = app.changes.news(WorkLog.DRIVE, *EVERYTHING)
             val zip = File(app.cacheDir, "focus-drive.zip")
@@ -237,7 +238,7 @@ class DriveSync(private val app: FocusApp, private val open: (suspend () -> Driv
                 while (true) {
                     val e = z.nextEntry ?: break
                     when (e.name) {
-                        "data.json" -> snap = Repository.json.decodeFromString(Snapshot.serializer(), z.readBytes().decodeToString())
+                        "data.json" -> snap = BackupManager.snapshotOf(z)
                         "settings.json" -> settings = Json.parseToJsonElement(z.readBytes().decodeToString()).jsonObject
                         // Backups from before 1.31 carry the files inside the zip.
                         else -> place(e.name)?.let { f -> f.parentFile?.mkdirs(); f.outputStream().use { z.copyTo(it) } }
@@ -264,6 +265,7 @@ class DriveSync(private val app: FocusApp, private val open: (suspend () -> Driv
         val work = PeriodicWorkRequestBuilder<DriveWorker>(prefs.driveEveryHours.coerceAtLeast(1).toLong(), TimeUnit.HOURS)
             .setConstraints(Housekeeping.limits(app, net))
             .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
+            .setInputData(androidx.work.workDataOf(CAN_WAIT to true))
             .build()
         WorkManager.getInstance(app).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, work)
     }
@@ -286,6 +288,8 @@ class DriveSync(private val app: FocusApp, private val open: (suspend () -> Driv
         const val KEEP_BACKUPS = 30
         const val KEEP_APKS = 3
         private const val PERIODIC = "drive-backup"
+        /** The backup of every day, not the one asked for by hand. */
+        const val CAN_WAIT = "canWait"
         private const val ONCE = "drive-backup-now"
     }
 }
@@ -294,6 +298,7 @@ class DriveWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
     override suspend fun doWork(): Result {
         val app = applicationContext as FocusApp
         if (!app.prefs.driveEnabled || app.drive.nothingNew()) return Result.success()
+        if (inputData.getBoolean(DriveSync.CAN_WAIT, false) && Housekeeping.giveWay(app, runAttemptCount)) return Result.retry()
         val error = app.workLog.time(WorkLog.DRIVE) { app.drive.backupNow() } ?: return Result.success()
         // Missing consent will not fix itself; anything else (network, Google busy) is retried later.
         return if ("permission" in error || "sign-in" in error || "rejected" in error) Result.success() else Result.retry()

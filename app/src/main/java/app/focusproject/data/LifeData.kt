@@ -178,8 +178,6 @@ interface LifeDao {
     /** Events and tasks that have something beyond their day, which is where reminders are kept. */
     @Query("SELECT * FROM life_items WHERE kind IN ('event', 'task') AND extra LIKE '{%' AND deletedAt IS NULL") suspend fun planned(): List<LifeItem>
     /** Everything whose words lead to something of the app, for the study side: it need not have all of Life in memory. */
-    @Query("SELECT * FROM life_items WHERE deletedAt IS NULL AND kind != 'password' AND (body LIKE '%](focus:%' OR title LIKE '%](focus:%')") fun observeLinked(): Flow<List<LifeItem>>
-    @Query("SELECT * FROM money_tx WHERE deletedAt IS NULL AND note LIKE '%](focus:%'") fun observeLinkedTx(): Flow<List<MoneyTx>>
     /** What may be on a day: its own plans, and events that repeat or last several days. */
     @Query("SELECT * FROM life_items WHERE deletedAt IS NULL AND ((kind = 'event' AND day <= :day AND (day = :day OR extra LIKE '{%')) OR (kind = 'task' AND flag = 0 AND day = :day))") fun observePlansNear(day: Long): Flow<List<LifeItem>>
     @Query("SELECT extra FROM life_items WHERE kind = 'wallet' AND deletedAt IS NULL ORDER BY createdAt LIMIT 1") suspend fun firstCurrency(): String?

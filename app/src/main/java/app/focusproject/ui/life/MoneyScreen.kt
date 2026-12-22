@@ -1,5 +1,7 @@
 package app.focusproject.ui.life
 
+import app.focusproject.ui.LocalDay
+import app.focusproject.ui.FollowToday
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -98,7 +100,7 @@ class MoneyData(val items: List<LifeItem>, val tx: List<MoneyTx>) {
     }
     val total get() = wallets.filter { !it.flag }.sumOf { balances[it.id] ?: 0.0 }
 }
-@Composable fun rememberMoney(vm: AppViewModel): MoneyData { val items by vm.app.life.items.collectAsState(); val tx by vm.app.life.tx.collectAsState(); return remember(items, tx) { MoneyData(items, tx) } }
+@Composable fun rememberMoney(vm: AppViewModel): MoneyData { val items by vm.app.life.items.collectAsState(); val tx by vm.app.life.tx.collectAsState(); return remember(items, tx, LocalDay.current) { MoneyData(items, tx) } }
 
 /** Pages of Money that open on their own, from the overview, from Planning, the round ball or a widget. */
 internal val moneyPages = listOf("Reports", "Budgets", "Bills", "Subscriptions", "Debts", "Wallets", "Categories")
@@ -114,8 +116,9 @@ fun MoneyScreen(vm: AppViewModel, nav: NavHostController, startTab: String = "",
     val m = rememberMoney(vm); val prefs = vm.app.prefs
     var tab by rememberSaveable { mutableIntStateOf(if (startTab == "Transactions") 1 else if (startTab == "Planning") 2 else 0) }
     var month by rememberSaveable(stateSaver = monthSaver) { mutableStateOf(YearMonth.now()) }
+    FollowToday(month, { YearMonth.from(it) }) { month = it }
     var filter by remember { mutableStateOf(TxFilter()) }
-    var edit by remember { mutableStateOf<MoneyTx?>(null) }; var add by remember { mutableStateOf(false) }
+    var edit by rememberOpenTx(); var add by rememberSaveable { mutableStateOf(false) }
     var added by rememberSaveable { mutableStateOf(!startAdd) }
     LaunchedEffect(Unit) { if (!added) { added = true; add = true } }
     LifeScaffold("Money", nav, settings = LifeArea.MONEY, actions = { IconButton(onClick = { prefs.moneyHidden = !prefs.moneyHidden }) { Icon(if (LocalHideMoney.current) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (LocalHideMoney.current) "Show amounts" else "Hide amounts") } },

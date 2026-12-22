@@ -1,5 +1,9 @@
 package app.focusproject.ui.life
 
+import app.focusproject.ui.LocalDay
+import app.focusproject.ui.FollowToday
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -65,11 +69,15 @@ private fun JournalHome(vm: AppViewModel, nav: NavHostController, startAdd: Bool
     val items by vm.app.life.items.collectAsState(); val off = rememberOffDays(vm.app.prefs)
     var added by rememberSaveable { mutableStateOf(!startAdd) }; LaunchedEffect(Unit) { if (!added) { added = true; nav.navigate("life/entry/${LifeLogic.today()}") } }
     var at by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }; val month = YearMonth.parse(at)
+    FollowToday(month, { YearMonth.from(it) }) { at = it.toString() }
     var searching by rememberSaveable { mutableStateOf(query.isNotBlank()) }; var year by remember { mutableStateOf(false) }
     val all = remember(items) { items.filter { it.kind == LifeKind.JOURNAL && it.day != null }.sortedByDescending { it.day } }; val byDay = remember(all) { all.associateBy { it.day!! } }
+    val here = remember(all, month) { val days = month.atDay(1).toEpochDay()..month.atEndOfMonth().toEpochDay(); all.filter { it.day!! in days } }
     val people = remember(items) { LifePeople.people(items) }
     val photos = remember(items) { items.filter { it.kind == LifeKind.PHOTO && it.day != null }.groupBy { it.day!! } }
     val open: (Long, String) -> Unit = { d, s -> nav.navigate("life/entry/$d" + if (s.isNotBlank()) "?tab=${Uri.encode(s)}" else "") }
+    // Every word ever written is counted for this, so not on the thread that draws.
+    val sums by produceState<Pair<Int, Int>?>(null, items, LocalDay.current) { value = withContext(Dispatchers.Default) { LifeDay.writingStreak(items) to all.sumOf { LifeDay.words(LifeText.plain(it.body)) } } }
 
     LifeScaffold("Journal", nav, settings = LifeArea.JOURNAL, actions = { IconButton(onClick = { searching = !searching }) { Icon(if (searching) Icons.Outlined.SearchOff else Icons.Outlined.Search, if (searching) "Close the search" else "Search the journal") } }, fab = {
         // Side by side, so they cover no more of the page than one button does.
@@ -83,9 +91,9 @@ private fun JournalHome(vm: AppViewModel, nav: NavHostController, startAdd: Bool
             item(key = "calendar") {
                 Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).appear(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) { Column(Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) {
                     MonthCalendar(month, { at = it.toString() }, look = DayLook.SQUARE, actions = { IconButton(onClick = { year = true }) { Icon(Icons.Outlined.GridOn, "The year in moods") } }, mark = { d -> dayMark(byDay[d.toEpochDay()], photos[d.toEpochDay()], off[d]) }) { open(it.toEpochDay(), "") }
-                    if (all.any { it.amount > 0 && YearMonth.from(LifeLogic.date(it.day!!)) == month }) MoodScale(Modifier.padding(start = 12.dp, top = 6.dp), "Written, no mood" to LifeArea.JOURNAL.color.copy(alpha = 0.22f))
+                    if (here.any { it.amount > 0 }) MoodScale(Modifier.padding(start = 12.dp, top = 6.dp), "Written, no mood" to LifeArea.JOURNAL.color.copy(alpha = 0.22f))
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Stat("${remember(items) { LifeDay.writingStreak(items) }}", "days in a row"); Stat("${all.size}", "entries"); Stat(remember(all) { short(all.sumOf { LifeDay.words(LifeText.plain(it.body)) }) }, "words")
+                        Stat(sums?.let { "${it.first}" } ?: "\u2013", if (sums?.first == 1) "day in a row" else "days in a row"); Stat("${all.size}", if (all.size == 1) "entry" else "entries"); Stat(sums?.let { short(it.second) } ?: "\u2013", "words")
                         val today = LifeLogic.today(); Stat(all.filter { it.amount > 0 && it.day!! > today - 30 }.takeIf { it.isNotEmpty() }?.let { "%.1f".format(it.map { e -> e.amount }.average()) } ?: "\u2013", "mood, 30 days")
                     }
                 } }
@@ -98,7 +106,6 @@ private fun JournalHome(vm: AppViewModel, nav: NavHostController, startAdd: Bool
                     }
                 } } } }
             }
-            val here = all.filter { YearMonth.from(LifeLogic.date(it.day!!)) == month }
             item(key = "month") { Text(if (here.isEmpty()) "Nothing written in this month" else "${here.size} entr${if (here.size == 1) "y" else "ies"} in this month", Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (all.isEmpty()) item(key = "hint") { Hint("Tap the pencil to write, or the microphone to speak. @ links a person, a task or a project, #tag groups entries, and a line starting with # splits the day into parts.") }
             items(here, key = { it.id }) { e -> EntryCard(e, photos[e.day], people, "", { open(e.day!!, "") }, { nav.navigate("life/person/${it.id}") }) { nav.navigate("life/journal?tab=Entries&q=%23$it") } }

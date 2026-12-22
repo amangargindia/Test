@@ -1,5 +1,8 @@
 package app.focusproject.ui
 
+import java.time.LocalDate
+import app.focusproject.power.days
+import app.focusproject.ui.life.LocalHideMoney
 import androidx.compose.foundation.layout.navigationBarsPadding
 import app.focusproject.data.Repository.EarnedReward
 import app.focusproject.ui.life.LifeLayer
@@ -162,6 +165,20 @@ fun rememberNow(periodMs: Long = 1000, from: Long = 0): Long {
     return now
 }
 
+/**
+ * Today's date, for everything on the screen. Focus stays in memory overnight, and pages ask the clock for today wherever
+ * they need it, so a new day has to draw them all again: a changed value of this kind (a static one) does that. What was
+ * typed, chosen or scrolled to stays. Something remembered that depends on today takes `LocalDay.current` as a key.
+ */
+val LocalDay = androidx.compose.runtime.staticCompositionLocalOf<LocalDate> { LocalDate.now() }
+
+/** Keeps a page that was left on today, or on this month, there when a new day begins. What was chosen by hand stays. */
+@Composable
+fun <T> FollowToday(shown: T, of: (LocalDate) -> T, show: (T) -> Unit) {
+    val day = LocalDay.current; var was by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(day) }
+    LaunchedEffect(day) { if (day != was) { if (shown == of(was)) show(of(day)); was = day } }
+}
+
 @Composable
 fun AppRoot(activity: MainActivity) {
     val vm: AppViewModel = viewModel()
@@ -200,6 +217,10 @@ fun AppRoot(activity: MainActivity) {
     }
     // Life lies on top of this screen; going anywhere else on the study side puts it away.
     val lifeOpen by vm.life.collectAsStateWithLifecycle()
+    // Android may take the app out of memory while another one is in front: Life was open then, so it is again, where it was.
+    var inLife by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { if (inLife && vm.life.value == null) vm.openLife() }
+    LaunchedEffect(lifeOpen) { inLife = lifeOpen != null }
     LaunchedEffect(Unit) { vm.appRoutes.collect { if (!nav.openPage(it)) vm.toast(NO_PAGE) } }
     androidx.compose.runtime.DisposableEffect(nav) {
         var first = true
@@ -234,7 +255,9 @@ fun AppRoot(activity: MainActivity) {
     val overlay = remember { OverlayHost() }
     val prefsTick by app.prefs.changes.collectAsStateWithLifecycle()
     val pace = remember(prefsTick) { app.prefs.animationScale }
-    androidx.compose.runtime.CompositionLocalProvider(LocalMotion provides pace, LocalOverlay provides overlay) { AppLinks(vm) {
+    val noAmounts = remember(prefsTick) { app.prefs.moneyHidden }
+    val day by remember { days() }.collectAsStateWithLifecycle(LocalDate.now())
+    androidx.compose.runtime.CompositionLocalProvider(LocalMotion provides pace, LocalOverlay provides overlay, LocalHideMoney provides noAmounts, LocalDay provides day) { AppLinks(vm) {
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     // While Life covers it, the screen underneath stays alive but is hidden from screen readers.
     Scaffold(

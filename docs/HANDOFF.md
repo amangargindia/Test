@@ -85,6 +85,8 @@ Other facts:
   ./gradlew testDebugUnitTest -PspeedTest --tests "app.focusproject.SpeedTest"
   ```
   Adding `-PseedTo=/tmp/seed.db` only writes that database to a file, to load into an emulator.
+  `--tests "app.focusproject.PageSpeedTest"` opens every page twice to warm up, and the third time prints what it cost
+  the main thread and which functions took it (`-PspeedPages=life/journal,life/money` for a few pages only).
 
 ### On an emulator
 
@@ -151,7 +153,9 @@ it is a real Android 11. `tools/emulator.sh` downloads, starts and calms one. Th
 | Screens | `ui/screens/*.kt`. Navigation is in `ui/AppRoot.kt` (`Routes`) |
 | Shared UI | `ui/Common.kt`, `ui/Linked.kt` (Linked tabs and link dots), `ui/ToLearn.kt`, `ui/HtmlPreview.kt`; the table in `LIFE_PROJECT.md` (Status 1.31) lists the parts to reuse |
 | Life | `ui/life/`, `life/`; see the end of `LIFE_PROJECT.md` |
-| Background work | `power/`: `Housekeeping.kt` (the one job), `Changes.kt` (what changed since), `Awake.kt` (screen on or off), `WorkLog.kt` (what the Battery page shows) |
+| Background work | `power/`: `Housekeeping.kt` (the one job; it steps aside while Focus is on the screen), `Changes.kt` (what changed since), `Awake.kt` (screen on or off, and `calm()`: the first page is drawn), `WorkLog.kt` (what the Battery page shows) |
+| Backups | `backup/BackupManager.kt`: `focus-<time>-<kind>.json.gz`, in the app and in the user's folder (before 1.31 plain `.json`; both are read). `backup/DriveSync.kt`: Google Drive |
+| A damaged database | `data/Damage.kt`: the file is kept in `files/damaged/`, Focus starts again with the recovery page. Never let Android delete it (its default) |
 | Opening a page | `NavHostController.openPage(address)` for anything that comes from outside; `vm.openLife(...)` for Life |
 | Timer | `timer/` and the floating bubble in `bubble/` |
 | Kindle sync | `cloud/` (`StackDoc.kt`, `CloudSync.kt`), rules in `docs/SYNC.md` |
@@ -166,6 +170,14 @@ it is a real Android 11. `tools/emulator.sh` downloads, starts and calms one. Th
 - **Nothing ticks unseen:** clocks use `rememberNow`; services stop when the screen is off. Never listen to your own
   saved state and write into it from the same loop: that was the battery bug of 1.30 (`BatteryTest`).
 - **Cancelling is not failing:** use `quietly(...)` or `unlessCancelled()` where a coroutine catches everything.
+- **Opening:** nothing that can wait runs before `Awake.calm()`, and nothing reads whole tables on the main thread.
+- **Text being written survives:** an editor keeps its fields with `rememberSaveable` (`LifeFlowKeptTest` closes and rebuilds
+  each one). The vault is left out on purpose: its secrets must never be written to the saved state.
+- **Today:** the app stays in memory overnight. `LocalDay` draws every page again when the date changes, so asking
+  `LocalDate.now()` while drawing is fine. What is *remembered* and depends on today takes `LocalDay.current` (or the day) as
+  a key, and a page that keeps a chosen day or month calls `FollowToday` (`NextDayTest`).
+- **Files:** a file is written whole or not at all (`Attachments.whole`, a `.tmp` or `.part` name until it is done). A full
+  phone does not always throw: `Bitmap.compress` only answers false.
 - **Colours:** containers can be dark in the light theme. Put `on...` ink on them, or use `colorScheme.marker`.
 
 ### Compiler gotchas seen before

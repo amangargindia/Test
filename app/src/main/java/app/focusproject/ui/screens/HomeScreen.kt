@@ -1,5 +1,7 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.study.AiSettings
+import app.focusproject.ai.AssistantPrefs
 import app.focusproject.ui.rememberTick
 import app.focusproject.ui.glide
 import app.focusproject.ui.CardPiece
@@ -97,7 +99,8 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
     fun select(id: String) { selected = if (id in selected) selected - id else selected + id }
 
     // Once, if no AI key is set: offer the assistant and show where to get a free key.
-    var aiPrompt by remember { mutableStateOf(vm.assistant.assistant.settings.key.isBlank() && vm.assistant.assistant.prefs.keyPromptDismissedAt == 0L) }
+    // The assistant itself is not made for this: that is a hundred actions with their descriptions, before the first page is drawn.
+    var aiPrompt by remember { mutableStateOf(AssistantPrefs(vm.app).keyPromptDismissedAt == 0L && AiSettings(vm.app).key.isBlank()) }
     if (aiPrompt) AiKeyDialog(vm.assistant.assistant.settings, onDismiss = {
         aiPrompt = false; vm.assistant.assistant.prefs.keyPromptDismissedAt = System.currentTimeMillis()
     }) { aiPrompt = false; vm.assistant.assistant.prefs.keyPromptDismissedAt = System.currentTimeMillis(); vm.assistantOpen.value = true }

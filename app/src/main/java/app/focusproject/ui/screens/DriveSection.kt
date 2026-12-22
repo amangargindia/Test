@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.life.bytes
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -111,7 +112,7 @@ fun DriveSection(vm: AppViewModel) {
                     items(items, key = { it.id }) { r ->
                         Column(Modifier.fillMaxWidth().clickable { pick = r; list = null }.padding(vertical = 10.dp)) {
                             Text(if (r.name == DriveSync.LATEST) "Latest backup" else r.name.removePrefix("focus-").removeSuffix(".zip").replace('_', ' '))
-                            Text("${r.size / 1024} KB  ·  ${r.modified.take(16).replace('T', ' ')} UTC", style = MaterialTheme.typography.labelSmall,
+                            Text("${bytes(r.size)}  ·  ${r.modified.take(16).replace('T', ' ')} UTC", style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
