@@ -216,9 +216,11 @@ class AppFlowTest {
         // ---------- settings ----------
         click("Focus")
         rule.onNodeWithContentDescription("Settings").performClick()
-        waitText("Data and backups")
+        click("Data and backups")
         click("Back up now")
         waitDb(15_000) { app.backup.listInternal().any { it.kind == "manual" } }
+        rule.onNodeWithContentDescription("Back").performClick()
+        waitText("Recycle bin")
         rule.onNodeWithContentDescription("Back").performClick()
 
         // ---------- complete the project: the ending plays ----------

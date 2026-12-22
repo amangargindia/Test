@@ -79,6 +79,9 @@ object LifeLogic {
         }
     }
 
+    /** The same in the middle of a sentence: "saved today", "since Mon 3 Mar". */
+    fun dayWords(day: Long?): String = dayLabel(day).let { if (it == "Today" || it == "Yesterday" || it == "Tomorrow") it.lowercase() else it }
+
     // ------------------------------------------------------------ money
 
     fun balance(w: LifeItem, tx: List<MoneyTx>): Double {
@@ -174,15 +177,22 @@ object LifeLogic {
 
     // ------------------------------------------------------------ people
 
-    /** Birthday of a person: "yyyy-MM-dd", "dd-MM-yyyy" (with year), "--MM-dd" or "dd-MM". Returns month and day, and the year when known. */
+    /**
+     * Birthday of a person: "yyyy-MM-dd", "dd-MM-yyyy" (with year), "--MM-dd" or "dd-MM". Returns month and day, and the
+     * year when known. Written the other way round ("05-28") it is still understood; a day that does not exist is no birthday.
+     */
     fun birthday(p: LifeItem): Triple<Int, Int, Int?>? {
-        val s = p.extra.trim()
-        Regex("""^(\d{4})-(\d{2})-(\d{2})$""").find(s)?.let { return Triple(it.groupValues[2].toInt(), it.groupValues[3].toInt(), it.groupValues[1].toInt()) }
-        Regex("""^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$""").find(s)?.let { return Triple(it.groupValues[2].toInt(), it.groupValues[1].toInt(), it.groupValues[3].toInt()) }
-        Regex("""^(\d{1,2})[-/.](\d{1,2})$""").find(s)?.let { return Triple(it.groupValues[2].toInt(), it.groupValues[1].toInt(), null) }
-        Regex("""^--(\d{2})-(\d{2})$""").find(s)?.let { return Triple(it.groupValues[1].toInt(), it.groupValues[2].toInt(), null) }
+        val s = p.extra.trim(); if (s.isEmpty()) return null
+        fun real(m: Int, d: Int) = m in 1..12 && d in 1..java.time.Month.of(m).maxLength()
+        fun day(m: String, d: String, y: String?): Triple<Int, Int, Int?>? { val a = m.toInt(); val b = d.toInt(); val year = y?.toInt()?.takeIf { it > 0 }; return if (real(a, b)) Triple(a, b, year) else if (real(b, a)) Triple(b, a, year) else null }
+        WITH_YEAR.find(s)?.let { return day(it.groupValues[2], it.groupValues[3], it.groupValues[1]) }
+        YEAR_LAST.find(s)?.let { return day(it.groupValues[2], it.groupValues[1], it.groupValues[3]) }
+        NO_YEAR.find(s)?.let { return day(it.groupValues[2], it.groupValues[1], null) }
+        FROM_CONTACTS.find(s)?.let { return day(it.groupValues[1], it.groupValues[2], null) }
         return null
     }
+    private val WITH_YEAR = Regex("""^(\d{4})-(\d{1,2})-(\d{1,2})$"""); private val YEAR_LAST = Regex("""^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$""")
+    private val NO_YEAR = Regex("""^(\d{1,2})[-/.](\d{1,2})$"""); private val FROM_CONTACTS = Regex("""^--(\d{2})-(\d{2})$""")
 
     /** The next date this birthday falls on, and the age then when the year is known. */
     fun nextBirthday(p: LifeItem, from: LocalDate = LocalDate.now()): Pair<LocalDate, Int?>? {
@@ -257,17 +267,28 @@ object LifeDay {
         val onThisDay: List<LifeItem>,
     )
 
-    fun build(all: List<LifeItem>, tx: List<MoneyTx>, day: Long): Summary {
-        val items = LifePlan.expand(all, day, day)
-        val d = LifeLogic.date(day)
-        val t = tx.filter { it.day == day }
-        return Summary(day, items.firstOrNull { it.kind == LifeKind.JOURNAL && it.day == day }, t,
-            t.filter { it.kind == Tx.EXPENSE && !it.excluded }.sumOf { it.amount }, t.filter { it.kind == Tx.INCOME && !it.excluded }.sumOf { it.amount },
-            items.filter { (it.kind == LifeKind.TASK || it.kind == LifeKind.EVENT) && it.day == day }.sortedBy { it.at ?: 0L },
-            items.filter { it.kind == LifeKind.TRACK && it.day == day }, items.filter { it.kind == LifeKind.SLIP && it.day == day },
-            LifeLogic.dues(items).filter { it.day == day },
-            items.filter { p -> p.kind == LifeKind.PERSON && LifeLogic.birthday(p)?.let { (m, dd, _) -> m == d.monthValue && dd == d.dayOfMonth } == true },
-            items.filter { it.kind == LifeKind.JOURNAL && it.day != null && it.day!! < day && LifeLogic.date(it.day!!).let { x -> x.monthValue == d.monthValue && x.dayOfMonth == d.dayOfMonth } }.sortedByDescending { it.day })
+    fun build(all: List<LifeItem>, tx: List<MoneyTx>, day: Long): Summary = days(all, tx, day, day).first()
+
+    /** The days from [from] to [to]. Everything is sorted into its day once, so a year costs little more than a day. */
+    fun days(all: List<LifeItem>, tx: List<MoneyTx>, from: Long, to: Long): List<Summary> {
+        val dated = HashMap<Long, ArrayList<LifeItem>>(); val entries = HashMap<Int, ArrayList<LifeItem>>(); val births = HashMap<Int, ArrayList<LifeItem>>(); val paid = HashMap<Long, ArrayList<MoneyTx>>()
+        fun key(m: Int, d: Int) = m * 100 + d
+        all.forEach { i ->
+            if (i.kind == LifeKind.JOURNAL && i.day != null) LifeLogic.date(i.day).let { entries.getOrPut(key(it.monthValue, it.dayOfMonth)) { ArrayList() } += i }
+            else if (i.kind == LifeKind.PERSON) LifeLogic.birthday(i)?.let { (m, d, _) -> births.getOrPut(key(m, d)) { ArrayList() } += i }
+        }
+        LifePlan.expand(all, from, to).forEach { i -> val d = i.day; if (d != null && d in from..to) dated.getOrPut(d) { ArrayList() } += i }
+        tx.forEach { if (it.day in from..to) paid.getOrPut(it.day) { ArrayList() } += it }
+        return (from..to).map { day ->
+            val d = LifeLogic.date(day); val here: List<LifeItem> = dated[day].orEmpty(); val t: List<MoneyTx> = paid[day].orEmpty(); val same = key(d.monthValue, d.dayOfMonth)
+            // Born on 29 February: the 28th in a year without one.
+            val leap = if (d.monthValue == 2 && d.dayOfMonth == 28 && !d.isLeapYear) births[key(2, 29)].orEmpty() else emptyList()
+            Summary(day, here.firstOrNull { it.kind == LifeKind.JOURNAL }, t,
+                t.sumOf { if (it.kind == Tx.EXPENSE && !it.excluded) it.amount else 0.0 }, t.sumOf { if (it.kind == Tx.INCOME && !it.excluded) it.amount else 0.0 },
+                here.filter { it.kind == LifeKind.TASK || it.kind == LifeKind.EVENT }.sortedBy { it.at ?: 0L },
+                here.filter { it.kind == LifeKind.TRACK }, here.filter { it.kind == LifeKind.SLIP }, LifeLogic.dues(here), births[same].orEmpty() + leap,
+                entries[same].orEmpty().filter { it.day!! < day }.sortedByDescending { it.day })
+        }
     }
 
     /** One line of facts about the day, to drop into a journal entry. */

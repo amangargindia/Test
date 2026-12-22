@@ -1,5 +1,6 @@
 package app.focusproject.ui.life
 
+import app.focusproject.ui.theme.marker
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
@@ -77,13 +78,8 @@ class PlanDraft(val item: LifeItem, val exists: Boolean, defaults: LifePlan) {
     val canSave get() = name.isNotBlank()
     val state get() = listOf(kind, title.text, set.toMap(), hue, body, done)
 
-    fun build(): LifeItem {
-        val d = day ?: if (kind == LifeKind.EVENT) LifeLogic.today() else null
-        val at = if (d == null) null else time?.let { LocalDate.ofEpochDay(d).atTime(it).atZone(zone).toInstant().toEpochMilli() }
-        val r = if (d == null) "NONE" else rule
-        val extra = LifePlan(place.trim(), if (d == null) emptyList() else remind.distinct().sorted(), if (kind == LifeKind.EVENT) r else "NONE", endDay.takeIf { kind == LifeKind.EVENT && at == null && it != null && d != null && it > d }, until.takeIf { r != "NONE" }, if (exists) base.skip else emptyList())
-        return item.copy(kind = kind, title = name, day = d, at = at, amount = if (at == null) 0.0 else minutes.coerceAtLeast(0).toDouble(), body = body.trim(), tag = if (kind == LifeKind.TASK) r else hue.toString(), flag = kind == LifeKind.TASK && item.flag, extra = extra.json())
-    }
+    fun build(): LifeItem = LifePlan.set(item.copy(title = name, body = body.trim()), kind, day ?: if (kind == LifeKind.EVENT) LifeLogic.today() else null, time, minutes,
+        LifePlan(place, remind, rule, endDay, until, if (exists) base.skip else emptyList()), hue)
 
     fun save(vm: AppViewModel) { val next = build(); val tick = kind == LifeKind.TASK && done != item.flag; vm.run { if (tick) vm.app.life.setDone(next, done) else vm.app.life.put(next) } }
 }
@@ -109,13 +105,13 @@ private fun TitleBox(vm: AppViewModel, d: PlanDraft, all: List<LifeItem>, hint: 
     if (focus) LaunchedEffect(Unit) { kotlinx.coroutines.delay(260); runCatching { req.requestFocus() } }
     val offer = app.focusproject.ui.mentionOffer(d.title, people, all) { d.title = it }
     Writing(d.title, { v -> d.title = app.focusproject.ui.wholeLinks(d.title, v) }, hint, Modifier.focusRequester(req).testTag("plan title"), if (big) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
-        look = WritingLook(people, c.primary, c.tertiary, d.plan.spans, c.tertiaryContainer))
+        look = WritingLook(people, c.primary, c.tertiary, d.plan.spans, c.marker))
     offer?.let { Box(Modifier.padding(horizontal = 16.dp)) { it() } }
     AnimatedVisibility(d.reading && d.plan.any) {
-        Row(Modifier.padding(start = 16.dp, end = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.tertiaryContainer.copy(alpha = 0.5f)).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp), tint = c.onTertiaryContainer)
-            Text(LifeWhen.say(d.plan), Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = c.onTertiaryContainer)
-            IconButton(onClick = { d.reading = false }) { Icon(Icons.Outlined.Close, "Keep it as plain words", Modifier.size(18.dp), tint = c.onTertiaryContainer) }
+        Row(Modifier.padding(start = 16.dp, end = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.tertiary.copy(alpha = 0.12f)).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp), tint = c.tertiary)
+            Text(LifeWhen.say(d.plan), Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
+            IconButton(onClick = { d.reading = false }) { Icon(Icons.Outlined.Close, "Keep it as plain words", Modifier.size(18.dp), tint = c.onSurfaceVariant) }
         }
     }
 }
@@ -147,7 +143,7 @@ private fun EventPage(vm: AppViewModel, d: PlanDraft, shownDay: Long?, all: List
             // Something else at the same time is worth knowing before saving.
             if (time != null && day != null) { val clash = remember(day, time, d.minutes, all) { overlaps(all, d.item.id, day, time, d.minutes) }; if (clash.isNotEmpty()) Text("At the same time: " + clash.joinToString(", "), Modifier.padding(start = 60.dp, end = 20.dp, bottom = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             EditRow(Icons.Outlined.Repeat, LifePlan.ruleName(d.rule), onClick = { pick = "rule" })
-            if (d.rule != "NONE") EditRow(null, d.until?.let { "Until ${LifeLogic.dayLabel(it)}" } ?: "For ever", onClick = { pick = "until" })
+            if (d.rule != "NONE") EditRow(null, d.until?.let { "Until ${LifeLogic.dayWords(it)}" } ?: "For ever", onClick = { pick = "until" })
         }
         EditLine()
         if (day != null) { Reminders(d) { pick = "remind" }; EditLine() }
@@ -165,7 +161,7 @@ private fun EventPage(vm: AppViewModel, d: PlanDraft, shownDay: Long?, all: List
         // One day of a repeating event can go by itself.
         if (d.rule != "NONE" && event && shownDay != null) Sheet({ deleting = false }) { Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 20.dp)) {
             Text("Delete this event?", style = MaterialTheme.typography.titleLarge); Text("It goes to the recycle bin, and you can put it back from there.", Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            EditRow(Icons.Outlined.EventBusy, "Only ${LifeLogic.dayLabel(shownDay)}", onClick = { val p = LifePlan.of(d.item); vm.run { life.put(d.item.copy(extra = p.copy(skip = p.skip + shownDay).json())) }; deleting = false; onDone() })
+            EditRow(Icons.Outlined.EventBusy, "Only ${LifeLogic.dayWords(shownDay)}", onClick = { val p = LifePlan.of(d.item); vm.run { life.put(d.item.copy(extra = p.copy(skip = p.skip + shownDay).json())) }; deleting = false; onDone() })
             EditRow(Icons.Outlined.Delete, "Every time", tint = MaterialTheme.colorScheme.error, onClick = { vm.run { life.delete(d.item.id) }; deleting = false; onDone() })
         } } else ConfirmDelete("\"${LifeText.plain(d.item.title)}\"", onDismiss = { deleting = false }) { vm.run { life.delete(d.item.id) }; onDone() }
     }

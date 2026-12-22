@@ -15,6 +15,8 @@ object LifeWhen {
     data class Plan(
         val title: String, val day: Long? = null, val time: LocalTime? = null, val minutes: Int? = null, val rule: String? = null,
         val place: String = "", val remind: Int? = null, val endDay: Long? = null, val until: Long? = null, val spans: List<IntRange> = emptyList(),
+        /** The day was written; false when it only follows from the time. */
+        val saidDay: Boolean = false,
     ) { val any get() = day != null || time != null || rule != null || minutes != null || place.isNotEmpty() || remind != null }
 
     private const val B = "(?<![\\p{L}\\p{N}@#])"      // a word starts here
@@ -29,7 +31,8 @@ object LifeWhen {
     private const val HARD = "\\d{1,2}(?:[:.]\\d{2})?\\s*(?:am|pm|a\\.m\\.|p\\.m\\.)|\\d{1,2}:\\d{2}|noon|midnight"
     private fun re(s: String) = Regex(s, RegexOption.IGNORE_CASE)
 
-    private fun num(s: String): Double = s.trim().lowercase().let { numbers[it]?.toDouble() ?: it.toDoubleOrNull() ?: 1.0 }
+    /** A number in a plan. More than a hundred years of days is a slip of the thumb. */
+    private fun num(s: String): Double = s.trim().lowercase().let { numbers[it]?.toDouble() ?: it.toDoubleOrNull() ?: 1.0 }.coerceIn(0.0, 36_500.0)
     private fun mins(n: Double, unit: String): Int = (n * when (unit.lowercase().first()) { 'h' -> 60; 'd' -> 1440; 'w' -> 10080; else -> 1 }).toInt()
 
     private data class Clock(val h: Int, val m: Int, val half: Char?) // half: a or p when it was said
@@ -44,7 +47,10 @@ object LifeWhen {
     /** "at 6" is six in the evening and "at 9" nine in the morning, as people mean it. "18:30" and "6 am" are what they say. */
     private fun time(c: Clock, soft: Boolean = true): LocalTime = LocalTime.of(when (c.half) { 'p' -> if (c.h == 12) 12 else c.h + 12; 'a' -> if (c.h == 12) 0 else c.h; else -> if (soft && c.h in 1..6) c.h + 12 else c.h }, c.m)
 
-    fun parse(text: String, today: LocalDate = LocalDate.now(), now: LocalTime = LocalTime.now()): Plan {
+    /** Read at every letter while a title is typed, so it must never fail: what cannot be read stays plain words. */
+    fun parse(text: String, today: LocalDate = LocalDate.now(), now: LocalTime = LocalTime.now()): Plan = try { read(text, today, now) } catch (e: RuntimeException) { Plan(text.trim()) }
+
+    internal fun read(text: String, today: LocalDate, now: LocalTime): Plan {
         val spans = mutableListOf<IntRange>()
         // Names after @ and # and anything inside a link are never read as a date or a time.
         val chars = text.toCharArray()
@@ -141,6 +147,7 @@ object LifeWhen {
             time = if (had == null) partOfDay(part) else if (part != "morning" && had.hour in 1..11) had.plusHours(12) else if (part == "morning" && had.hour in 13..18) had.minusHours(12) else had
             use(m)
         }
+        val said = day != null
         // A time that has already gone by today means tomorrow, unless "today" was said.
         if (time != null && day == null && rule == null) day = if (time!!.isBefore(now)) t0 + 1 else t0
         if (rule != null && day == null) day = if (time != null && time!!.isBefore(now)) t0 + 1 else t0
@@ -152,7 +159,7 @@ object LifeWhen {
 
         val left = StringBuilder(); text.forEachIndexed { i, c -> if (spans.none { i in it }) left.append(c) else if (left.isNotEmpty() && left.last() != ' ') left.append(' ') }
         val title = left.toString().replace(Regex("\\s+"), " ").replace(Regex("\\s+([,.])"), "$1").replace(Regex("[,;]\\s*(?=[,;])"), "").trim(' ', ',', ';', '-').replace(Regex("\\s+(?:on|at|from|by|in|due|for|,)$", RegexOption.IGNORE_CASE), "").trim(' ', ',', '.')
-        return Plan(title, day, time, minutes, rule, place, remind, endDay, until, spans.sortedBy { it.first })
+        return Plan(title, day, time, minutes, rule, place, remind, endDay, until, spans.sortedBy { it.first }, said)
     }
 
     private fun partOfDay(s: String): LocalTime = LocalTime.of(when (s.lowercase()) { "morning" -> 9; "afternoon" -> 15; "evening" -> 19; else -> 21 }, 0)

@@ -23,6 +23,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import app.focusproject.data.unlessCancelled
 import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -129,7 +130,7 @@ fun AiCardsScreen(vm: AppViewModel, nav: NavHostController) {
                         Button(onClick = {
                             save(); testing = true; result = null
                             scope.launch {
-                                result = runCatching { CardWriter(ai).write(sample) }.fold(
+                                result = runCatching { CardWriter(ai).write(sample) }.unlessCancelled().fold(
                                     { cards -> cards.joinToString("\n\n") { "Q: ${it.front}\nA: ${it.back}" + if (it.reverse) "\n(with reverse card)" else "" } },
                                     { "Did not work. ${it.message}" })
                                 testing = false

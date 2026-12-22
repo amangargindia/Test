@@ -49,12 +49,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.lifecycleScope
+import app.focusproject.data.unlessCancelled
 import app.focusproject.FocusApp
 import app.focusproject.MainActivity
 import app.focusproject.data.LifeItem
 import app.focusproject.data.LifeKind
 import app.focusproject.data.Note
 import app.focusproject.life.LifeLogic
+import app.focusproject.life.LifeText
 import app.focusproject.ui.life.LifeArea
 import app.focusproject.data.Source
 import app.focusproject.data.SourceKind
@@ -130,7 +132,7 @@ class ShareActivity : ComponentActivity() {
         val scope = rememberCoroutineScope()
         fun run(work: suspend () -> Step) {
             step = Step.Working
-            scope.launch { step = runCatching { work() }.getOrElse { Step.Failed(it.message ?: "It could not be added") } }
+            scope.launch { step = runCatching { work() }.unlessCancelled().getOrElse { Step.Failed(it.message ?: "It could not be added") } }
         }
         Dialog(onDismissRequest = { finish() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(shape = RoundedCornerShape(24.dp), tonalElevation = 6.dp, modifier = Modifier.fillMaxWidth(0.92f).heightIn(max = 620.dp)) {
@@ -270,9 +272,11 @@ class ShareActivity : ComponentActivity() {
 
     private suspend fun toJournal(app: FocusApp) {
         val today = LifeLogic.today()
-        images.forEach { app.life.put(LifeItem(kind = LifeKind.PHOTO, url = Attachments.importImage(this, shared.files[it]), day = today)) }
-        val other = shared.files.indices.filter { it !in images }.map { Attachments.markdown(Attachments.importAny(this, shared.files[it])) }
-        val text = ShareText.noteBody(listOfNotNull(shared.subject.takeIf { it.isNotBlank() && it !in shared.text }, shared.text).joinToString("\n"), other)
+        // Photos and videos stand under the shared words, as one set to swipe through; other files are links.
+        val (media, other) = shared.files.indices.partition { shared.mimes[it].startsWith("image/") || shared.mimes[it].startsWith("video/") }
+        val shown = media.map { val got = Attachments.importMedia(this, shared.files[it]); app.life.put(LifeItem(kind = LifeKind.PHOTO, url = got.src, day = today, at = got.at)); LifeText.pictureLine(got.src) }
+        val links = other.map { Attachments.markdown(Attachments.importAny(this, shared.files[it])) }
+        val text = ShareText.noteBody(listOfNotNull(shared.subject.takeIf { it.isNotBlank() && it !in shared.text }, shared.text).joinToString("\n"), listOfNotNull(shown.joinToString("\n").ifBlank { null }) + links)
         if (text.isNotBlank()) app.life.addToJournal(today, text)
     }
 

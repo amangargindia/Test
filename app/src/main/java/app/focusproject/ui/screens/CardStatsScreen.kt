@@ -62,15 +62,17 @@ import kotlin.math.roundToInt
 @Composable
 fun CardStatsScreen(vm: AppViewModel, nav: NavHostController) {
     val project by vm.activeProject.collectAsStateWithLifecycle()
-    val reviews by vm.cardReviews.collectAsStateWithLifecycle()
+    val reviews by remember(project?.id) { project?.let { vm.repo.dao.observeCardReviewsOf(it.id) } ?: kotlinx.coroutines.flow.flowOf(emptyList()) }.collectAsState(emptyList())
     val decks by remember(project?.id) { project?.let { vm.repo.dao.observeDecks(it.id) } ?: kotlinx.coroutines.flow.flowOf(emptyList()) }.collectAsState(emptyList())
     var deckId by rememberSaveable { mutableStateOf<String?>(null) }
     var range by rememberSaveable { mutableStateOf(30) }
     val cards by produceState(emptyList<app.focusproject.data.Card>(), project?.id, reviews.size) {
         value = project?.let { vm.repo.dao.cardsOfProject(it.id) }.orEmpty()
     }
-    val pool = remember(cards, deckId) { cards.filter { deckId == null || it.deckId == deckId } }
-    val s = remember(pool, reviews, range) { CardStats.summary(pool, reviews, System.currentTimeMillis(), daysBack = range, daysAhead = range) }
+    // With the days it was worked out for: the charts never cut a month's numbers into a year.
+    val shown by app.focusproject.ui.rememberWorked(remember { range to CardStats.summary(emptyList(), emptyList(), System.currentTimeMillis(), daysBack = range, daysAhead = range) }, cards, reviews, deckId, range) {
+        range to CardStats.summary(cards.filter { deckId == null || it.deckId == deckId }, reviews, System.currentTimeMillis(), daysBack = range, daysAhead = range)
+    }
 
     Scaffold(topBar = {
         TopAppBar(title = { Text("Flashcard statistics") },
@@ -78,6 +80,7 @@ fun CardStatsScreen(vm: AppViewModel, nav: NavHostController) {
     }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 48.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val (over, s) = shown
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(deckId == null, { deckId = null }, label = { Text("All decks") })
@@ -101,7 +104,7 @@ fun CardStatsScreen(vm: AppViewModel, nav: NavHostController) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Tile("Streak", "${s.streakDays} day${if (s.streakDays == 1) "" else "s"}", Modifier.weight(1f))
-                    Tile("Days studied", "${s.studiedDays} of $range", Modifier.weight(1f))
+                    Tile("Days studied", "${s.studiedDays} of $over", Modifier.weight(1f))
                 }
                 Gap(8)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -112,39 +115,39 @@ fun CardStatsScreen(vm: AppViewModel, nav: NavHostController) {
             item {
                 StatCard("Due ahead") {
                     val total = s.forecast.sum()
-                    Text("$total due in the next $range days" + (if (s.overdue > 0) ", ${s.overdue} overdue (counted today)" else "") +
+                    Text("$total due in the next $over days" + (if (s.overdue > 0) ", ${s.overdue} overdue (counted today)" else "") +
                         (s.forecast.getOrNull(1)?.let { ".  Tomorrow: $it" } ?: ""), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Gap(8)
-                    val bars = buckets(s.forecast, range)
+                    val bars = buckets(s.forecast, over)
                     BarChart(bars.map { listOf(it.second.toFloat()) }, listOf(MaterialTheme.colorScheme.primary),
-                        labelOf = { i -> "${bars[i].first}: ${bars[i].second} due" }, axisStart = "Today", axisEnd = "+$range d")
+                        labelOf = { i -> "${bars[i].first}: ${bars[i].second} due" }, axisStart = "Today", axisEnd = "+$over d")
                 }
             }
             item {
                 StatCard("Reviews") {
                     val totals = s.days.sumOf { it.total }
-                    Text("$totals answers in $range days, ${"%.1f".format(totals.toDouble() / range)} a day on average",
+                    Text("$totals answers in $over days, ${"%.1f".format(totals.toDouble() / over)} a day on average",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Gap(8)
                     val shades = shades(4)
                     val kinds = CardStats.ReviewKind.entries
-                    val grouped = groupDays(s.days, range)
+                    val grouped = groupDays(s.days, over)
                     BarChart(grouped.map { g -> kinds.map { k -> (g.second[k] ?: 0).toFloat() } }, shades,
                         labelOf = { i -> grouped[i].first + ": " + kinds.joinToString(", ") { k -> "${grouped[i].second[k] ?: 0} ${k.label.lowercase()}" } },
-                        axisStart = "-$range d", axisEnd = "Today")
+                        axisStart = "-$over d", axisEnd = "Today")
                     Legend(kinds.map { it.label }, shades)
                 }
             }
             item {
                 StatCard("Time studying") {
                     val ms = s.days.sumOf { it.ms }
-                    Text("${formatDuration(ms)} in $range days. It also counts as time on the \"Reviewing flashcards\" habit.",
+                    Text("${formatDuration(ms)} in $over days. It also counts as time on the \"Reviewing flashcards\" habit.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Gap(8)
-                    val grouped = groupTime(s.days, range)
+                    val grouped = groupTime(s.days, over)
                     BarChart(grouped.map { listOf(it.second / 60_000f) }, listOf(MaterialTheme.colorScheme.primary),
-                        labelOf = { i -> "${grouped[i].first}: ${formatDuration(grouped[i].second)}" }, axisStart = "-$range d", axisEnd = "Today")
+                        labelOf = { i -> "${grouped[i].first}: ${formatDuration(grouped[i].second)}" }, axisStart = "-$over d", axisEnd = "Today")
                 }
             }
             item {
@@ -202,7 +205,7 @@ fun CardStatsScreen(vm: AppViewModel, nav: NavHostController) {
             item {
                 StatCard("True retention") {
                     val r = s.retention
-                    Text("Cards you were reviewing (not learning) that you remembered, last $range days", style = MaterialTheme.typography.bodySmall,
+                    Text("Cards you were reviewing (not learning) that you remembered, last $over days", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Gap(6)
                     RetentionRow("Young", r.youngPassed, r.youngTotal)

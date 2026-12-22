@@ -81,6 +81,9 @@ private fun isArea(r: String?) = r?.substringBefore('?') in areaRoutes
 
 @Composable
 private fun LifeRoot(vm: AppViewModel, nav: NavHostController, open: AppViewModel.LifeOpen, running: @Composable () -> Unit) {
+    // Started straight into Life: nothing is drawn as empty (no wallets, no entry for today) before it has been read.
+    val read by vm.app.life.read.collectAsState(vm.app.life.isRead)
+    if (!read) { Surface(Modifier.fillMaxSize()) { BackHandler { vm.closeLife() } }; return }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val bar = listOf(LifeArea.HOME, LifeArea.JOURNAL, LifeArea.MONEY, LifeArea.HABITS, LifeArea.CALENDAR)
@@ -124,7 +127,7 @@ private fun LifeRoot(vm: AppViewModel, nav: NavHostController, open: AppViewMode
                         page("life/habits?tab={tab}&add={add}", LifeArea.HABITS, text("tab", "add")) { e -> HabitsScreen(vm, nav, e.arg("tab"), e.arg("add") == "1") }
                         page("life/tracker/{id}", LifeArea.HABITS) { e -> TrackerScreen(vm, nav, e.arg("id")) }
                         page("life/war/{id}", LifeArea.HABITS) { e -> WarScreen(vm, nav, e.arg("id")) }
-                        page("life/calendar?tab={tab}&add={add}&item={item}", LifeArea.CALENDAR, text("tab", "add", "item")) { e -> LifeCalendarScreen(vm, nav, e.arg("tab"), e.arg("add") == "1", e.arg("item")) }
+                        page("life/calendar?tab={tab}&add={add}&item={item}", LifeArea.CALENDAR, text("tab", "add", "item")) { e -> LifeCalendarScreen(vm, nav, e.arg("tab"), e.arg("add"), e.arg("item")) }
                         page("life/vault?tab={tab}", LifeArea.VAULT, text("tab")) { e -> VaultScreen(vm, nav, e.arg("tab")) }
                         composable("life/report?day={day}&kind={kind}", listOf(navArgument("day") { defaultValue = "" }, navArgument("kind") { defaultValue = "DAY" })) { e -> ReportScreen(vm, nav, day(e.arg("day")), e.arg("kind")) }
                         composable("life/ask?q={q}", text("q")) { e -> AskScreen(vm, nav, e.arg("q")) }

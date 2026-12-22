@@ -135,7 +135,8 @@ class BatteryTest {
         assertTrue("$n steps in an hour", n in 60..2_000)
         assertEquals("the notification was put up again and again", before, nm.allNotifications.size)
         val s = app.repo.dao.runningSession()!!
-        assertTrue("the last sign of life is recent", SystemClock.elapsedRealtime() > 0 && s.lastHeartbeat > 0)
+        assertTrue("the last sign of life was not kept", app.repo.pulse!!.last(s.id) >= s.startedAt)
+        assertEquals("a sign of life every minute must not touch the sessions: every page that shows them would read them all again", s.startedAt, s.lastHeartbeat)
         app.repo.abandonSession("test"); c.destroy(); Unit
     }
 
@@ -145,7 +146,8 @@ class BatteryTest {
         val t = System.currentTimeMillis()
         suspend fun longAgo() {
             app.repo.dao.segments(s.id).single().let { app.repo.dao.upsertSegment(it.copy(startedAt = t - 30 * 60_000L)) }
-            app.repo.dao.upsertSession(app.repo.dao.session(s.id)!!.copy(startedAt = t - 30 * 60_000L, lastHeartbeat = t - 20 * 60_000L))
+            app.repo.dao.upsertSession(app.repo.dao.session(s.id)!!.copy(startedAt = t - 30 * 60_000L, lastHeartbeat = t - 30 * 60_000L))
+            app.repo.pulse!!.beat(s.id, t - 20 * 60_000L)
         }
         android.provider.Settings.Global.putInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 7)
         app.timer.alive(); longAgo()

@@ -20,9 +20,6 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Card
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -37,6 +34,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,10 +45,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.focusproject.data.BreakReason
 import app.focusproject.data.SegmentType
 import app.focusproject.stats.Period
 import app.focusproject.stats.Stats
+import app.focusproject.stats.StatsPage
 import app.focusproject.stats.StatsResult
 import app.focusproject.ui.AppViewModel
 import app.focusproject.ui.Bar
@@ -63,7 +61,6 @@ import app.focusproject.ui.Series
 import app.focusproject.ui.TapBars
 import app.focusproject.stats.Insight
 import app.focusproject.stats.Insights
-import app.focusproject.stats.Window
 import app.focusproject.data.GoalOutcome
 import androidx.navigation.NavHostController
 import androidx.compose.material3.TextButton
@@ -82,53 +79,37 @@ import app.focusproject.ui.formatDuration
 import app.focusproject.ui.formatHours
 import app.focusproject.ui.formatTime
 import app.focusproject.ui.rememberNow
+import kotlinx.coroutines.flow.combine
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatsScreen(vm: AppViewModel, nav: NavHostController) {
-    var period by remember { mutableStateOf(Period.WEEK) }
-    var anchor by remember { mutableStateOf(LocalDate.now()) }
+    var period by rememberSaveable { mutableStateOf(Period.WEEK) }
+    var anchor by rememberSaveable { mutableStateOf(LocalDate.now()) }
     val project by vm.activeProject.collectAsStateWithLifecycle()
     val phase by vm.selectedPhase.collectAsStateWithLifecycle()
     val phases by vm.phases.collectAsStateWithLifecycle()
     val reviews by vm.reviews.collectAsStateWithLifecycle()
     val habitById by vm.habitById.collectAsStateWithLifecycle()
     val taskById by vm.taskById.collectAsStateWithLifecycle()
-    val everyCardReview by vm.cardReviews.collectAsStateWithLifecycle()
-    val projectCardIds by remember(project?.id) { vm.repo.dao.observeProjectCardIds(project?.id ?: "") }.collectAsState(emptyList())
-    val cardReviews = remember(everyCardReview, projectCardIds) { val ids = projectCardIds.toHashSet(); everyCardReview.filter { it.cardId in ids } }
+    val allSessions by vm.sessions.collectAsStateWithLifecycle()
+    val offDays = app.focusproject.ui.rememberOffDays(vm.app.prefs)
     val now = rememberNow(30_000)
 
-    val everyRow by remember { vm.repo.dao.observeSegmentRows(0, Long.MAX_VALUE) }.collectAsState(emptyList())
-    val allSessions by vm.sessions.collectAsStateWithLifecycle()
-    // Every period shows the active project only (Day, Week, Month and Year used to mix in other projects).
-    val allRows = remember(everyRow, project?.id) { everyRow.filter { it.projectId == project?.id } }
-    val sessions = remember(allSessions, project?.id) { allSessions.filter { it.projectId == project?.id } }
-    val scoped = remember(allRows, period, phase?.id) {
-        if (period == Period.PHASE) allRows.filter { it.phaseId == phase?.id } else allRows
+    // Every period shows the active project only, and only its own stretch of time is read, with the period before it.
+    val span = remember(period, anchor) { if (period == Period.PHASE || period == Period.PROJECT) 0L to Long.MAX_VALUE else (Insights.previousWindow(period, anchor)?.from ?: 0L) to Stats.window(period, anchor).to }
+    val source by remember(project?.id, span) {
+        val id = project?.id ?: ""; val dao = vm.repo.dao
+        combine(dao.observeRowsOf(id, span.first, span.second), dao.observeAnswersOf(id, span.first, span.second), dao.observeSpansOf(id)) { rows, answers, every -> StatsPage.Source(id, span, rows, answers, every) }
+    }.collectAsState(null)
+    // With nothing running the clock changes nothing but the point the last period is compared at.
+    val tick = if (source?.rows?.any { it.endedAt == null } == true) now else now / 600_000
+    val page by app.focusproject.ui.rememberWorked(vm.lastStats?.takeIf { it.period == period && it.anchor == anchor && it.project == (project?.id ?: "") }, source, allSessions, reviews, taskById, habitById, offDays, phase?.id, period, anchor, tick) {
+        val s = source?.takeIf { it.project == (project?.id ?: "") && it.span == span } ?: return@rememberWorked null
+        StatsPage.of(s, period, anchor, phase?.id, allSessions.filter { it.projectId == s.project }, reviews, taskById.values.filter { it.projectId == s.project }, habitById.mapValues { it.value.name }, offDays.keys).also { vm.lastStats = it }
     }
-    val window = remember(period, anchor, scoped, now) {
-        if (period == Period.PHASE || period == Period.PROJECT) Stats.spanOf(scoped, now) else Stats.window(period, anchor)
-    }
-    val result = remember(scoped, sessions, reviews, window, now) { Stats.compute(scoped, sessions, reviews, window, now) }
-    // The previous period, cut at the same point, so a week in progress compares fairly.
-    val previous = remember(scoped, sessions, reviews, period, anchor, now) {
-        Insights.previousWindow(period, anchor)?.let { prev ->
-            val elapsed = minOf(now, window.to) - window.from
-            val to = minOf(prev.to, prev.from + elapsed).coerceAtLeast(prev.from + 1)
-            val end = java.time.Instant.ofEpochMilli(to - 1).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-            Stats.compute(scoped, sessions, reviews, Window(prev.from, to, prev.startDate, end), now)
-        }
-    }
-    val deep = remember(result, previous, taskById, cardReviews, project?.id) {
-        Insights.compute(result, window, sessions, reviews, taskById.values.filter { it.projectId == project?.id }, cardReviews, previous, habitById.mapValues { it.value.name }, now)
-    }
-    val offDaysApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as app.focusproject.FocusApp
-    val offChanges by offDaysApp.prefs.changes.collectAsState()
-    val offDays = remember(offChanges) { app.focusproject.data.OffDays.load(offDaysApp.prefs) }
-    val streaks = remember(allRows, now, offDays) { Stats.streaks(allRows, now = now, off = offDays.keys) }
     val primary = MaterialTheme.colorScheme.primary
     val habitColor = { id: String -> habitById[id]?.color?.asColor() ?: Color.Gray }
 
@@ -148,7 +129,7 @@ fun StatsScreen(vm: AppViewModel, nav: NavHostController) {
                 Text(
                     when (period) {
                         Period.DAY -> formatDay(anchor)
-                        Period.WEEK -> "${window.startDate.format(DateTimeFormatter.ofPattern("d MMM"))} to ${window.endDate.format(DateTimeFormatter.ofPattern("d MMM yyyy"))}"
+                        Period.WEEK -> Stats.window(period, anchor).let { w -> "${w.startDate.format(DateTimeFormatter.ofPattern("d MMM"))} to ${w.endDate.format(DateTimeFormatter.ofPattern("d MMM yyyy"))}" }
                         Period.MONTH -> anchor.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
                         Period.YEAR -> anchor.year.toString()
                         Period.PHASE -> (phase?.name ?: "No phase") + " · ${project?.name ?: ""}"
@@ -166,12 +147,15 @@ fun StatsScreen(vm: AppViewModel, nav: NavHostController) {
                 Gap()
             }
 
+            // Drawn as it was worked out: the charts of a month never stand under the title of a year.
+            val p = page ?: return@Column
+            val period = p.period; val window = p.window; val result = p.result; val previous = p.previous; val deep = p.deep; val streaks = p.streaks
             offDays.filterKeys { it >= window.startDate && it <= window.endDate }.takeIf { it.isNotEmpty() }?.let { off ->
                 app.focusproject.ui.OffDayBanner(if (off.size == 1) off.values.first() else off.values.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.joinToString(", ") { "${it.key} ${it.value}" },
                     Modifier.padding(bottom = 8.dp), if (off.size == 1) "Day off" + (if (period == Period.DAY) "" else ", ${off.keys.first().format(DateTimeFormatter.ofPattern("d MMM"))}") else "${off.size} days off")
             }
             SummaryCard(result, previous, streaks)
-            OffDaysCard(vm, offDaysApp.prefs, offDays)
+            OffDaysCard(vm, vm.app.prefs, offDays)
 
             if (deep.insights.isNotEmpty()) {
                 SectionTitle("Insights")

@@ -1,5 +1,6 @@
 package app.focusproject.ui.life
 
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
+import app.focusproject.data.unlessCancelled
 import app.focusproject.data.LifeItem
 import app.focusproject.data.LifeKind
 import app.focusproject.data.MoneyTx
@@ -98,7 +100,7 @@ private class Shown(val vm: AppViewModel, val items: List<LifeItem>, val tx: Lis
  * birthdays, goals, money spent and days off. Swipe to move; the month is the app's shared calendar.
  */
 @Composable
-fun LifeCalendarScreen(vm: AppViewModel, nav: NavHostController, startTab: String = "", startAdd: Boolean = false, startItem: String = "") {
+fun LifeCalendarScreen(vm: AppViewModel, nav: NavHostController, startTab: String = "", startAdd: String = "", startItem: String = "") {
     val life = vm.app.life; val prefs = vm.app.prefs
     val items by life.items.collectAsState(); val tx by life.tx.collectAsState()
     val off = rememberOffDays(prefs); val tick by prefs.changes.collectAsState()
@@ -116,9 +118,10 @@ fun LifeCalendarScreen(vm: AppViewModel, nav: NavHostController, startTab: Strin
     val now = rememberNow(30_000).let { it - it % 60_000 }
     val shown = Shown(vm, items, tx, off, hidden, now)
     val go = { d: LocalDate -> anchorDay = d.toEpochDay(); month = YearMonth.from(d) }
-    val newAt = { d: LocalDate, minute: Int?, kind: String -> editing = LifeItem(kind = kind, day = d.toEpochDay(), at = minute?.let { d.atTime(LocalTime.of(it / 60, it % 60)).atZone(zone).toInstant().toEpochMilli() }, amount = if (minute != null) prefs.eventMinutes.toDouble() else 0.0, tag = if (kind == LifeKind.EVENT) "0" else "NONE") }
-    var added by rememberSaveable { mutableStateOf(!startAdd) }
-    LaunchedEffect(Unit) { if (!added) { added = true; newAt(LocalDate.now(), null, LifeKind.EVENT) } }
+    fun newAt(d: LocalDate, minute: Int?, kind: String, title: String = "") { editing = LifeItem(kind = kind, title = title, day = d.toEpochDay(), at = minute?.let { d.atTime(LocalTime.of(it.coerceIn(0, 1439) / 60, it.coerceIn(0, 1439) % 60)).atZone(zone).toInstant().toEpochMilli() }, amount = if (minute != null) prefs.eventMinutes.toDouble() else 0.0, tag = if (kind == LifeKind.EVENT) "0" else "NONE") }
+    // "1" asks for an empty new event; anything else is what it is about, such as a link to a study task.
+    var added by rememberSaveable { mutableStateOf(startAdd.isBlank()) }
+    LaunchedEffect(Unit) { if (!added) { added = true; newAt(LocalDate.now(), null, LifeKind.EVENT, if (startAdd == "1") "" else "$startAdd ") } }
     // Opened from a reminder or a link: its day, and the thing itself.
     var found by rememberSaveable { mutableStateOf(startItem.isBlank()) }
     LaunchedEffect(startItem, items.isEmpty()) { if (!found) items.firstOrNull { it.id == startItem }?.let { i -> found = true; i.day?.let { go(LifeLogic.date(if (LifePlan.of(i).rule != "NONE") LifeLogic.today() else it)) }; editing = i } }
@@ -130,7 +133,7 @@ fun LifeCalendarScreen(vm: AppViewModel, nav: NavHostController, startTab: Strin
             Segments(modes, mode, tint = LifeArea.CALENDAR.color) { mode = it }
             fun open(l: DayLine) { if (l.item != null) editing = l.item else if (l.go.startsWith("life/person") || l.go.startsWith("life/vault")) nav.navigate(l.go) else if (l.go.isNotBlank()) nav.toArea(l.go) }
             when (mode) {
-                3 -> TasksTab(vm, items, { editing = it }, { vm.openInApp(Routes.task(it)) })
+                3 -> TasksTab(vm, items, { editing = it }, { vm.openInApp(it) })
                 2 -> BoxWithConstraints(Modifier.fillMaxSize()) {
                     val marks = monthMarks(shown, month)
                     // The weeks fill the page; a small screen scrolls instead of squeezing the days.
@@ -327,7 +330,7 @@ private fun Chip(b: DayLine, size: Int, onClick: () -> Unit) {
 /** A study session or tracked time, looked at. */
 @Composable
 private fun BlockSheet(vm: AppViewModel, b: TimeBlocks.Block, onClose: () -> Unit, onEdit: (LifeItem) -> Unit) {
-    val task by produceState<String?>(null, b.sessionId) { value = b.sessionId?.let { runCatching { vm.repo.dao.session(it)?.taskId }.getOrNull() } }
+    val task by produceState<String?>(null, b.sessionId) { value = b.sessionId?.let { runCatching { vm.repo.dao.session(it)?.taskId }.unlessCancelled().getOrNull() } }
     Sheet(onClose) { Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(14.dp).background(Color(b.color), RoundedCornerShape(4.dp))); Spacer(Modifier.width(12.dp)); Text(b.title, style = MaterialTheme.typography.titleLarge) }
         if (b.sub.isNotBlank()) Text(b.sub, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -373,17 +376,19 @@ private fun TasksTab(vm: AppViewModel, items: List<LifeItem>, onEdit: (LifeItem)
         groups.filter { it.second.isNotEmpty() }.forEach { (name, l) ->
             item(key = name) { Row(Modifier.padding(start = 20.dp, top = 14.dp, bottom = 2.dp).animateItem(), verticalAlignment = Alignment.CenterVertically) {
                 Text(name, style = MaterialTheme.typography.titleSmall, color = if (name == "Overdue") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface); Text("  ${l.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (name == "Overdue") { Spacer(Modifier.weight(1f)); TextButton(onClick = { vm.run { l.forEach { t -> life.put(t.copy(day = today, at = t.at?.let { a -> a + LifeLogic.startOf(today) - LifeLogic.startOf(t.day!!) })) } } }) { Text("Move to today") } }
+                if (name == "Overdue") { Spacer(Modifier.weight(1f)); TextButton(onClick = { vm.run { l.forEach { t -> life.put(t.moveTo(today)) } } }) { Text("Move to today") } }
             } }
-            items(l, key = { it.id }) { t -> TaskRow(t, people, Modifier.animateItem(), { v -> vm.run { life.setDone(t, v) } }) { onEdit(t) } }
+            items(l, key = { it.id }) { t -> TaskSwipe(Modifier.animateItem(), onDone = { vm.run { life.setDone(t, true) } }, onLater = { vm.run { life.put(t.moveTo(maxOf(today, t.day ?: today) + 1)) }; vm.toast("Moved to " + LifeLogic.dayWords(maxOf(today, t.day ?: today) + 1)) }) {
+                TaskRow(t, people, Modifier, { v -> vm.run { life.setDone(t, v) } }) { onEdit(t) } } }
         }
         if (due.isNotEmpty()) {
             item { Text("Study tasks due", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall) }
             items(due, key = { "s" + it.id }) { t -> val late = LifeLogic.dayOf(t.dueDate!!) < today
-                Row(Modifier.fillMaxWidth().clickable { onStudy(t.id) }.padding(horizontal = 20.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp, 34.dp).background(Color((habits[t.habitId]?.color ?: 0xFF3F6BD8).toInt()), RoundedCornerShape(5.dp)))
+                Row(Modifier.fillMaxWidth().animateItem().clickable { onStudy("task/${t.id}?tab=notes") }.padding(start = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(false, { vm.toggleTask(t) }, colors = CheckboxDefaults.colors(uncheckedColor = Color((habits[t.habitId]?.color ?: 0xFF3F6BD8).toInt())))
+                    Box(Modifier.size(4.dp, 30.dp).background(Color((habits[t.habitId]?.color ?: 0xFF3F6BD8).toInt()), RoundedCornerShape(5.dp)))
                     Column(Modifier.weight(1f).padding(start = 14.dp)) { Text(t.title, style = MaterialTheme.typography.bodyLarge); Text(listOfNotNull(LifeLogic.dayLabel(LifeLogic.dayOf(t.dueDate)), habits[t.habitId]?.name).joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
-                    Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    IconButton(onClick = { onStudy("start/${t.id}") }) { Icon(Icons.Outlined.PlayArrow, "Start the timer for ${t.title}", tint = LifeArea.CALENDAR.color) }
                 } }
         }
         val done = tasks.filter { it.flag }.sortedByDescending { it.updatedAt }
@@ -393,6 +398,26 @@ private fun TasksTab(vm: AppViewModel, items: List<LifeItem>, onEdit: (LifeItem)
         }
         item { Gap(90) }
     }
+}
+
+/** The same task on another day, at the same time of it. */
+internal fun LifeItem.moveTo(to: Long) = copy(day = to, at = at?.let { a -> day?.let { a + LifeLogic.startOf(to) - LifeLogic.startOf(it) } ?: a })
+
+/** A task can be swept to the right when it is done, and to the left when it is for tomorrow. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TaskSwipe(modifier: Modifier, onDone: () -> Unit, onLater: () -> Unit, content: @Composable () -> Unit) {
+    val state = rememberSwipeToDismissBoxState(); val scope = rememberCoroutineScope(); val haptic = LocalHapticFeedback.current
+    SwipeToDismissBox(state, modifier = modifier, onDismiss = { way ->
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress); if (way == SwipeToDismissBoxValue.StartToEnd) onDone() else if (way == SwipeToDismissBoxValue.EndToStart) onLater()
+        // The row may stay (a task that comes back, or one that only moved down the list), so it goes back to its place.
+        scope.launch { state.reset() }
+    }, backgroundContent = {
+        val done = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd; val color = if (done) moneyIn else LifeArea.CALENDAR.color
+        if (state.dismissDirection != SwipeToDismissBoxValue.Settled) Row(Modifier.fillMaxSize().background(color.copy(alpha = 0.16f)).padding(horizontal = 24.dp), if (done) Arrangement.Start else Arrangement.End, Alignment.CenterVertically) {
+            Icon(if (done) Icons.Outlined.TaskAlt else Icons.Outlined.Event, null, tint = color); Text(if (done) "Done" else "Tomorrow", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.labelLarge)
+        }
+    }) { Surface { content() } }
 }
 
 @Composable

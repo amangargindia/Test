@@ -21,8 +21,11 @@ import app.focusproject.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -44,6 +47,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
     val life by lazy { app.focusproject.life.LifeStore(this) }
     val trashBox by lazy { app.focusproject.data.TrashBox(this) }
     val lifeIndex by lazy { app.focusproject.life.LifeIndex(this) }
+    val lifeTalk by lazy { app.focusproject.life.LifeTalk(this) }
     val api by lazy { app.focusproject.api.ApiServer(this) }
     /** The one assistant conversation, shared by the app's pop-up and the floating bubble. */
     val assistantSession by lazy { app.focusproject.ai.AssistantSession(this, appScope) }
@@ -63,6 +67,9 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
     /** Set when the startup check finds a problem; the UI then shows the recovery screen. */
     var startupProblem by mutableStateOf<String?>(null); private set
 
+    /** Says when something was written to one of [tables], at once and after each change. What listens then reads only the few rows it needs. */
+    fun tables(vararg tables: String) = db.invalidationTracker.createFlow(*tables).conflate()
+
     /** Something was written: it is remembered for the next backup and index, and the widgets that show it are refreshed. */
     fun changed(vararg what: String) {
         changes.mark(*what)
@@ -75,18 +82,23 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         super.onCreate()
         app.focusproject.power.Awake.start(this)
         prefs = Prefs(this)
-        fun shared(items: List<app.focusproject.data.LifeItem>) {
+        fun shared(currency: String) {
             app.focusproject.life.LifeLogic.firstDay = java.time.DayOfWeek.of(prefs.weekStart.coerceIn(1, 7))
             // Not chosen: the sign of the first wallet's currency.
-            val sign = prefs.moneySign.ifBlank { app.focusproject.life.MoneyLook.sign(items.firstOrNull { it.kind == app.focusproject.data.LifeKind.WALLET }?.extra.orEmpty()) }
+            val sign = prefs.moneySign.ifBlank { app.focusproject.life.MoneyLook.sign(currency) }
             app.focusproject.life.LifeLogic.sign = if (sign == "none") "" else sign; app.focusproject.life.LifeLogic.lakhs = sign == "\u20B9"
         }
-        shared(emptyList())
+        shared("")
         app.focusproject.data.BreakReasons.init(prefs)
         BackupManager.preUpdateCopy(this, prefs)
         db = AppDatabase.build(this)
         repo = Repository(db).also { r -> r.deviceId = prefs.deviceId; r.fsrsParams = { prefs.fsrsParams() } }
         repo.onRestoreOther = { trashBox.restore(it) }
+        repo.pulse = object : Repository.Pulse {
+            private val kept by lazy { getSharedPreferences("pulse", MODE_PRIVATE) }
+            override fun last(session: String) = if (kept.getString("session", "") == session) kept.getLong("at", 0L) else 0L
+            override fun beat(session: String, at: Long) = kept.edit().putString("session", session).putLong("at", at).apply()
+        }
         backup = BackupManager(this, db, repo, prefs)
         calendar = CalendarSync(this, repo, prefs)
         speaker = Speaker(this, prefs, voices)
@@ -103,7 +115,10 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         cloud.schedule()
         app.focusproject.reminders.DueReminders.schedule(this)
         app.focusproject.life.LifeReminderService.schedule(this)
-        appScope.launch { kotlinx.coroutines.flow.combine(life.items, prefs.changes) { i, _ -> i }.collect { shared(it) } }
+        appScope.launch {
+            val currency = tables("life_items").map { db.life().firstCurrency().orEmpty() }.distinctUntilChanged()
+            kotlinx.coroutines.flow.combine(currency, prefs.changes) { c, _ -> c }.collect { shared(it) }
+        }
         app.focusproject.life.PlanAlarms.start(this)
         app.focusproject.life.WalletNotice.start(this)
         appScope.launch { runCatching { app.focusproject.ai.AiScheduler.ensureAdvice(this@FocusApp); app.focusproject.ai.AiScheduler.sync(this@FocusApp) } }

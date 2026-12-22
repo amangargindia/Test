@@ -72,9 +72,10 @@ private fun JournalHome(vm: AppViewModel, nav: NavHostController, startAdd: Bool
     val open: (Long, String) -> Unit = { d, s -> nav.navigate("life/entry/$d" + if (s.isNotBlank()) "?tab=${Uri.encode(s)}" else "") }
 
     LifeScaffold("Journal", nav, settings = LifeArea.JOURNAL, actions = { IconButton(onClick = { searching = !searching }) { Icon(if (searching) Icons.Outlined.SearchOff else Icons.Outlined.Search, if (searching) "Close the search" else "Search the journal") } }, fab = {
-        Column(horizontalAlignment = Alignment.End) {
+        // Side by side, so they cover no more of the page than one button does.
+        Row(verticalAlignment = Alignment.CenterVertically) {
             SmallFloatingActionButton(onClick = { nav.navigate("life/entry/${LifeLogic.today()}?voice=1") }) { Icon(Icons.Outlined.Mic, "Speak today's entry") }
-            Gap(8); FloatingActionButton(onClick = { nav.navigate("life/entry/${LifeLogic.today()}") }, containerColor = LifeArea.JOURNAL.color, contentColor = Color.White) { Icon(Icons.Outlined.Edit, "Write today's entry") }
+            Spacer(Modifier.width(10.dp)); FloatingActionButton(onClick = { nav.navigate("life/entry/${LifeLogic.today()}") }, containerColor = LifeArea.JOURNAL.color, contentColor = Color.White) { Icon(Icons.Outlined.Edit, "Write today's entry") }
         }
     }) { pad ->
         if (searching) Column(Modifier.padding(pad)) { JournalSearch(all, people, photos, nav, query, open) }
@@ -82,6 +83,7 @@ private fun JournalHome(vm: AppViewModel, nav: NavHostController, startAdd: Bool
             item(key = "calendar") {
                 Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).appear(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) { Column(Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) {
                     MonthCalendar(month, { at = it.toString() }, look = DayLook.SQUARE, actions = { IconButton(onClick = { year = true }) { Icon(Icons.Outlined.GridOn, "The year in moods") } }, mark = { d -> dayMark(byDay[d.toEpochDay()], photos[d.toEpochDay()], off[d]) }) { open(it.toEpochDay(), "") }
+                    if (all.any { it.amount > 0 && YearMonth.from(LifeLogic.date(it.day!!)) == month }) MoodScale(Modifier.padding(start = 12.dp, top = 6.dp), "Written, no mood" to LifeArea.JOURNAL.color.copy(alpha = 0.22f))
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Stat("${remember(items) { LifeDay.writingStreak(items) }}", "days in a row"); Stat("${all.size}", "entries"); Stat(remember(all) { short(all.sumOf { LifeDay.words(LifeText.plain(it.body)) }) }, "words")
                         val today = LifeLogic.today(); Stat(all.filter { it.amount > 0 && it.day!! > today - 30 }.takeIf { it.isNotEmpty() }?.let { "%.1f".format(it.map { e -> e.amount }.average()) } ?: "\u2013", "mood, 30 days")

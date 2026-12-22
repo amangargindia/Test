@@ -120,7 +120,7 @@ private fun Entry(vm: AppViewModel, nav: NavHostController, day: Long, from: Int
     fun take(): Pair<String, String>? { val t = body; val b = base; if (t == b) return null; sent += t; base = t; return t to b }
     suspend fun save() { val (t, b) = take() ?: return; runCatching { life.saveEntryText(day, t, b) }.onFailure { base = b; vm.toast("The entry could not be saved: ${it.message}") }.onSuccess { if (it != t && body == t) { base = it; replaceAll(it) } } }
     LaunchedEffect(Unit) { snapshotFlow { body }.collectLatest { if (it != base) { delay(700); withContext(NonCancellable) { save() } } } }
-    fun saveNow() { take()?.let { (t, b) -> app.appScope.launch { runCatching { life.saveEntryText(day, t, b) } } } }
+    fun saveNow() { take()?.let { (t, b) -> app.appScope.launch { runCatching { life.saveEntryText(day, t, b) }.onFailure { vm.toast("The entry could not be saved: ${it.message}") } } } }
 
     // ---- recordings ----
     val dictation = remember { DictationState() }
@@ -293,7 +293,7 @@ private fun Entry(vm: AppViewModel, nav: NavHostController, day: Long, from: Int
     if (pickDay) DayPicker(day, { pickDay = false }, title = "Go to a day", mark = marks) { saveNow(); onDay(it) }
     if (move) MoveSheet(day, items, photos.size, Recordings.list(app, journalAudio(day)).size, marks, { move = false }) { to, along ->
         move = false; focus.clearFocus()
-        vm.run { sounds.stop(); save(); life.moveEntry(day, to, along); body = ""; base = ""; vm.toast("Moved to ${LifeLogic.dayLabel(to)}"); onDay(to) }
+        vm.run { sounds.stop(); save(); life.moveEntry(day, to, along); body = ""; base = ""; vm.toast("Moved to ${LifeLogic.dayWords(to)}"); onDay(to) }
     }
     if (markOff) OffDayDialog(prefs, LifeLogic.date(day)) { markOff = false }
     if (delete) ConfirmDelete("this entry", "Its photos and recordings stay with the day.", onDismiss = { delete = false }) { base = ""; replaceAll(""); vm.run { item?.let { life.delete(it.id) } } }
@@ -401,7 +401,7 @@ private fun MoveSheet(day: Long, items: List<LifeItem>, photos: Int, sounds: Int
         Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (photos + sounds > 0) Row(Modifier.fillMaxWidth().clickable { along = !along }, verticalAlignment = Alignment.CenterVertically) { Text("Take along " + listOfNotNull(photos.takeIf { it > 0 }?.let { "$it photo${if (it == 1) "" else "s"}" }, sounds.takeIf { it > 0 }?.let { "$it recording${if (it == 1) "" else "s"}" }).joinToString(" and "), Modifier.weight(1f)); Switch(along, { along = it }) }
             if (there != null) Text("${LifeLogic.dayLabel(to)} has an entry of ${LifeDay.words(there.body)} words. It stays, and this one goes under it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) { TextButton(onClick = onDismiss) { Text("Cancel") }; Button(onClick = { onMove(to, along) }, enabled = to != day) { Text(if (to == day) "Choose a day" else "Move to ${LifeLogic.dayLabel(to)}") } }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) { TextButton(onClick = onDismiss) { Text("Cancel") }; Button(onClick = { onMove(to, along) }, enabled = to != day) { Text(if (to == day) "Choose a day" else "Move to ${LifeLogic.dayWords(to)}") } }
         }
     } }
 }

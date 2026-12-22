@@ -42,7 +42,7 @@ class ApiService : Service() {
     }
 
     private fun notification(app: FocusApp): Notification {
-        val open = PendingIntent.getActivity(this, 20, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "settings"),
+        val open = PendingIntent.getActivity(this, 20, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "settings?area=API"),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(this, FocusApp.CH_API)
             .setSmallIcon(R.drawable.ic_stat_timer)

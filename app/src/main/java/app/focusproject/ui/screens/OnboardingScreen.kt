@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import app.focusproject.data.unlessCancelled
 import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -244,7 +245,7 @@ fun RecoveryScreen(vm: AppViewModel, problem: String) {
                     }
                     OutlinedButton(onClick = {
                         scope.launch {
-                            status = runCatching { backup.restore(backup.read(e)); "Restored. Close and reopen the app." }
+                            status = runCatching { backup.restore(backup.read(e)); "Restored. Close and reopen the app." }.unlessCancelled()
                                 .getOrElse { "Restore failed: ${it.message}" }
                         }
                     }) { Text("Restore") }

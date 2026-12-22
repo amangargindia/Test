@@ -134,6 +134,27 @@ interface FocusDao {
     )
     fun observeSegmentRows(from: Long, to: Long): Flow<List<SegmentRow>>
 
+    // One project's study in a stretch of time: a page that shows a week does not read three years to do it.
+    @Query("""SELECT seg.id AS id, seg.sessionId AS sessionId, seg.type AS type, seg.startedAt AS startedAt,
+           seg.endedAt AS endedAt, seg.reasonCategory AS reasonCategory, s.taskId AS taskId, s.habitId AS habitId,
+           s.phaseId AS phaseId, s.projectId AS projectId
+           FROM segments seg JOIN sessions s ON s.id = seg.sessionId
+           WHERE seg.deletedAt IS NULL AND s.deletedAt IS NULL AND s.projectId = :projectId
+             AND seg.startedAt < :to AND (seg.endedAt IS NULL OR seg.endedAt > :from)
+           ORDER BY seg.startedAt""")
+    fun observeRowsOf(projectId: String, from: Long, to: Long): Flow<List<SegmentRow>>
+    @Query("SELECT * FROM sessions WHERE projectId = :projectId AND deletedAt IS NULL AND startedAt < :to AND (endedAt IS NULL OR endedAt > :from) ORDER BY startedAt DESC")
+    suspend fun sessionsOf(projectId: String, from: Long, to: Long): List<Session>
+    @Query("SELECT r.* FROM reviews r JOIN sessions s ON s.id = r.sessionId WHERE s.projectId = :projectId AND s.deletedAt IS NULL AND s.startedAt < :to AND (s.endedAt IS NULL OR s.endedAt > :from)")
+    suspend fun reviewsOf(projectId: String, from: Long, to: Long): List<Review>
+    @Query("SELECT at, grade FROM card_reviews WHERE at >= :from AND at < :to AND cardId IN (SELECT id FROM cards WHERE deletedAt IS NULL AND deckId IN (SELECT id FROM decks WHERE projectId = :projectId AND deletedAt IS NULL))")
+    fun observeAnswersOf(projectId: String, from: Long, to: Long): Flow<List<AnswerBrief>>
+    /** When a project was worked on, and nothing else: enough for a streak, and light however long the history is. */
+    @Query("SELECT seg.startedAt AS startedAt, seg.endedAt AS endedAt FROM segments seg JOIN sessions s ON s.id = seg.sessionId WHERE seg.type = 'FOCUS' AND seg.deletedAt IS NULL AND s.deletedAt IS NULL AND s.projectId = :projectId ORDER BY seg.startedAt")
+    fun observeSpansOf(projectId: String): Flow<List<FocusSpan>>
+    @Query("SELECT taskId FROM sessions WHERE projectId = :projectId AND deletedAt IS NULL ORDER BY startedAt DESC LIMIT 1")
+    suspend fun lastTaskOf(projectId: String): String?
+
     // ---------- reviews ----------
     @Query("SELECT * FROM reviews WHERE sessionId = :sessionId")
     suspend fun review(sessionId: String): Review?
@@ -170,6 +191,11 @@ interface FocusDao {
 
     @Query("SELECT * FROM notes WHERE deletedAt IS NULL ORDER BY pinned DESC, updatedAt DESC")
     fun observeAllNotes(): Flow<List<Note>>
+
+    /** What the notes are called, without what they say: for suggesting a link while typing. */
+    @Query("SELECT id, title, updatedAt AS at FROM notes WHERE deletedAt IS NULL AND title != '' ORDER BY pinned DESC, updatedAt DESC")
+    fun observeNoteNames(): Flow<List<NamedAt>>
+    @Query("SELECT id, title, updatedAt AS at FROM notes WHERE deletedAt IS NULL AND title != '' ORDER BY pinned DESC, updatedAt DESC") suspend fun noteNames(): List<NamedAt>
 
     @Query("""SELECT * FROM notes WHERE deletedAt IS NULL AND (title LIKE '%' || :q || '%' OR body LIKE '%' || :q || '%')
               ORDER BY pinned DESC, updatedAt DESC""")
@@ -273,14 +299,27 @@ interface FocusDao {
               FROM cards WHERE deletedAt IS NULL GROUP BY deckId""")
     fun observeDeckCounts(now: Long): Flow<List<DeckCount>>
 
-    @Query("SELECT * FROM card_reviews ORDER BY at")
-    fun observeCardReviews(): Flow<List<CardReview>>
+    @Query("SELECT * FROM card_reviews WHERE cardId IN (SELECT id FROM cards WHERE deletedAt IS NULL AND deckId IN (SELECT id FROM decks WHERE projectId = :projectId AND deletedAt IS NULL)) ORDER BY at")
+    fun observeCardReviewsOf(projectId: String): Flow<List<CardReview>>
 
     // ---------- link previews ----------
     @Query("SELECT * FROM link_previews WHERE url = :url")
     suspend fun linkPreview(url: String): LinkPreview?
 
     @Upsert suspend fun upsertLinkPreview(p: LinkPreview)
+
+    // ---------- what a stretch of days held (life/LifeFacts.kt): only the rows of those days, and only what is shown ----------
+    /** The tasks finished between [from] and [to], and those that were worked on then. */
+    @Query("""SELECT id, title, habitId, status, completedAt, deletedAt FROM tasks
+              WHERE (status = 'DONE' AND deletedAt IS NULL AND completedAt >= :from AND completedAt < :to)
+                 OR id IN (SELECT taskId FROM sessions WHERE deletedAt IS NULL AND startedAt < :to AND (endedAt IS NULL OR endedAt > :from))""")
+    suspend fun tasksBetween(from: Long, to: Long): List<TaskBrief>
+    @Query("SELECT at, grade FROM card_reviews WHERE at >= :from AND at < :to") suspend fun answersBetween(from: Long, to: Long): List<AnswerBrief>
+    @Query("SELECT id, title, updatedAt AS at FROM notes WHERE deletedAt IS NULL AND updatedAt >= :from AND updatedAt < :to ORDER BY updatedAt") suspend fun notesBetween(from: Long, to: Long): List<NamedAt>
+    @Query("SELECT id, title, createdAt AS at FROM mistakes WHERE deletedAt IS NULL AND createdAt >= :from AND createdAt < :to ORDER BY createdAt") suspend fun mistakesBetween(from: Long, to: Long): List<NamedAt>
+    @Query("""SELECT e.day AS day, k.name AS name, k.kind AS kind, k.unit AS unit, e.value AS value FROM kpi_entries e JOIN kpis k ON k.id = e.kpiId
+              WHERE k.deletedAt IS NULL AND e.day >= :from AND e.day <= :to ORDER BY k.sortOrder, k.createdAt""")
+    suspend fun kpisBetween(from: Long, to: Long): List<KpiOnDay>
 
     // ---------- event log ----------
     @Insert suspend fun log(e: EventLog)
@@ -434,14 +473,27 @@ interface FocusDao {
     @Query("DELETE FROM ai_schedules WHERE id = :id") suspend fun deleteAiSchedule(id: String)
 
     // ---------- notes index ----------
-    @Query("SELECT * FROM note_chunks") suspend fun noteChunks(): List<NoteChunk>
-    @Query("SELECT noteId, MIN(noteUpdatedAt) AS at, MIN(CASE WHEN vector IS NULL THEN 0 ELSE 1 END) AS embedded, MAX(model) AS model FROM note_chunks GROUP BY noteId") suspend fun noteChunkState(): List<NoteChunkState>
+    @Query("SELECT id, noteId AS source, '' AS kind, text, NULL AS day FROM note_chunks") suspend fun notePassages(): List<Passage>
+    @Query("SELECT * FROM note_chunks WHERE noteId IN (:ids)") suspend fun noteChunksOf(ids: List<String>): List<NoteChunk>
+    @Query("SELECT COUNT(*) FROM note_chunks") suspend fun noteChunkCount(): Int
+    @Query("SELECT id, text FROM note_chunks WHERE vector IS NULL OR model != :mark LIMIT :n") suspend fun noteChunksWithout(mark: String, n: Int): List<PassageText>
+    @Query("SELECT COUNT(*) FROM note_chunks WHERE vector IS NULL OR model != :mark") suspend fun noteChunksMissing(mark: String): Int
+    @Query("SELECT id, vector FROM note_chunks WHERE model = :mark AND vector IS NOT NULL AND id > :after ORDER BY id LIMIT :n") suspend fun noteVectors(mark: String, after: String, n: Int): List<PassageVector>
+    @Query("UPDATE note_chunks SET vector = :vector, model = :mark WHERE id = :id AND (:text IS NULL OR text = :text)") suspend fun setNoteVector(id: String, text: String?, vector: ByteArray, mark: String)
+    @Query("SELECT id AS source, updatedAt AS stamp FROM notes WHERE deletedAt IS NULL") suspend fun noteStamps(): List<SourceStamp>
+    @Query("SELECT * FROM notes WHERE id IN (:ids)") suspend fun notesIn(ids: List<String>): List<Note>
+    @Query("SELECT noteId AS source, MIN(noteUpdatedAt) AS stamp FROM note_chunks GROUP BY noteId") suspend fun noteChunkStamps(): List<SourceStamp>
     @Upsert suspend fun upsertNoteChunks(c: List<NoteChunk>)
-    @Query("DELETE FROM note_chunks WHERE noteId = :noteId") suspend fun deleteNoteChunks(noteId: String)
+    @Query("DELETE FROM note_chunks WHERE noteId IN (:ids)") suspend fun deleteNoteChunks(ids: List<String>)
     @Query("DELETE FROM note_chunks") suspend fun clearNoteChunks()
 }
 
 
 data class SubtaskTime(val subtaskId: String, val ms: Long)
 
-data class NoteChunkState(val noteId: String, val at: Long, val embedded: Int, val model: String)
+
+data class TaskBrief(val id: String, val title: String, val habitId: String, val status: String, val completedAt: Long?, val deletedAt: Long?)
+data class AnswerBrief(val at: Long, val grade: Int)
+data class FocusSpan(val startedAt: Long, val endedAt: Long?)
+data class NamedAt(val id: String, val title: String, val at: Long)
+data class KpiOnDay(val day: Long, val name: String, val kind: String, val unit: String, val value: Double)

@@ -297,7 +297,7 @@ fun AppRoot(activity: MainActivity) {
             composable(Routes.PROJECTS + "?create={create}", arguments = listOf(navArgument("create") { defaultValue = "" })) { e ->
                 ProjectsScreen(vm, nav, startCreating = e.arguments?.getString("create") == "1")
             }
-            composable(Routes.SETTINGS) { SettingsScreen(vm, nav) }
+            composable(Routes.SETTINGS + "?area={area}", arguments = listOf(navArgument("area") { defaultValue = "" })) { e -> SettingsScreen(vm, nav, e.arguments?.getString("area").orEmpty()) }
             composable("strict") { StrictSetupScreen(vm, nav) }
             composable("battery") { BatteryScreen(vm, nav) }
             composable(Routes.VOICE) { VoiceSettingsScreen(vm, nav) }

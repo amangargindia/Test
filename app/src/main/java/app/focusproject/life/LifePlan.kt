@@ -13,6 +13,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 
 /**
  * What an event or a task has beyond its day and time: a place, reminders, a repeat rule, a last day. It is kept as JSON
@@ -87,6 +89,22 @@ data class LifePlan(val place: String = "", val remind: List<Int> = emptyList(),
                 }
                 out
             }
+        }
+
+        /** [i] as an event or a task with this day, time and plan. The one place that knows where each of them is kept. */
+        fun set(i: LifeItem, kind: String, day: Long?, time: LocalTime?, minutes: Int, p: LifePlan, hue: Int = 0): LifeItem {
+            val event = kind == LifeKind.EVENT; val rule = if (day == null) "NONE" else p.rule
+            val at = if (day == null || time == null) null else LocalDate.ofEpochDay(day).atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val extra = LifePlan(p.place.trim(), if (day == null) emptyList() else p.remind.distinct().sorted(), if (event) rule else "NONE",
+                p.endDay.takeIf { event && at == null && it != null && day != null && it > day }, p.until.takeIf { rule != "NONE" }, p.skip)
+            return i.copy(kind = kind, day = day, at = at, amount = if (at == null) 0.0 else minutes.coerceAtLeast(0).toDouble(), tag = if (event) "$hue" else rule, flag = !event && i.flag, extra = extra.json())
+        }
+
+        /** A new event made from words, with the length and the reminder from the settings where none was said. */
+        fun defaults(i: LifeItem, minutes: Int, remind: Int): LifeItem {
+            if (i.kind != LifeKind.EVENT) return i
+            val p = of(i); val with = if (p.remind.isEmpty() && remind >= 0) i.copy(extra = p.copy(remind = listOf(remind)).json()) else i
+            return if (with.at != null && with.amount <= 0) with.copy(amount = minutes.toDouble()) else with
         }
 
         /** The event itself behind one of its days: what an editor must change, not the copy. */

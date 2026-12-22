@@ -34,7 +34,7 @@ class DayIndex(items: List<LifeItem>, tx: List<MoneyTx>, val from: Long, val to:
             }
         }
         byDay = by; birthdays = bd; trials = tr; timed = ti
-        val sp = HashMap<Long, Double>(); tx.forEach { if (it.kind == Tx.EXPENSE && it.day in from..to) sp.merge(it.day, it.amount, Double::plus) }; spent = sp
+        val sp = HashMap<Long, Double>(); tx.forEach { if (it.kind == Tx.EXPENSE && !it.excluded && it.day in from..to) sp.merge(it.day, it.amount, Double::plus) }; spent = sp
     }
 
     fun on(day: Long): List<LifeItem> = byDay[day].orEmpty()

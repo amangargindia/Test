@@ -1,5 +1,6 @@
 package app.focusproject.stats
 
+import app.focusproject.data.FocusSpan
 import app.focusproject.data.GoalOutcome
 import app.focusproject.data.Review
 import app.focusproject.data.SegmentRow
@@ -136,9 +137,13 @@ object Stats {
     }
 
     /** Current and longest streak of days with any focus. Days in [off] neither count nor break a streak. */
-    fun streaks(rows: List<SegmentRow>, today: LocalDate = LocalDate.now(), now: Long = System.currentTimeMillis(), off: Set<LocalDate> = emptySet()): Pair<Int, Int> {
+    fun streaks(rows: List<SegmentRow>, today: LocalDate = LocalDate.now(), now: Long = System.currentTimeMillis(), off: Set<LocalDate> = emptySet()): Pair<Int, Int> =
+        streaksOf(rows.filter { it.type == SegmentType.FOCUS }.map { FocusSpan(it.startedAt, it.endedAt) }, today, now, off)
+
+    /** The same from nothing but when the focus was. */
+    fun streaksOf(focus: List<FocusSpan>, today: LocalDate = LocalDate.now(), now: Long = System.currentTimeMillis(), off: Set<LocalDate> = emptySet()): Pair<Int, Int> {
         val days = java.util.TreeSet<LocalDate>()
-        rows.filter { it.type == SegmentType.FOCUS }.forEach { r ->
+        focus.forEach { r ->
             // Every calendar day the segment touches counts, so a session past midnight keeps the streak.
             var d = java.time.Instant.ofEpochMilli(r.startedAt).atZone(zone).toLocalDate()
             val last = java.time.Instant.ofEpochMilli(maxOf(r.startedAt, r.endedAt ?: now)).atZone(zone).toLocalDate()

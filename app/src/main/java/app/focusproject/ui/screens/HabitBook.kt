@@ -50,6 +50,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import app.focusproject.ui.AppViewModel
+import app.focusproject.ui.life.planIt
+import app.focusproject.ui.life.InLife
+import androidx.compose.material.icons.outlined.EditCalendar
 import app.focusproject.ui.EmptyState
 import app.focusproject.ui.Routes
 import app.focusproject.ui.SectionTitle
@@ -81,6 +84,7 @@ fun HabitBookScreen(vm: AppViewModel, nav: NavHostController, habitId: String) {
             TopAppBar(
                 title = { Text(habit?.name ?: "Habit", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onClick = { nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
+                actions = { habit?.let { h -> IconButton(onClick = { vm.planIt("habit", h.id, h.name) }) { Icon(Icons.Outlined.EditCalendar, "Put it in the calendar") } } },
             )
             androidx.compose.material3.PrimaryTabRow(selectedTabIndex = tab) {
                 listOf("Tasks (${tasks.size})", "Habit notes (${habitNotes.size})", "Cards (${cards.size})").forEachIndexed { i, label ->
@@ -93,6 +97,7 @@ fun HabitBookScreen(vm: AppViewModel, nav: NavHostController, habitId: String) {
             when (tab) {
                 0 -> {
                     item(key = "kpis") { HabitKpiSection(vm, nav, habitId) }
+                    item(key = "life") { InLife(vm, remember(tasks) { tasks.mapTo(mutableSetOf("habit/$habitId")) { "task/${it.id}" } }, Modifier.padding(vertical = 6.dp)) }
                     habit?.let { h -> item(key = "sources") { LinkedSources(vm, app.focusproject.data.SourceTarget.HABIT, habitId, h.projectId) } }
                     habit?.let { h -> item(key = "mistakes") { LinkedMistakes(vm, nav, h.projectId, habitId, null) } }
                     if (tasks.isEmpty()) item { EmptyState(Icons.Outlined.Checklist, "No tasks yet", "Add tasks to this habit in Plan.") }

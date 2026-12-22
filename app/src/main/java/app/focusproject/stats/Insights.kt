@@ -1,7 +1,7 @@
 package app.focusproject.stats
 
 import app.focusproject.data.BreakReason
-import app.focusproject.data.CardReview
+import app.focusproject.data.AnswerBrief
 import app.focusproject.data.GoalOutcome
 import app.focusproject.data.Review
 import app.focusproject.data.SegmentType
@@ -56,7 +56,7 @@ object Insights {
         sessions: List<Session>,
         reviews: Map<String, Review>,
         tasks: Collection<TaskItem>,
-        cardReviews: List<CardReview>,
+        cardReviews: List<AnswerBrief>,
         previous: StatsResult?,
         habitNames: Map<String, String>,
         now: Long = System.currentTimeMillis(),
@@ -181,8 +181,8 @@ object Insights {
                     Insight.Kind.NEUTRAL)
             }
             // Time of day and focus quality.
-            val morning = rated.filter { (_, rv) -> sessions.firstOrNull { it.id == rv.sessionId }?.let { Instant.ofEpochMilli(it.startedAt).atZone(zone).hour < 12 } == true }
-            val later = rated - morning.toSet()
+            val began = sessions.associate { it.id to it.startedAt }
+            val (morning, later) = rated.partition { (_, rv) -> began[rv.sessionId]?.let { Instant.ofEpochMilli(it).atZone(zone).hour < 12 } == true }
             if (morning.size >= 3 && later.size >= 3) {
                 val m = morning.map { it.second.focusRating }.average(); val a = later.map { it.second.focusRating }.average()
                 if (abs(m - a) >= 0.4) out += Insight(if (m > a) "Mornings rate higher" else "Afternoons and evenings rate higher",

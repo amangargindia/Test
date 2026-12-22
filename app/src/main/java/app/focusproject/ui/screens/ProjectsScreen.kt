@@ -105,7 +105,7 @@ fun ProjectsScreen(vm: AppViewModel, nav: NavHostController, startCreating: Bool
                                     ProjectStatus.COMPLETED -> "Completed ${p.completedAt?.let { formatDate(it) } ?: ""}"
                                     else -> "Open"
                                 },
-                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelMedium, color = if (active) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         Box {

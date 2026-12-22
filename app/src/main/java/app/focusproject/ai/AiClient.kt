@@ -96,8 +96,8 @@ class AiClient(private val settings: AiSettings) {
             val data = Json.parseToJsonElement(text).jsonObject["data"]!!.jsonArray.map { it.jsonObject }
             data.sortedBy { it["index"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0 }
                 .map { o -> o["embedding"]!!.jsonArray.let { a -> FloatArray(a.size) { i -> a[i].jsonPrimitive.content.toFloat() } } }
-        }.getOrElse { throw CardWriter.Failed("The AI service sent embeddings the app could not read") }
-            .also { if (it.size != texts.size) throw CardWriter.Failed("The AI service sent the wrong number of embeddings") }
+        }.getOrElse { throw CardWriter.Failed("The AI service sent embeddings the app could not read", -1) }
+            .also { if (it.size != texts.size) throw CardWriter.Failed("The AI service sent the wrong number of embeddings", -1) }
     }
 
     /** Model ids the key can use. */
@@ -120,7 +120,7 @@ class AiClient(private val settings: AiSettings) {
             if (json != null) { c.doOutput = true; c.outputStream.use { it.write(json.toByteArray()) } }
             val code = c.responseCode
             val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) throw CardWriter.Failed(CardWriter.describe(code, text))
+            if (code !in 200..299) throw CardWriter.Failed(CardWriter.describe(code, text), code)
             return text
         } catch (e: CardWriter.Failed) {
             throw e

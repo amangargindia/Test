@@ -73,8 +73,10 @@ object Housekeeping {
         runCatching { val from = SystemClock.elapsedRealtime(); if (Shrink.goOn(app)) { log.add(WorkLog.SHRINK, SystemClock.elapsedRealtime() - from); ran += WorkLog.SHRINK } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         // The first name is the job, so a job that failed or was stopped has its news kept for the next time.
         part(WorkLog.BACKUP, Changes.STUDY, Changes.NOTES, Changes.LIFE) { val from = System.currentTimeMillis(); app.backup.backup(BackupManager.KIND_AUTO); app.prefs.lastBackupAt >= from }
-        part(WorkLog.NOTES, Changes.NOTES) { NoteIndex(app).update(); true }
-        part(WorkLog.LIFE, Changes.LIFE) { app.lifeIndex.update(); true }
+        // On the charger there is time to wait when the AI service says to slow down.
+        val patience = if (app.getSystemService(android.os.BatteryManager::class.java)?.isCharging == true) 6 else 0
+        part(WorkLog.NOTES, Changes.NOTES) { NoteIndex(app).prepare(patience); true }
+        part(WorkLog.LIFE, Changes.LIFE) { app.lifeIndex.prepare(patience); true }
         if (app.prefs.calendarId >= 0 && app.repo.dao.segmentsToSync().isNotEmpty()) { log.time(WorkLog.CALENDAR) { runCatching { app.calendar.syncNow() } }; ran += WorkLog.CALENDAR }
         return ran
     }

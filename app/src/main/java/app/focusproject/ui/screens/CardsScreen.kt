@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.data.unlessCancelled
 import app.focusproject.ui.ConfirmDelete
 import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedContent
@@ -478,7 +479,7 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
         val n = vm.repo.dao.note(noteId) ?: return@LaunchedEffect
         val text = front0?.takeIf { it.isNotBlank() } ?: n.body
         readingNote = true
-        runCatching { app.focusproject.study.CardWriter(app.focusproject.study.AiSettings(vm.app)).fromNote(n.title, text, task?.let { taskById[it]?.title }) }
+        runCatching { app.focusproject.study.CardWriter(app.focusproject.study.AiSettings(vm.app)).fromNote(n.title, text, task?.let { taskById[it]?.title }) }.unlessCancelled()
             .onSuccess { takeDrafts(it) }
             .onFailure { vm.toast("The AI writer did not work. ${it.message}") }
         readingNote = false
@@ -495,7 +496,7 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
                 val w = app.focusproject.study.CardWriter(ai)
                 // A question with no answer yet is answered (the tidy-up prompt only uses what it is given).
                 if (back.text.isBlank()) w.explainAll(front.text, app.focusproject.study.CardKind.CONCEPT, topic) else w.write("Question: ${front.text}\nAnswer: ${back.text}", topic)
-            }
+            }.unlessCancelled()
                 .onSuccess { cards -> takeDrafts(cards) }
                 .onFailure { vm.toast("The AI writer did not work. ${it.message}") }
             writing = false
@@ -517,7 +518,7 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
                         if (c.moveToFirst()) c.getString(0) else null } ?: "Page"
                     name to (ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().take(3_000_000).toByteArray().decodeToString() } ?: "")
                 }
-            }.onSuccess { (n, html) -> attachText(n, html) }.onFailure { vm.toast("Could not read the file: ${it.message}") }
+            }.unlessCancelled().onSuccess { (n, html) -> attachText(n, html) }.onFailure { vm.toast("Could not read the file: ${it.message}") }
         }
     }
     val allSources by vm.sources.collectAsStateWithLifecycle()
@@ -529,7 +530,7 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
             allSources.filter { SourceFiles.isPage(it) }.map { it.title to "sources/${it.file}" }
     }
     fun attachStored(name: String, path: String) = aiScope.launch {
-        runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { java.io.File(ctx.filesDir, path).readText() } }
+        runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { java.io.File(ctx.filesDir, path).readText() } }.unlessCancelled()
             .onSuccess { attachText(name, it) }.onFailure { vm.toast("Could not read $name") }
     }
     var explainOpen by remember { mutableStateOf(cardId == "new") }
@@ -543,7 +544,7 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
         if (what.isBlank() && material.isEmpty()) { vm.toast("Say or type what the card is about, or attach a page, first"); return }
         explaining = kind
         aiScope.launch {
-            runCatching { app.focusproject.study.CardWriter(ai).explainAll(what, kind, task?.let { taskById[it]?.title }, app.focusproject.study.PageText.combine(material)) }
+            runCatching { app.focusproject.study.CardWriter(ai).explainAll(what, kind, task?.let { taskById[it]?.title }, app.focusproject.study.PageText.combine(material)) }.unlessCancelled()
                 .onSuccess { takeDrafts(it) }
                 .onFailure { vm.toast("The AI writer did not work. ${it.message}") }
             explaining = null
@@ -738,7 +739,7 @@ fun StudyScreen(vm: AppViewModel, nav: NavHostController, scope: String) {
                                 runCatching {
                                     val pid = c.deckId?.let { vm.repo.dao.deck(it)?.projectId } ?: project?.id
                                     if (pid != null) perProject.merge(pid, took.coerceAtMost(60_000L) to 1) { x, y -> (x.first + y.first) to (x.second + y.second) }
-                                }
+                                }.unlessCancelled()
                                 if (g == Fsrs.AGAIN) again++
                                 val now = System.currentTimeMillis()
                                 q.answer(c, next, now)

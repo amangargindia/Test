@@ -35,7 +35,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,9 +48,9 @@ import androidx.navigation.NavHostController
 import app.focusproject.data.PhaseStatus
 import app.focusproject.data.SessionState
 import app.focusproject.data.TaskStatus
-import app.focusproject.stats.Period
-import app.focusproject.stats.Stats
 import app.focusproject.ui.AppViewModel
+import app.focusproject.ui.life.NextPlan
+import app.focusproject.ui.life.InLife
 import app.focusproject.ui.EmptyState
 import app.focusproject.ui.Gap
 import app.focusproject.ui.HGap
@@ -61,10 +60,8 @@ import app.focusproject.ui.SectionTitle
 import app.focusproject.ui.asColor
 import app.focusproject.ui.formatDuration
 import app.focusproject.ui.habitIcon
-import app.focusproject.ui.rememberNow
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Add
-import java.time.LocalDate
 import app.focusproject.ui.NotesButton
 import app.focusproject.ui.CardsButton
 import androidx.compose.foundation.background
@@ -82,30 +79,8 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val locks by vm.locks.collectAsStateWithLifecycle()
     val running by vm.running.collectAsStateWithLifecycle()
-    val everySession by vm.sessions.collectAsStateWithLifecycle()
-    val sessions = remember(everySession, project?.id) { everySession.filter { it.projectId == project?.id } }
-    val reviews by vm.reviews.collectAsStateWithLifecycle()
-
-    val now = rememberNow(30_000)
-    val today = Stats.window(Period.DAY, LocalDate.now())
-    val todayEvery by remember(today.from) { vm.repo.dao.observeSegmentRows(today.from, today.to) }.collectAsState(emptyList())
-    val everyRow by remember { vm.repo.dao.observeSegmentRows(0, Long.MAX_VALUE) }.collectAsState(emptyList())
-    val todayRows = remember(todayEvery, project?.id) { todayEvery.filter { it.projectId == project?.id } }
-    val allRows = remember(everyRow, project?.id) { everyRow.filter { it.projectId == project?.id } }
-    val todayStats = remember(todayRows, sessions, reviews, now) { Stats.compute(todayRows, sessions, reviews, today, now) }
-    val homeApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as app.focusproject.FocusApp
-    val homeOffChanges by homeApp.prefs.changes.collectAsState()
-    val off = remember(homeOffChanges) { app.focusproject.data.OffDays.load(homeApp.prefs) }
-    val streak = remember(allRows, off) { Stats.streaks(allRows, off = off.keys).first }
-    // The last 16 weeks of focus, as on the Stats screen.
-    val heat = remember(allRows, sessions, reviews, today.from) {
-        val end = LocalDate.now()
-        val start = end.minusWeeks(16).plusDays(1)
-        val zone = java.time.ZoneId.systemDefault()
-        val w = app.focusproject.stats.Window(start.atStartOfDay(zone).toInstant().toEpochMilli(),
-            end.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), start, end)
-        Stats.compute(allRows, sessions, reviews, w, System.currentTimeMillis()).byDay
-    }
+    val facts by vm.focusFacts.collectAsStateWithLifecycle()
+    val off = app.focusproject.ui.rememberOffDays(vm.app.prefs)
     val collapsed by vm.collapsedHabits.collectAsStateWithLifecycle()
     val noteCounts by vm.noteCounts.collectAsStateWithLifecycle()
     val cardCounts by vm.cardCounts.collectAsStateWithLifecycle()
@@ -179,17 +154,18 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(20.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        LabeledValue("Focus today", formatDuration(todayStats.focusMs))
-                        LabeledValue("Sessions", "${todayStats.sessionCount}")
-                        LabeledValue("Day streak", "$streak")
+                        LabeledValue("Focus today", formatDuration(facts.todayMs))
+                        LabeledValue("Sessions", "${facts.sessionsToday}")
+                        LabeledValue("Day streak", "${facts.streak}")
                     }
                 }
             }
+            item(key = "next plan") { NextPlan(vm, Modifier.padding(top = 8.dp)) }
             off[java.time.LocalDate.now()]?.let { r -> item { app.focusproject.ui.OffDayBanner(r, Modifier.padding(top = 8.dp)) } }
             item { KpiTodayCard(vm, nav, project?.id) }
-            if (heat.any { it.second > 0 }) item {
+            if (facts.days.any { it.second > 0 }) item {
                 SectionTitle("Last 16 weeks")
-                Box(Modifier.clickable { nav.navigate(Routes.CALENDAR) }) { Heatmap(heat, MaterialTheme.colorScheme.primary, off.keys) }
+                Box(Modifier.clickable { nav.navigate(Routes.CALENDAR) }) { Heatmap(facts.days, MaterialTheme.colorScheme.primary, off.keys) }
             }
             item { SectionTitle("Start a session") }
             if (habits.isEmpty()) {
@@ -263,6 +239,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
                     }
                 }
             }
+            project?.let { p -> item(key = "in life") { InLife(vm, remember(p.id, habits, tasks) { (habits.map { "habit/${it.id}" } + tasks.map { "task/${it.id}" }).toMutableSet().also { it += "project/${p.id}" } }, Modifier.padding(top = 20.dp)) } }
         }
     }
     if (moving) app.focusproject.ui.MoveTasksDialog(vm, selected, onDone = { moving = false; selected = emptySet() }, onDismiss = { moving = false })

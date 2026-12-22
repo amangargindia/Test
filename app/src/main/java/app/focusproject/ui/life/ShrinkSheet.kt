@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import app.focusproject.data.unlessCancelled
 import app.focusproject.life.LifeText
 import app.focusproject.notes.Attachments
 import app.focusproject.notes.Recordings
@@ -47,7 +48,7 @@ fun ShrinkSheet(vm: AppViewModel, src: String = "", sound: File? = null, onDismi
     var clip by remember { mutableStateOf<Shrink.Clip?>(null) }
     LaunchedEffect(Unit) { what = withContext(Dispatchers.IO) { runCatching {
         if (sound != null) mmss(Recordings.length(file)) else if (video) Shrink.clip(file).also { clip = it }.let { "${it.width} x ${it.height}, ${mmss(it.ms)}" } else Shrink.pictureSize(file).let { "${it.first} x ${it.second}" } }.getOrDefault("") } }
-    LaunchedEffect(side, quality, kbps, clip) { after = null; delay(180); after = runCatching { when { sound != null -> if (file.extension != "wav") before else Shrink.guessSound(Recordings.seconds(file), kbps); video -> clip?.let { Shrink.guessVideo(it, side) }; else -> Shrink.tryPicture(context, src, side, quality) } }.getOrNull() }
+    LaunchedEffect(side, quality, kbps, clip) { after = null; delay(180); after = runCatching { when { sound != null -> if (file.extension != "wav") before else Shrink.guessSound(Recordings.seconds(file), kbps); video -> clip?.let { Shrink.guessVideo(it, side) }; else -> Shrink.tryPicture(context, src, side, quality) } }.unlessCancelled().getOrNull() }
     val worth = after?.let { it < before * 0.97 } ?: false
     Sheet(onDismiss) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -69,7 +70,7 @@ fun ShrinkSheet(vm: AppViewModel, src: String = "", sound: File? = null, onDismi
                 TextButton(onClick = onDismiss) { Text("Cancel") }
                 Button(enabled = worth, onClick = { onDismiss(); app.appScope.launch { runCatching {
                     if (sound != null) Shrink.sound(file, kbps).length() to before else if (video) Shrink.video(app, src, side).let { it.after to it.before } else Shrink.picture(app, src, side, quality).let { it.after to it.before }
-                }.onSuccess { (now, was) -> PictureCache.forget(src); app.changed(Changes.LIFE); vm.toast(if (now < was) "${bytes(was)} became ${bytes(now)}" else "It could not be made smaller, so it stays as it was") }.onFailure { vm.toast("It stays as it was: ${it.message ?: "the phone could not do it"}") } } }) { Text("Make it smaller") }
+                }.unlessCancelled().onSuccess { (now, was) -> PictureCache.forget(src); app.changed(Changes.LIFE); vm.toast(if (now < was) "${bytes(was)} became ${bytes(now)}" else "It could not be made smaller, so it stays as it was") }.onFailure { vm.toast("It stays as it was: ${it.message ?: "the phone could not do it"}") } } }) { Text("Make it smaller") }
             }
         }
     }
@@ -87,7 +88,7 @@ fun AttachmentSizes(vm: AppViewModel) {
     val app = vm.app; val p = app.prefs
     var side by remember { mutableIntStateOf(p.photoSide) }; var quality by remember { mutableIntStateOf(p.photoQuality) }; var clip by remember { mutableIntStateOf(p.videoSide) }; var rate by remember { mutableIntStateOf(p.audioRate) }
     val all by Shrink.all.collectAsState(); var round by remember { mutableIntStateOf(0) }
-    val survey by produceState<Shrink.Survey?>(null, side, clip, rate, all?.finished, round) { value = null; value = runCatching { Shrink.survey(app) }.getOrNull() }
+    val survey by produceState<Shrink.Survey?>(null, side, clip, rate, all?.finished, round) { value = null; value = runCatching { Shrink.survey(app) }.unlessCancelled().getOrNull() }
     LifeCard("Photos", icon = Icons.Outlined.Photo, tint = LifeArea.JOURNAL.color) {
         Text("Longest side of a photo you attach", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Chips(sides.map { "${it.first}" to it.second + if (it.first > 0) ", ${it.first}" else "" }, "$side") { side = it.toInt(); p.photoSide = side }
         if (side > 0) { Spacer(Modifier.height(10.dp)); Quality(quality) { quality = it; p.photoQuality = it } } else Text("The very file from the camera, with everything it wrote in it, such as the place.", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

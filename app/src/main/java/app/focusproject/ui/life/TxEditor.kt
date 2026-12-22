@@ -42,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,7 +88,7 @@ import app.focusproject.ui.calendar.DayPicker
 @Composable
 internal fun TxDialog(vm: AppViewModel, existing: MoneyTx?, wallets: List<LifeItem>, cats: List<LifeItem>, defaultDay: Long? = null, person: String = "", startWallet: String? = null, onDone: () -> Unit) {
     val life = vm.app.life; val prefs = vm.app.prefs; val context = LocalContext.current; val focus = LocalFocusManager.current
-    val all = life.tx.value; val people = remember { LifePeople.people(life.items.value) }
+    val all by life.tx.collectAsState(); val items by life.items.collectAsState(); val people = remember(items) { LifePeople.people(items) }
     var kind by remember { mutableStateOf(existing?.kind ?: Tx.EXPENSE) }
     var amount by remember { mutableStateOf(existing?.amount?.let { LifeLogic.money(it).replace(",", "") } ?: "") }
     var wallet by remember { mutableStateOf(existing?.walletId ?: startWallet ?: prefs.moneyWallet.takeIf { id -> wallets.any { it.id == id } } ?: wallets.firstOrNull()?.id) }
@@ -114,7 +115,7 @@ internal fun TxDialog(vm: AppViewModel, existing: MoneyTx?, wallets: List<LifeIt
     val tint = when (kind) { Tx.INCOME -> moneyIn; Tx.TRANSFER -> lookColor(0); else -> chartOut }
     LaunchedEffect(note, kind) { if (!picked && note.length > 2 && kind != Tx.TRANSFER) (LifeLogic.guessCategory(LifeText.plain(note), kind, all) ?: own.firstOrNull { MoneyLook.guess(note)?.icon == MoneyLook.of(it, byId).icon }?.id)?.let { cat = it } }
     fun words(p: String) {
-        val d = (LifeQuick.local(p, life.items.value, all) ?: LifeQuick.local("spent $p", life.items.value, all))?.tx
+        val d = (LifeQuick.local(p, items, all) ?: LifeQuick.local("spent $p", items, all))?.tx
         if (d == null) { note = listOf(note, p).filter { it.isNotBlank() }.joinToString(" "); return }
         kind = d.kind; amount = LifeLogic.money(d.amount).replace(",", ""); note = d.note.replaceFirstChar { it.uppercase() }; day = d.day; wallet = d.walletId; if (d.person.isNotBlank()) who = d.person; d.categoryId?.let { cat = it; picked = true }
     }
@@ -135,7 +136,7 @@ internal fun TxDialog(vm: AppViewModel, existing: MoneyTx?, wallets: List<LifeIt
                 DropdownMenu(open == "menu", { open = "" }) {
                     DropdownMenuItem({ Text("Same again today") }, { open = ""; if (ready) { val t = built(); vm.run { life.putTx(t.copy(billId = null, debtId = null, id = newId(), day = LifeLogic.today(), createdAt = System.currentTimeMillis())) }; onDone() } }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) })
                     if (kind != Tx.TRANSFER && existing.billId == null) DropdownMenuItem({ Text("Repeats every month") }, { open = ""; if (ready) { val t = built(); val next = LifeLogic.date(t.day).plusMonths(1).toEpochDay()
-                        vm.run { val b = life.put(LifeItem(kind = LifeKind.BILL, title = LifeText.plain(t.note).lineSequence().firstOrNull { it.isNotBlank() }?.take(40) ?: byId[t.categoryId]?.title ?: "Payment", amount = t.amount, day = next, tag = "MONTHLY", ref = t.walletId, extra = t.categoryId.orEmpty(), flag = t.kind == Tx.INCOME)); life.putTx(t.copy(billId = b.id)); vm.toast("Next on ${LifeLogic.dayLabel(next)}. It is under Bills in Planning.") }; onDone() } }, leadingIcon = { Icon(Icons.Outlined.EventRepeat, null) })
+                        vm.run { val b = life.put(LifeItem(kind = LifeKind.BILL, title = LifeText.plain(t.note).lineSequence().firstOrNull { it.isNotBlank() }?.take(40) ?: byId[t.categoryId]?.title ?: "Payment", amount = t.amount, day = next, tag = "MONTHLY", ref = t.walletId, extra = t.categoryId.orEmpty(), flag = t.kind == Tx.INCOME)); life.putTx(t.copy(billId = b.id)); vm.toast("Next on ${LifeLogic.dayWords(next)}. It is under Bills in Planning.") }; onDone() } }, leadingIcon = { Icon(Icons.Outlined.EventRepeat, null) })
                     DropdownMenuItem({ Text("Delete", color = MaterialTheme.colorScheme.error) }, { open = "delete" }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) })
                 }
             }
@@ -322,7 +323,7 @@ fun CategoryEditor(vm: AppViewModel, item: LifeItem, cats: List<LifeItem>, isNew
 /** Who was there: everybody known, to tick off, and a new name to add. Used by payments, events and photos. */
 @Composable
 fun PeopleSheet(vm: AppViewModel, chosen: List<String>, onDismiss: () -> Unit, one: Boolean = false, title: String = "Who with?", onChange: (List<String>) -> Unit) {
-    val life = vm.app.life; val people = remember { LifePeople.people(life.items.value).sortedBy { it.title.lowercase() } }
+    val life = vm.app.life; val items by life.items.collectAsState(); val people = remember(items) { LifePeople.people(items).sortedBy { it.title.lowercase() } }
     var names by remember { mutableStateOf(chosen) }; var find by remember { mutableStateOf("") }
     fun set(l: List<String>) { names = l; onChange(l); if (one) onDismiss() }
     fun on(n: String) = names.any { it.equals(n, true) }

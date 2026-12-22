@@ -60,6 +60,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import app.focusproject.data.unlessCancelled
 import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -422,7 +423,7 @@ fun AiKeyDialog(settings: AiSettings, onDismiss: () -> Unit, onSaved: () -> Unit
                 val old = Triple(settings.baseUrl, settings.model, settings.key)
                 settings.baseUrl = provider.baseUrl; settings.model = provider.model; settings.key = key
                 scope.launch {
-                    val err = runCatching { AiChat(settings).complete("Reply with the word OK.", "Test", json = false) }.exceptionOrNull()
+                    val err = runCatching { AiChat(settings).complete("Reply with the word OK.", "Test", json = false) }.unlessCancelled().exceptionOrNull()
                     testing = false
                     if (err == null) onSaved()
                     else {
@@ -491,7 +492,7 @@ fun AssistantSettingsScreen(vm: AppViewModel, nav: NavHostController) {
                         OutlinedButton(enabled = !busy && key.isNotBlank(), onClick = {
                             save(); busy = true; note = null
                             scope.launch {
-                                runCatching { AiClient(settings).models() }.fold({ models = it; modelMenu = it.isNotEmpty(); note = "${it.size} models" }, { note = it.message })
+                                runCatching { AiClient(settings).models() }.unlessCancelled().fold({ models = it; modelMenu = it.isNotEmpty(); note = "${it.size} models" }, { note = it.message })
                                 busy = false
                             }
                         }) { Text("Load models") }
@@ -499,7 +500,7 @@ fun AssistantSettingsScreen(vm: AppViewModel, nav: NavHostController) {
                         OutlinedButton(enabled = !busy && key.isNotBlank(), onClick = {
                             save(); busy = true; note = null
                             scope.launch {
-                                note = runCatching { AiChat(settings).complete("Reply with the word OK.", "Test", json = false) }.fold({ "Works: $it".take(80) }, { "Did not work. ${it.message}" })
+                                note = runCatching { AiChat(settings).complete("Reply with the word OK.", "Test", json = false) }.unlessCancelled().fold({ "Works: $it".take(80) }, { "Did not work. ${it.message}" })
                                 busy = false
                             }
                         }) { Text("Test") }
@@ -552,11 +553,11 @@ fun AssistantSettingsScreen(vm: AppViewModel, nav: NavHostController) {
                 }
             }
 
-            SectionTitle("Notes search by meaning")
+            SectionTitle("Search by meaning, in notes and in Life")
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Your notes are split into passages and indexed so AI search and \"Ask your notes\" find them by meaning, not only by words. " +
-                        "Without an embedding model it falls back to word search.",
+                    Text("Your notes and everything in Life except the vault are cut into passages, so AI search, \"Ask your notes\" and \"Ask your life\" find them by meaning, not only by words. " +
+                        "Without an embedding model they are found by words.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(embed, { embed = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Embedding model") },
                         placeholder = { Text(AiProviders.of(url)?.embedModel?.ifBlank { null } ?: "None for this service") })
@@ -564,11 +565,13 @@ fun AssistantSettingsScreen(vm: AppViewModel, nav: NavHostController) {
                         OutlinedButton(enabled = indexing == null || !indexing!!.endsWith("..."), onClick = {
                             save(); indexing = "Indexing..."
                             scope.launch {
-                                indexing = runCatching {
-                                    vm.repo.dao.clearNoteChunks(); prefs.embedRefusedAt = 0
-                                    val n = app.focusproject.ai.NoteIndex(vm.app).update()
-                                    "Indexed $n notes"
-                                }.getOrElse { "Failed: ${it.message}" }
+                                // Asked for by hand: a service that said no before is asked again.
+                                prefs.embedRefusedAt = 0
+                                indexing = app.focusproject.data.quietly("Index") {
+                                    val index = app.focusproject.ai.NoteIndex(vm.app); vm.repo.dao.clearNoteChunks()
+                                    val n = index.prepare(); vm.app.lifeIndex.prepare()
+                                    "Indexed $n notes. " + app.focusproject.ui.life.searchWay(index.vectors.state())
+                                } ?: "It did not work. Try again in a while."
                             }
                         }) { Text("Rebuild index") }
                         HGap(12)

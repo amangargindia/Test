@@ -7,12 +7,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -68,7 +70,8 @@ fun PartsBar(parts: List<Pair<String, Double>>, colors: List<Color> = seriesColo
     }
 }
 
-/** 24 hours in one strip: where the time went, coloured like the calendar. Tap a block for its name. */
+/** 24 hours in one strip: where the time went, coloured like the calendar, with what took the most of it. Tap a block for its hours. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DayRibbon(blocks: List<TimeBlocks.Block>, modifier: Modifier = Modifier) {
     var picked by remember(blocks) { mutableStateOf<TimeBlocks.Block?>(null) }
@@ -82,13 +85,26 @@ fun DayRibbon(blocks: List<TimeBlocks.Block>, modifier: Modifier = Modifier) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) { listOf("0", "6", "12", "18", "24").forEach { Text(it, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
-        picked?.let { Text("${clock(it.start)} to ${clock(it.end)}  ${it.title}" + (if (it.sub.isNotBlank()) ", ${it.sub}" else ""), style = MaterialTheme.typography.labelMedium) }
+        val names = remember(blocks) { real.filter { it.minutes > 0 }.groupBy { it.title to it.color }.map { (k, l) -> k to l.sumOf { it.minutes } }.sortedByDescending { it.second }.take(4) }
+        picked?.let { Text("${clock(it.start)} to ${clock(it.end)}  ${it.title}" + (if (it.sub.isNotBlank()) ", ${it.sub}" else ""), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium) }
+            ?: FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { names.forEach { (k, m) -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(9.dp).background(Color(k.second), RoundedCornerShape(3.dp))); Text("  ${k.first}  ${app.focusproject.life.LifeLogic.minutes(m.toLong())}", Modifier.widthIn(max = 220.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            } } }
     }
 }
 
 fun clock(min: Int): String = "%02d:%02d".format((min / 60).coerceAtMost(24), min % 60)
 
 internal val moodSteps = listOf(0xFFCCE3FD, 0xFF9DC8F7, 0xFF6AABF1, 0xFF338CED, 0xFF1757AC).map { Color(it) }
+
+/** What the shades of mood mean, and [also] one more colour used beside them. */
+@Composable
+internal fun MoodScale(modifier: Modifier = Modifier, also: Pair<String, Color>? = null) = Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant; val type = MaterialTheme.typography.labelSmall
+    @Composable fun dab(c: Color) = Box(Modifier.size(12.dp).background(c, RoundedCornerShape(3.dp)))
+    Text(app.focusproject.life.LifeLogic.moodWords[1], style = type, color = ink); moodSteps.forEach { dab(it) }; Text(app.focusproject.life.LifeLogic.moodWords[5], style = type, color = ink)
+    also?.let { (name, c) -> Spacer(Modifier.width(8.dp)); dab(c); Text(name, style = type, color = ink) }
+}
 
 /** The year in days, one square each, darker for a better mood. */
 @Composable
@@ -108,9 +124,6 @@ fun YearInPixels(entries: List<LifeItem>, year: Int, onDay: (Long) -> Unit) {
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Awful", style = MaterialTheme.typography.labelSmall); moodSteps.forEach { Box(Modifier.size(12.dp).background(it, RoundedCornerShape(2.dp))) }; Text("Great", style = MaterialTheme.typography.labelSmall)
-            Box(Modifier.padding(start = 10.dp).size(12.dp).background(OTHER_COLOR.copy(alpha = 0.6f), RoundedCornerShape(2.dp))); Text("Written, no mood", style = MaterialTheme.typography.labelSmall)
-        }
+        MoodScale(Modifier.padding(top = 4.dp), "Written, no mood" to OTHER_COLOR.copy(alpha = 0.6f))
     }
 }
