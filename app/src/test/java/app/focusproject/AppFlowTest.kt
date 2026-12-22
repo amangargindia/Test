@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.printToString
@@ -136,6 +137,12 @@ class AppFlowTest {
         // The Stats screen has its own "Focus" label, so press the tab itself.
         rule.onAllNodes(hasText("Focus") and hasClickAction()).onFirst().performClick(); rule.waitForIdle()
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Statistics").fetchSemanticsNodes().isEmpty() && rule.onAllNodesWithContentDescription("Add habit").fetchSemanticsNodes().isEmpty() }
+        // Life's card comes before the tasks on Home, so on this small screen the task is further down.
+        rule.waitUntil(10_000) {
+            val lists = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())
+            lists.fetchSemanticsNodes().indices.forEach { i -> runCatching { lists[i].performScrollToNode(hasText("Class 6")) } }
+            rule.onAllNodesWithText("Class 6").fetchSemanticsNodes().isNotEmpty()
+        }
         click("Class 6")
         waitText("New session")
         click("Stopwatch")

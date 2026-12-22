@@ -47,7 +47,7 @@ object LifeActions {
     /** A short picture of Life, for the AI's context and for life_overview. */
     suspend fun summary(app: FocusApp): String {
         val life = app.life
-        val items = life.items.value; val tx = life.tx.value
+        val items = app.db.life().liveItems(); val tx = app.db.life().liveTx()
         val today = LifeLogic.today(); val t = LocalDate.now()
         return buildString {
             val wallets = items.filter { it.kind == LifeKind.WALLET }
@@ -81,7 +81,7 @@ object LifeActions {
             },
             Action("day_summary", "Everything in Life for one day: journal, money, tasks, trackers, slips, bills, birthdays. Defaults to today.", listOf(s("date", "yyyy-MM-dd, default today", false)), false) { a ->
                 val d = day(a)
-                val sm = LifeDay.build(life.items.value, life.tx.value, d)
+                val sm = LifeDay.build(app.db.life().liveItems(), app.db.life().liveTx(), d)
                 buildJsonObject {
                     put("date", LocalDate.ofEpochDay(d).toString())
                     put("journal", sm.journal?.body ?: ""); put("spent", sm.spent); put("earned", sm.earned)
@@ -127,20 +127,20 @@ object LifeActions {
                 else { val run = app.db.life().ofKind(LifeKind.TIMING).firstOrNull { it.ref == t.id } ?: throw IllegalArgumentException("${t.title} is not running"); val m = life.stopTiming(run); ok("${t.title}: ${LifeLogic.money(m)} minutes") }
             },
             Action("list_life", "List Life items of one kind, newest first.", listOf(s("kind", "Kind", true, LifeKind.searchable + listOf(LifeKind.WALLET, LifeKind.CATEGORY, LifeKind.BUDGET, LifeKind.TRACK, LifeKind.SLIP, LifeKind.LISTNAME)), Param("limit", "integer", "Maximum, default 50")), false) { a ->
-                buildJsonObject { put("items", buildJsonArray { life.items.value.filter { it.kind == a.str("kind") }.take(a.intOrNull("limit") ?: 50).forEach { add(brief(it)) } }) }
+                buildJsonObject { put("items", buildJsonArray { app.db.life().ofKind(a.str("kind")).take(a.intOrNull("limit") ?: 50).forEach { add(brief(it)) } }) }
             },
             Action("money_summary", "Income, spending by category and balances for a period.", listOf(s("period", "WEEK, MONTH or YEAR", false, listOf("WEEK", "MONTH", "YEAR")), s("date", "A date inside the period, YYYY-MM-DD; default today")), false) { a ->
                 val anchor = LocalDate.ofEpochDay(day(a)); val (f, to) = LifeLogic.period(a.strOrNull("period") ?: "MONTH", anchor)
-                val cats = life.items.value.filter { it.kind == LifeKind.CATEGORY }.associateBy { it.id }
-                val inRange = life.tx.value.filter { it.day in f..to }
+                val cats = app.db.life().ofKind(LifeKind.CATEGORY).associateBy { it.id }; val allTx = app.db.life().liveTx(); val wallets = app.db.life().ofKind(LifeKind.WALLET)
+                val inRange = allTx.filter { it.day in f..to }
                 buildJsonObject {
                     put("from", LocalDate.ofEpochDay(f).toString()); put("to", LocalDate.ofEpochDay(to).toString())
-                    put("spent", LifeLogic.spent(life.tx.value, null, f, to)); put("income", LifeLogic.income(life.tx.value, f, to))
+                    put("spent", LifeLogic.spent(allTx, null, f, to)); put("income", LifeLogic.income(allTx, f, to))
                     put("by_category", buildJsonArray {
                         inRange.filter { it.kind == Tx.EXPENSE }.groupBy { cats[it.categoryId]?.let { c -> cats[c.ref]?.title ?: c.title } ?: "Uncategorised" }
                             .map { it.key to it.value.sumOf { t -> t.amount } }.sortedByDescending { it.second }.forEach { (n, v) -> add(buildJsonObject { put("category", n); put("amount", v) }) }
                     })
-                    put("wallets", buildJsonArray { life.items.value.filter { it.kind == LifeKind.WALLET }.forEach { w -> add(buildJsonObject { put("name", w.title); put("balance", LifeLogic.balance(w, life.tx.value)) }) } })
+                    put("wallets", buildJsonArray { wallets.forEach { w -> add(buildJsonObject { put("name", w.title); put("balance", LifeLogic.balance(w, allTx)) }) } })
                 }
             },
             Action("log_expense", "Log money spent. Use the category names the user has (see list_life kind=category); a close match is fine.", listOf(num("amount", "Amount", true), s("category", "Category name"), s("wallet", "Wallet name; default the first"), s("note", "What it was"), s("date", "YYYY-MM-DD; default today"), s("person", "Who it involved"), s("event", "Event or trip tag")), true) { a ->
@@ -176,10 +176,10 @@ object LifeActions {
                 life.put(LifeItem(kind = LifeKind.DEBT, title = a.str("person"), amount = a.doubleOrNull("amount") ?: 0.0, tag = a.str("direction"), body = a.strOrNull("note") ?: "", day = LifeLogic.today())); ok("Debt recorded")
             },
             Action("repay_debt", "Log a repayment against a debt.", listOf(s("person", "Who", true), num("amount", "Amount", true), s("wallet", "Wallet")), true) { a ->
-                val d = life.items.value.firstOrNull { it.kind == LifeKind.DEBT && !it.flag && it.title.contains(a.str("person"), true) } ?: throw IllegalArgumentException("No open debt with that person")
+                val d = app.db.life().ofKind(LifeKind.DEBT).firstOrNull { !it.flag && it.title.contains(a.str("person"), true) } ?: throw IllegalArgumentException("No open debt with that person")
                 val w = life.walletNamed(a.strOrNull("wallet"))!!; val amt = a.doubleOrNull("amount") ?: 0.0
                 life.putTx(MoneyTx(kind = if (d.tag == "OWE") Tx.EXPENSE else Tx.INCOME, walletId = w.id, amount = amt, day = LifeLogic.today(), note = "Repayment ${d.title}", person = d.title, debtId = d.id))
-                if (LifeLogic.debtOpen(d, life.tx.value) - amt <= 0.005) life.put(d.copy(flag = true))
+                if (LifeLogic.debtOpen(d, app.db.life().liveTx()) <= 0.005) life.put(d.copy(flag = true))
                 ok("Repayment logged")
             },
             Action("journal_entry", "Write in the journal. If today already has an entry the text is added to it. Mention people as @Name so they can be found later.", listOf(s("text", "What to write", true), s("title", "Title for a new entry"), s("date", "YYYY-MM-DD; default today"), Param("mood", "integer", "1 (awful) to 5 (great)")), true) { a ->
@@ -220,11 +220,11 @@ object LifeActions {
                 life.put(LifeItem(kind = LifeKind.FIND, title = a.str("title"), url = a.strOrNull("url") ?: "", body = a.strOrNull("summary") ?: "", tag = a.strOrNull("category") ?: "")); ok("Saved to collections")
             },
             Action("add_list_item", "Add to a list (Groceries, Things to watch, or your own). The list is created if needed.", listOf(s("list", "List name", true), s("item", "What to add", true)), true) { a ->
-                if (life.items.value.none { it.kind == LifeKind.LISTNAME && it.title.equals(a.str("list"), true) }) life.put(LifeItem(kind = LifeKind.LISTNAME, title = a.str("list")))
+                if (app.db.life().ofKind(LifeKind.LISTNAME).none { it.title.equals(a.str("list"), true) }) life.put(LifeItem(kind = LifeKind.LISTNAME, title = a.str("list")))
                 life.put(LifeItem(kind = LifeKind.LISTITEM, tag = a.str("list"), title = a.str("item"))); ok("Added to ${a.str("list")}")
             },
             Action("tick_list_item", "Tick off an item on a list.", listOf(s("item", "Item text", true)), true) { a ->
-                val i = life.items.value.firstOrNull { it.kind == LifeKind.LISTITEM && !it.flag && it.title.contains(a.str("item"), true) } ?: throw IllegalArgumentException("No such item")
+                val i = app.db.life().ofKind(LifeKind.LISTITEM).firstOrNull { !it.flag && it.title.contains(a.str("item"), true) } ?: throw IllegalArgumentException("No such item")
                 life.put(i.copy(flag = true)); ok("Ticked ${i.title}")
             },
             Action("add_life_task", "Add a life task or reminder to the calendar. Not a study task.", listOf(s("title", "Task", true), s("date", "YYYY-MM-DD; default today"), s("time", "HH:MM start time"), Param("minutes", "integer", "Length in minutes"), s("repeat", "NONE, DAILY, WEEKLY, MONTHLY or YEARLY", false, LifeLogic.repeats)), true) { a ->
@@ -232,7 +232,7 @@ object LifeActions {
                 life.put(LifeItem(kind = LifeKind.TASK, title = a.str("title"), day = d, at = at(d, a.strOrNull("time")), amount = (a.intOrNull("minutes") ?: 0).toDouble(), tag = a.strOrNull("repeat") ?: "NONE")); ok("Task added")
             },
             Action("complete_life_task", "Tick off a life task.", listOf(s("title", "Task text", true)), true) { a ->
-                val t = life.items.value.firstOrNull { it.kind == LifeKind.TASK && !it.flag && it.title.contains(a.str("title"), true) } ?: throw IllegalArgumentException("No such task")
+                val t = app.db.life().ofKind(LifeKind.TASK).firstOrNull { !it.flag && it.title.contains(a.str("title"), true) } ?: throw IllegalArgumentException("No such task")
                 val next = if (t.tag != "NONE") t.day?.let { d -> LifeLogic.date(d).let { x -> when (t.tag) { "DAILY" -> x.plusDays(1); "WEEKLY" -> x.plusWeeks(1); "MONTHLY" -> x.plusMonths(1); else -> x.plusYears(1) }.toEpochDay() } } else null
                 if (next != null) life.put(t.copy(day = next, at = t.at?.let { it + (next - t.day!!) * 86_400_000L })) else life.put(t.copy(flag = true))
                 ok("Done: ${t.title}")

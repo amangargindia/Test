@@ -75,7 +75,7 @@ object LifeReport {
         val quotes = p.days.flatMap { it.quotes }; if (quotes.isNotEmpty()) { append("<section style='--c:$CARDS'><h2>Quotes added</h2>"); quotes.take(12).forEach { append("<p class='entry'>\u201C${esc(it.body)}\u201D<br>${esc(it.title)}</p>") }; append("</section>") }
         val js = p.days.flatMap { it.journals }.filter { it.body.isNotBlank() || it.title.isNotBlank() }
         append("<section style='--c:$JOURNAL'><h2>Journal</h2>"); if (js.isEmpty()) append("<p>No entries.</p>")
-        js.forEach { append("<h3>${LifeDocs.date(it.day!!)}${if (it.title.isNotBlank()) ", " + esc(it.title) else ""}</h3><p class='entry'>${esc(it.body.replace(Regex("""!\[[^]]*]\([^)]*\)"""), "").trim())}</p>") }
+        js.forEach { append("<h3>${LifeDocs.date(it.day!!)}${if (it.title.isNotBlank()) ", " + esc(it.title) else ""}</h3><p class='entry'>${esc(it.body.replace(Regex("""!\[[^]]*]\([^)]*\)"""), "").trim()).replace(Regex("(?m)^#{1,6} +(.+)$"), "<b>$1</b>")}</p>") }
         append("</section></body></html>")
     }
 }

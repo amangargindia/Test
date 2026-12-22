@@ -22,6 +22,8 @@ import app.focusproject.bubble.BallMenu
 import app.focusproject.bubble.ballItems
 import app.focusproject.data.*
 import app.focusproject.life.LifeLogic
+import app.focusproject.life.LifeReport
+import app.focusproject.life.Period
 import app.focusproject.ui.AppViewModel
 import app.focusproject.ui.life.LifeLayer
 import app.focusproject.ui.screens.CalendarScreen
@@ -122,6 +124,7 @@ abstract class LifeShots(private val theme: String) {
         for (b in listOf("", "Journal", "Money", "People")) if (only.isEmpty() || "ball$b" in only) { ball = b; rule.waitForIdle(); rule.mainClock.advanceTimeBy(1500); rule.waitForIdle(); if (out.isNotEmpty()) snap("ball$b"); n++ }
         ball = null
         for (m in listOf("mainhome", "maincal", "mainstats", "maintime")) if (only.isEmpty() || m in only) { main = m; n++; rule.waitForIdle(); repeat(if (out.isEmpty()) 2 else 6) { Thread.sleep(80); rule.mainClock.advanceTimeBy(500); rule.waitForIdle() }; if (out.isNotEmpty()) snap(m) }
+        if (out.isNotEmpty() && (only.isEmpty() || "print" in only)) { n++; val w = runBlocking { app.life.worldNow() }; listOf("DAY", "MONTH").forEach { k -> File(out, "report-$k.html").writeText(LifeReport.html(Period.of(w, k, t), "A steady month. Most of the study came before ten in the morning.")) } }
         assertTrue(n > 0)
     }
 

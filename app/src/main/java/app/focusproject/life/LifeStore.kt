@@ -163,7 +163,7 @@ class LifeStore(private val app: FocusApp) {
 
     /** Marks a bill paid: logs the transaction and moves a repeating bill to its next due date. */
     suspend fun payBill(bill: LifeItem) {
-        val w = items.value.firstOrNull { it.id == bill.ref && it.kind == LifeKind.WALLET } ?: walletNamed(null) ?: error("No wallet")
+        val w = bill.ref?.let { dao.item(it) }?.takeIf { it.kind == LifeKind.WALLET && it.deletedAt == null } ?: walletNamed(null) ?: error("No wallet")
         putTx(MoneyTx(kind = if (bill.flag) Tx.INCOME else Tx.EXPENSE, walletId = w.id, categoryId = bill.extra.ifBlank { null }, amount = bill.amount, day = LifeLogic.today(), note = bill.title, billId = bill.id))
         val next = LifeLogic.nextDue(bill)
         if (next != null) put(bill.copy(day = next)) else put(bill.copy(tag = "DONE"))

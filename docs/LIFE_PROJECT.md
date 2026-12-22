@@ -1,7 +1,7 @@
-# The Life project (ideas, not started)
+# The Life project
 
-Everything discussed so far about the Life project lives here, so the ideas are in one place when work starts.
-Nothing on this page is built yet.
+What Life is meant to be, in the owner's words, and how it is stored. Most of it is built: `RELEASE_1_30.md` says what
+the app does now. The sections below are the original ideas and decisions; the last sections are about the code.
 
 ## The idea
 
@@ -256,3 +256,21 @@ Journal, Money, Habits, Calendar and Vault are in the app (see `docs/RELEASE_1_2
 ### Column meanings per kind (`life_items`)
 
 The meanings are written next to each constant in `data/LifeData.kt` (`LifeKind`). In short: journal = day, title, body, amount = mood 0 to 5; person = title, extra = birthday, body = notes; book = title, extra = author, tag = TO_READ|READING|DONE, amount = rating; quote = body, title = source, ref = book; find = title, url, tag, body; list = LISTNAME rows and LISTITEM rows (tag = list name, flag = ticked); task/event = day, at, amount = minutes, tag = repeat; tracker/track; badhabit/slip; goal; wallet/category/budget/bill/debt; doc (file `life-docs/<id>.enc`); password (extra = encrypted JSON).
+
+## Status: rebuilt in 1.30.0
+
+See `docs/RELEASE_1_30.md`. Not built yet: encryption of journal and money rows, Kindle highlight sync, sending Life pages
+to the Kindle, separate lock for all of Life, several currencies with conversion.
+
+### New in the tables (version 17)
+- `money_tx`: `avoidable`, `wastage`.
+- `life_items` kinds: `subscription`, `warlog`, `timing` (a running timer), `insight` (kept AI text), `bin` (a removed thing
+  without a table of its own). The columns are explained in `data/LifeData.kt`.
+- `life_chunks`: the search index. It is made from the data, so it is not in backups.
+
+### Rules worth keeping
+- Life never writes to Project, Phase, Habit or Task. It reads study sessions for the calendar, the day page and the report.
+- Everything shown comes from one `World` snapshot, so two pages never disagree.
+- Text that is still being typed is saved with `typing = true`, so half a name does not become a person.
+- A subscription's payment has an id made from its renewal day, so it can never be logged twice.
+- Colours follow the thing: study in its habit's colour, categories in a fixed order, red only for what is wrong.

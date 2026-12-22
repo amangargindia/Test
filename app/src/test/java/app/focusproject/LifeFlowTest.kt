@@ -55,7 +55,7 @@ class LifeFlowTest {
     private fun gone(text: String) = rule.waitUntil(15_000) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty() }
     private fun tap(description: String) { rule.waitUntil(15_000) { rule.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }; rule.onAllNodesWithContentDescription(description).onFirst().performClick(); rule.waitForIdle() }
     private fun described(d: String) = rule.onAllNodesWithContentDescription(d).fetchSemanticsNodes().isNotEmpty()
-    private fun until(what: String, ok: suspend () -> Boolean) = runCatching { rule.waitUntil(15_000) { runBlocking { ok() } } }.onFailure { throw AssertionError(what) }
+    private fun until(what: String, ok: suspend () -> Boolean) = runCatching { rule.waitUntil(15_000) { rule.waitForIdle(); runBlocking { ok() } } }.onFailure { throw AssertionError(what) }
 
     @Test fun aDayInLife() {
         app.prefs.animationScale = 0f; ViewModelProvider(rule.activity)[AppViewModel::class.java].assistant.assistant.prefs.keyPromptDismissedAt = 1

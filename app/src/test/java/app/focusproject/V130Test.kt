@@ -325,6 +325,14 @@ class V130Test {
     @Test fun assistantCanDoTheNewThings() = runBlocking {
         val acts = LifeActions.build(app).associateBy { it.name }
         suspend fun go(n: String, vararg p: Pair<String, String>) = acts.getValue(n).run(Actions.Args(kotlinx.serialization.json.JsonObject(p.associate { it.first to kotlinx.serialization.json.JsonPrimitive(it.second) }))).toString()
+        // Straight after one another: each step sees what the one before it added.
+        listOf("Tent", "Rope", "Lamp").forEach { go("add_list_item", "list" to "Camping", "item" to it) }
+        assertEquals("one list, not three", 1, app.db.life().ofKind(LifeKind.LISTNAME).count { it.title == "Camping" })
+        go("tick_list_item", "item" to "Lamp"); assertTrue(app.db.life().ofKind(LifeKind.LISTITEM).single { it.title == "Lamp" }.flag)
+        go("add_debt", "person" to "Omar", "amount" to "300", "direction" to "OWED"); go("repay_debt", "person" to "Omar", "amount" to "200")
+        assertFalse("100 is still open", app.db.life().ofKind(LifeKind.DEBT).single { it.title == "Omar" }.flag)
+        go("repay_debt", "person" to "Omar", "amount" to "100"); assertTrue("paid back", app.db.life().ofKind(LifeKind.DEBT).single { it.title == "Omar" }.flag)
+        go("add_life_task", "title" to "Book the ferry"); go("complete_life_task", "title" to "ferry"); assertTrue(app.db.life().ofKind(LifeKind.TASK).single { it.title == "Book the ferry" }.flag)
         go("add_bad_habit", "name" to "Smoking"); go("log_war", "habit" to "Smoking", "kind" to "URGE", "text" to "After lunch", "strength" to "4")
         app.db.life().ofKind(LifeKind.WARLOG).single().let { assertEquals("URGE", it.tag); assertEquals(4.0, it.amount, 0.0) }
         go("add_subscription", "name" to "Music", "amount" to "119", "next_renewal" to LocalDate.now().plusDays(9).toString()); go("change_subscription", "name" to "Music", "state" to "PAUSED")
