@@ -104,7 +104,7 @@ private fun Day(vm: AppViewModel, ln: LifeNav, day: Long, startTab: String, entr
     val leave = rememberUpdatedState(Triple(text.text, title, dirty))
     DisposableEffect(Unit) { onDispose {
         val (b, t, d) = leave.value; val i = item
-        app.appScope.launch { if (d && (b.isNotBlank() || t.isNotBlank() || app.db.life().item(i.id) != null)) life.put((app.db.life().item(i.id) ?: i).copy(body = b.trimEnd(), title = t.trim())) else life.meet(b) }
+        app.appScope.launch { if (d && (b.isNotBlank() || t.isNotBlank() || app.db.life().item(i.id) != null)) life.put((app.db.life().item(i.id) ?: i).copy(body = b.trimEnd(), title = t.trim())) else life.meet(b, i.createdAt) }
     } }
     fun set(v: TextFieldValue) { if (v.text != text.text) dirty = true; text = v }
 
@@ -114,6 +114,8 @@ private fun Day(vm: AppViewModel, ln: LifeNav, day: Long, startTab: String, entr
     LaunchedEffect(started, tabs.size) { if (started && startTab.isNotBlank() && startTab != "entry") tabs.indexOfFirst { it.equals(startTab, true) }.takeIf { it > 0 && pager.currentPage == 0 }?.let { pager.scrollToPage(it) } }
     var editing by remember { mutableStateOf(-1) }; var newSection by remember { mutableStateOf(false) }; var menu by remember { mutableStateOf(false) }; var asking by remember { mutableStateOf(false) }; var pick by remember { mutableStateOf(false) }; var offAsk by remember { mutableStateOf(false) }
     LaunchedEffect(started) { if (started && startTab == "entry" && stored?.body.isNullOrBlank()) editing = 1 }
+    // Done writing: it is saved at once, and anyone new in it becomes a person now, not only when the page is left.
+    LaunchedEffect(editing) { if (editing < 0 && started) { save(false); life.meet(text.text, item.createdAt) } }
     androidx.activity.compose.BackHandler(editing >= 0) { editing = -1 }
 
     LifeTheme(Sec.JOURNAL) { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow) { Column(Modifier.fillMaxSize().imePadding()) {
@@ -196,7 +198,7 @@ private fun Writing(vm: AppViewModel, w: World, id: String, text: TextFieldValue
             val body = MaterialTheme.typography.bodyLarge.copy(fontFamily = Serif, fontSize = 18.sp, lineHeight = 28.sp, color = MaterialTheme.colorScheme.onSurface)
             if (editing) BasicTextField(text, { v -> put(ListContinue.apply(now, v) ?: v) }, Modifier.fillMaxWidth().heightIn(min = 260.dp).focusRequester(focus).semantics { contentDescription = "Journal text" }, textStyle = body, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences), decorationBox = { inner -> Box { if (text.text.isEmpty()) Text(if (section == null) "What happened today?\n\n# Job on its own line makes a tab.\n@Name brings in a person." else "Write about $section", style = body, color = MaterialTheme.colorScheme.outline); inner() } })
             else Box(Modifier.fillMaxWidth().heightIn(min = 220.dp).clickable(onClickLabel = "Write") { onEditing(true) }) {
-                if (text.text.isBlank()) Text(if (section == null) "Tap to write, or hold the microphone's hand and just talk." else "Tap to write about $section.", style = body, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (text.text.isBlank()) Text(if (section == null) "Tap to write, or tap the microphone and talk." else "Tap to write about $section.", style = body, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else MarkdownView(text.text, textStyle = body, onToggle = { n -> val l = text.text.lines().toMutableList(); if (n in l.indices) { l[n] = if (Regex("\\[[xX]]").containsMatchIn(l[n])) l[n].replaceFirst(Regex("\\[[xX]]"), "[ ]") else l[n].replaceFirst("[ ]", "[x]"); put(TextFieldValue(l.joinToString("\n"), text.selection)) } })
             }
             if (section == null) RecordingList(vm, "life-$id", tick) { line(it) }

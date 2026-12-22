@@ -83,6 +83,7 @@ fun LifeHome(vm: AppViewModel, ln: LifeNav) {
             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
             DropdownMenu(menu, { menu = false }) {
                 @Composable fun entry(t: String, i: ImageVector, go: () -> Unit) = DropdownMenuItem(text = { Text(t) }, leadingIcon = { Icon(i, null) }, onClick = { menu = false; go() })
+                entry(if (vm.app.prefs.ball) "Hide the round button" else "Round button on every screen", Icons.Outlined.BlurOn) { val on = !vm.app.prefs.ball; app.focusproject.bubble.BallService.set(ctx, on); vm.toast(if (on) "Tap it anywhere on the phone. Hold it to say something." else "The round button is off") }
                 entry(if (f.off == null) "Make today an off day" else "End today's off day", OffIcon) { if (f.off == null) offAsk = true else offEnd = true }
                 entry("Vault", Icons.Outlined.Lock) { ln.go("life/vault") }
                 entry("Talk to the assistant", Icons.Outlined.AutoAwesome) { vm.assistantOpen.value = true }
@@ -148,7 +149,7 @@ private fun Hero(w: World, f: DayFacts, today: Long, now: Long, ln: LifeNav) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).press(label = "Open today's page") { ln.day(today) }, verticalAlignment = Alignment.CenterVertically) {
                 val start = LocalDate.ofEpochDay(today).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
                 DayDial(f.blocks, start, size = 208.dp, now = now) {
-                    Counting(f.focusMs / 60000.0, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)) { m -> LifeLogic.span((m * 60_000).toLong()) }
+                    Counting(f.focusMs / 60000.0, style = (if (f.focusMs >= 3_600_000) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall).copy(fontWeight = FontWeight.Bold)) { m -> LifeLogic.span((m * 60_000).toLong()) }
                     Text(if (f.focusMs > 0) "studied" else "of study yet", style = MaterialTheme.typography.labelSmall, color = s.onSurfaceVariant)
                 }
                 Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

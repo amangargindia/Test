@@ -34,14 +34,23 @@ class LifeStore(private val app: FocusApp) {
     suspend fun worldNow(): World = World.observe(app).first()
 
     /** [typing]: the text is still being written, so half a name in it does not become a person yet. */
-    suspend fun put(i: LifeItem, typing: Boolean = false): LifeItem = i.copy(updatedAt = System.currentTimeMillis()).also { dao.put(it); if (!typing) meet(Mentions.textOf(it)); changed() }
-    suspend fun putTx(t: MoneyTx): MoneyTx = t.copy(updatedAt = System.currentTimeMillis()).also { dao.putTx(it); meet(it.note); changed() }
+    suspend fun put(i: LifeItem, typing: Boolean = false): LifeItem = i.copy(updatedAt = System.currentTimeMillis()).also { dao.put(it); if (!typing) meet(Mentions.textOf(it), it.createdAt); changed() }
+    suspend fun putTx(t: MoneyTx): MoneyTx = t.copy(updatedAt = System.currentTimeMillis()).also { dao.putTx(it); meet(it.note, it.createdAt); changed() }
 
-    /** Anyone written with @ who is not in People yet is added, so a mention always leads to a page. */
-    suspend fun meet(text: String) {
+    /**
+     * Anyone written with @ who is not in People yet is added, so a mention always leads to a page. One at a time, so
+     * two saves at once cannot add the same person twice. Someone deleted after the text was [written] stays deleted:
+     * saving an old entry again must not bring them back.
+     */
+    suspend fun meet(text: String, written: Long = System.currentTimeMillis()) {
         if ('@' !in text) return
-        Mentions.unknown(text, dao.ofKind(LifeKind.PERSON)).forEach { dao.put(LifeItem(kind = LifeKind.PERSON, title = it)) }
+        meeting.withLock {
+            val new = Mentions.unknown(text, dao.ofKind(LifeKind.PERSON)); if (new.isEmpty()) return
+            val gone = dao.allItems().filter { it.kind == LifeKind.PERSON && (it.deletedAt ?: 0) > written }.map { it.title.lowercase() }.toSet()
+            new.filter { it.lowercase() !in gone }.forEach { dao.put(LifeItem(kind = LifeKind.PERSON, title = it)) }
+        }
     }
+    private val meeting = Mutex()
 
     /** Soft delete: the row stays in the database (and in backups) and shows in the recycle bin. A list takes its items with it, a category its subcategories. */
     suspend fun delete(id: String, source: String = Repository.SRC_USER) {

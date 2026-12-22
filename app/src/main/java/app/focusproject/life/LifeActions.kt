@@ -7,6 +7,7 @@ import app.focusproject.api.Actions.Param
 import app.focusproject.data.LifeItem
 import app.focusproject.data.LifeKind
 import app.focusproject.data.MoneyTx
+import app.focusproject.data.Sub
 import app.focusproject.data.Tx
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -71,7 +72,8 @@ object LifeActions {
     fun build(app: FocusApp): List<Action> {
         val life = app.life
         suspend fun named(kind: String, name: String): LifeItem? =
-            life.items.value.filter { it.kind == kind }.let { l -> l.firstOrNull { it.title.equals(name.trim(), true) } ?: l.firstOrNull { it.title.contains(name.trim(), true) } }
+            // Read from the database, not the live list: something added a moment ago has to be found too.
+            app.db.life().ofKind(kind).let { l -> l.firstOrNull { it.title.equals(name.trim(), true) } ?: l.firstOrNull { it.title.contains(name.trim(), true) } }
 
         return listOf(
             Action("life_overview", "Start here for anything about the user's Life project (money, journal, birthdays, bills, trackers, habits to break). Life is separate from the study projects.", emptyList(), false) {
@@ -94,6 +96,35 @@ object LifeActions {
                     put("items", buildJsonArray { items.take(40).forEach { add(brief(it)) } })
                     put("transactions", buildJsonArray { tx.take(30).forEach { t -> add(buildJsonObject { put("date", LocalDate.ofEpochDay(t.day).toString()); put("kind", t.kind); put("amount", t.amount); put("note", t.note) }) } })
                 }
+            },
+            Action("life_recall", "Find what the user wrote, did, spent or felt about something, by meaning and not only by the exact words. Use this for any question about their past (\"when did I last...\", \"what did I think of...\", \"how much did X cost\"). Returns dated passages: quote the date when you answer.", listOf(s("question", "What to look for, in plain words", true), Param("limit", "integer", "How many passages; default 10")), false) { a ->
+                buildJsonObject { put("passages", buildJsonArray { LifeIndex(app).search(a.str("question"), (a.intOrNull("limit") ?: 10).coerceIn(1, 25)).forEach { h -> add(buildJsonObject { h.chunk.day?.let { put("date", LocalDate.ofEpochDay(it).toString()) }; put("title", h.chunk.title); put("text", h.chunk.text.take(900)) }) } }) }
+            },
+            Action("about_person", "Everything known about one person: birthday, notes, when they were last met, what is owed, and where they are mentioned (journal, events, payments, notes).", listOf(s("name", "Their name", true)), false) { a ->
+                val w = life.worldNow(); val p = w.people.firstOrNull { it.title.equals(a.str("name").trim().removePrefix("@"), true) } ?: w.people.firstOrNull { it.title.contains(a.str("name").trim().removePrefix("@"), true) } ?: throw IllegalArgumentException("Nobody with that name")
+                val g = PersonLinks.of(p, w)
+                buildJsonObject { put("name", p.title); put("birthday", p.extra); put("notes", p.body); g.lastSeen?.let { put("last_seen", LocalDate.ofEpochDay(it).toString()) }; put("they_owe_the_user", g.owed); put("the_user_owes_them", g.owe); put("mentions", buildJsonArray { g.links.take(40).forEach { l -> add(buildJsonObject { put("date", LocalDate.ofEpochDay(l.day).toString()); put("kind", l.kind); put("title", l.title); put("text", l.text.take(300)) }) } }) }
+            },
+            Action("mark_spending", "Mark a payment as avoidable (it did not have to be spent) or as wasted. Give the transaction by its note or its amount; the newest match is used.", listOf(s("payment", "Words in its note, or its amount", true), b("avoidable", "It could have been avoided"), b("wastage", "It was wasted")), true) { a ->
+                val q = a.str("payment").trim(); val n = q.replace(",", "").toDoubleOrNull()
+                val t = app.db.life().liveTx().filter { it.kind == Tx.EXPENSE }.firstOrNull { if (n != null) it.amount == n else it.note.contains(q, true) } ?: throw IllegalArgumentException("No payment like that")
+                life.putTx(t.copy(avoidable = a.boolOrNull("avoidable") ?: t.avoidable, wastage = a.boolOrNull("wastage") ?: t.wastage)); ok("Marked ${t.note.ifBlank { "the payment" }} of ${LifeLogic.money(t.amount)}")
+            },
+            Action("add_subscription", "Track a subscription (streaming, apps, gym, cloud storage). With log_payments on, each renewal is written into the transactions by itself.", listOf(s("name", "Name", true), num("amount", "Price for each period", true), s("next_renewal", "YYYY-MM-DD", true), s("repeat", "How often; default MONTHLY", false, listOf("WEEKLY", "MONTHLY", "QUARTERLY", "YEARLY")), s("wallet", "Wallet it is paid from"), s("category", "Category name"), b("trial", "It is a free trial until the renewal date"), b("log_payments", "Log each payment by itself; default true")), true) { a ->
+                life.put(LifeItem(kind = LifeKind.SUBSCRIPTION, title = a.str("name"), amount = a.doubleOrNull("amount") ?: 0.0, day = day(a, "next_renewal"), tag = a.strOrNull("repeat") ?: "MONTHLY", flag = a.boolOrNull("log_payments") ?: true, ref = life.walletNamed(a.strOrNull("wallet"))?.id, extra = a.strOrNull("category")?.let { life.categoryNamed(it, Tx.EXPENSE)?.id } ?: "", amount2 = (if (a.boolOrNull("trial") == true) Sub.TRIAL else Sub.ACTIVE).toDouble(), at = System.currentTimeMillis())); ok("Subscription added")
+            },
+            Action("change_subscription", "Pause, cancel or resume a subscription that is being tracked. This changes the record only: tell the user to cancel with the provider themselves.", listOf(s("name", "Name", true), s("state", "New state", true, listOf("ACTIVE", "PAUSED", "CANCELLED"))), true) { a ->
+                val x = named(LifeKind.SUBSCRIPTION, a.str("name")) ?: throw IllegalArgumentException("No such subscription")
+                life.put(x.copy(amount2 = when (a.str("state")) { "PAUSED" -> Sub.PAUSED; "CANCELLED" -> Sub.CANCELLED; else -> Sub.ACTIVE }.toDouble())); ok("${x.title}: ${a.str("state").lowercase()}")
+            },
+            Action("log_war", "Write in the log of a habit the user is breaking: an urge they got through, a win, or a note. A slip is logged with log_slip.", listOf(s("habit", "Habit name", true), s("kind", "What it was", true, listOf("URGE", "WIN", "NOTE")), s("text", "What happened"), Param("strength", "integer", "How strong the urge was, 1 to 5")), true) { a ->
+                val h = named(LifeKind.BADHABIT, a.str("habit")) ?: throw IllegalArgumentException("No such habit")
+                life.put(LifeItem(kind = LifeKind.WARLOG, ref = h.id, title = h.title, tag = a.str("kind"), at = System.currentTimeMillis(), day = LifeLogic.today(), body = a.strOrNull("text") ?: "", amount = (a.intOrNull("strength") ?: 0).coerceIn(0, 5).toDouble())); ok("Logged for ${h.title}")
+            },
+            Action("time_tracker", "Start or stop a time tracker (reading, gym, commute...). Starting creates it if needed; stopping logs the time as a block in the calendar.", listOf(s("tracker", "Tracker name", true), s("action", "start or stop", true, listOf("start", "stop"))), true) { a ->
+                val t = named(LifeKind.TRACKER, a.str("tracker")) ?: if (a.str("action") == "start") life.put(LifeItem(kind = LifeKind.TRACKER, title = a.str("tracker"), tag = "DURATION", extra = "min")) else throw IllegalArgumentException("No such tracker")
+                if (a.str("action") == "start") { life.startTiming(t); ok("${t.title} is running") }
+                else { val run = app.db.life().ofKind(LifeKind.TIMING).firstOrNull { it.ref == t.id } ?: throw IllegalArgumentException("${t.title} is not running"); val m = life.stopTiming(run); ok("${t.title}: ${LifeLogic.money(m)} minutes") }
             },
             Action("list_life", "List Life items of one kind, newest first.", listOf(s("kind", "Kind", true, LifeKind.searchable + listOf(LifeKind.WALLET, LifeKind.CATEGORY, LifeKind.BUDGET, LifeKind.TRACK, LifeKind.SLIP, LifeKind.LISTNAME)), Param("limit", "integer", "Maximum, default 50")), false) { a ->
                 buildJsonObject { put("items", buildJsonArray { life.items.value.filter { it.kind == a.str("kind") }.take(a.intOrNull("limit") ?: 50).forEach { add(brief(it)) } }) }
@@ -138,10 +169,7 @@ object LifeActions {
             },
             Action("pay_bill", "Mark a bill as paid today: logs the transaction and moves a repeating bill to its next due date.", listOf(s("title", "Bill name", true)), true) { a ->
                 val bill = named(LifeKind.BILL, a.str("title")) ?: throw IllegalArgumentException("No bill with that name")
-                val w = life.items.value.firstOrNull { it.id == bill.ref } ?: life.walletNamed(null)
-                life.putTx(MoneyTx(kind = if (bill.flag) Tx.INCOME else Tx.EXPENSE, walletId = w!!.id, categoryId = bill.extra.ifBlank { null }, amount = bill.amount, day = LifeLogic.today(), note = bill.title, billId = bill.id))
-                val next = LifeLogic.nextDue(bill)
-                if (next != null) life.put(bill.copy(day = next)) else life.put(bill.copy(flag = bill.flag, tag = "DONE"))
+                life.payBill(bill)
                 ok("Paid ${bill.title}")
             },
             Action("add_debt", "Record money the user owes (OWE) or is owed (OWED) by a person.", listOf(s("person", "Who", true), num("amount", "Amount", true), s("direction", "OWE = the user owes them; OWED = they owe the user", true, listOf("OWE", "OWED")), s("note", "Note")), true) { a ->

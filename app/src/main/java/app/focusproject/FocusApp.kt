@@ -95,6 +95,7 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
             models.changed.collect { runCatching { app.focusproject.notes.PendingTranscripts.run(this@FocusApp) } }
         }
         if (prefs.bubble) app.focusproject.bubble.BubbleService.start(this)
+        if (prefs.ball) app.focusproject.bubble.BallService.start(this)
     }
 
     private fun createChannels() {

@@ -24,6 +24,9 @@ import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.automirrored.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.LibraryAdd
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.PostAdd
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -58,6 +61,9 @@ import app.focusproject.notes.Attachments
 import app.focusproject.ui.HtmlViewerActivity
 import app.focusproject.ui.Routes
 import app.focusproject.ui.screens.SourceFiles
+import app.focusproject.data.LifeItem
+import app.focusproject.data.LifeKind
+import app.focusproject.life.LifeLogic
 import app.focusproject.ui.theme.FocusTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -136,6 +142,16 @@ class ShareActivity : ComponentActivity() {
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
                     when (val s = step) {
                         Step.Choose -> {
+                            // Life first: a link, a line or a photo usually belongs to the day.
+                            val photos = shared.files.indices.filter { shared.mimes[it].startsWith("image/") }
+                            if (shared.url != null) Option(Icons.Outlined.BookmarkBorder, "Save in Life", "In the journal, under Saved") {
+                                run { val f = saveFind(app); Step.Done("Saved \"${f.title}\"") { openRoute("life/journal?tab=saved") } }
+                            } else if (shared.text.isNotBlank()) Option(Icons.Outlined.FormatQuote, "Keep as a quote", "Joins your quotes and the quote widget") {
+                                run { val q = app.life.put(LifeItem(kind = LifeKind.QUOTE, body = shared.text.trim('"', '\u201c', '\u201d', ' '), title = shared.subject)); Step.Done("Quote kept") { openRoute("life/edit?id=${q.id}") } }
+                            }
+                            if (shared.text.isNotBlank() || photos.isNotEmpty()) Option(Icons.Outlined.AutoStories, "Today's journal", if (photos.isEmpty()) "Goes at the end of today's page" else "Photos and text go on today's page") {
+                                run { toJournal(app, photos); Step.Done("Added to today's page") { openRoute("life/day/${LifeLogic.today()}?tab=entry") } }
+                            }
                             Option(Icons.AutoMirrored.Outlined.NoteAdd, "New note", "Everything shared goes into a new note") {
                                 run { val n = newNote(app); Step.Done("Saved as the note \"${n.title}\"") { openNote(n.id) } }
                             }
@@ -177,6 +193,21 @@ class ShareActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun openRoute(route: String) { startActivity(Intent(this, app.focusproject.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(app.focusproject.MainActivity.EXTRA_ROUTE, route)) }
+
+    /** A shared link becomes a saved find, sorted by what it is. */
+    private suspend fun saveFind(app: FocusApp): LifeItem {
+        val url = shared.url!!; val rest = shared.text.replace(url, "").trim(); val host = Uri.parse(url).host.orEmpty().removePrefix("www.").removePrefix("m.")
+        val kind = when { listOf("youtu", "vimeo", "netflix", "primevideo").any { it in host } -> "Videos"; "maps" in url || "goo.gl" in host -> "Places"; "goodreads" in host || "/dp/" in url -> "Books"; else -> "Articles" }
+        return app.life.put(LifeItem(kind = LifeKind.FIND, title = shared.subject.ifBlank { rest.lineSequence().firstOrNull().orEmpty().take(120) }.ifBlank { host }, url = url, body = if (rest == shared.subject) "" else rest, tag = kind))
+    }
+
+    private suspend fun toJournal(app: FocusApp, photos: List<Int>) {
+        val day = LifeLogic.today(); val e = app.life.journalFor(day) ?: LifeItem(kind = LifeKind.JOURNAL, day = day)
+        val pictures = photos.map { i -> "![](${Attachments.importImage(this, shared.files[i])})" }
+        app.life.put(e.copy(body = (listOf(e.body.trimEnd(), shared.text.trim()) + pictures).filter { it.isNotBlank() }.joinToString("\n\n")))
     }
 
     @Composable

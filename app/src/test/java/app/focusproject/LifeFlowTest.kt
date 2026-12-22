@@ -9,10 +9,12 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.ViewModelProvider
+import app.focusproject.data.LifeKind
+import app.focusproject.ui.AppViewModel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -39,7 +41,7 @@ class LifeFlowTest {
         kotlin.concurrent.thread { runCatching { a.db.clearAllTables() } }.join()
     }
 
-    private fun waitText(text: String, timeout: Long = 40_000) = rule.waitUntil(timeout) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitText(text: String, timeout: Long = 15_000) = rule.waitUntil(timeout) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     /** Lazy lists only compose what is on screen, so scroll the first scrollable list until the text exists. */
     private fun reveal(text: String) {
         if (rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()) return
@@ -50,59 +52,54 @@ class LifeFlowTest {
     }
     private fun click(text: String) { reveal(text); waitText(text); rule.onAllNodesWithText(text, substring = false).onFirst().also { runCatching { it.performScrollTo() } }.performClick(); rule.waitForIdle() }
     private fun type(label: String, value: String) { waitText(label); rule.onAllNodes(hasSetTextAction() and hasText(label, substring = true)).onFirst().performTextReplacement(value); rule.waitForIdle() }
-    private fun gone(text: String) = rule.waitUntil(40_000) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty() }
-    private fun back() { rule.onAllNodesWithContentDescription("Back").onFirst().performClick(); rule.waitForIdle() }
+    private fun gone(text: String) = rule.waitUntil(15_000) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty() }
+    private fun tap(description: String) { rule.waitUntil(15_000) { rule.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }; rule.onAllNodesWithContentDescription(description).onFirst().performClick(); rule.waitForIdle() }
+    private fun described(d: String) = rule.onAllNodesWithContentDescription(d).fetchSemanticsNodes().isNotEmpty()
+    private fun until(what: String, ok: suspend () -> Boolean) = runCatching { rule.waitUntil(15_000) { runBlocking { ok() } } }.onFailure { throw AssertionError(what) }
 
-    @Test fun everyLifeScreenOpensAndSaves() {
+    @Test fun aDayInLife() {
+        app.prefs.animationScale = 0f; ViewModelProvider(rule.activity)[AppViewModel::class.java].assistant.assistant.prefs.keyPromptDismissedAt = 1
         // Another test in the same run may already have finished onboarding; then go straight to the tabs.
         val onboarding = runCatching { rule.waitUntil(8_000) { rule.onAllNodesWithText("Skip for now", substring = true).fetchSemanticsNodes().isNotEmpty() } }.isSuccess
         if (onboarding) {
             click("Skip for now (not recommended)")
             type("Project name", "Board exams"); click("Create project")
-            rule.waitUntil(40_000) { runBlocking { app.repo.dao.activeProject() != null } }
+            until("no project") { app.repo.dao.activeProject() != null }
             click("Finish"); waitText("Board exams")
         }
+        val life = app.db.life()
 
+        // Life opens over Stats, and closing it gives Stats back.
+        click("Stats"); waitText("Statistics")
+        click("Life"); waitText("Open today's page")
+        tap("Close Life"); waitText("Statistics")
+        assertTrue("Life is closed", rule.onAllNodesWithText("Open today's page").fetchSemanticsNodes().isEmpty())
         click("Life"); waitText("Open today's page")
 
-        // Money: opens with the default wallet and categories, then a transaction through the form.
-        click("Money"); waitText("Total balance")
-        rule.onNodeWithContentDescription("Add").performClick(); rule.waitForIdle()
-        waitText("New transaction")
-        type("Amount", "450"); type("Note", "Dinner out")
-        click("Save")
-        gone("New transaction"); waitText("Dinner out")
-        for (tab in listOf("Wallets", "Budgets", "Bills", "Debts", "Categories", "Reports")) { click(tab); rule.waitForIdle() }
-        waitText("Spending by category")
-        back()
+        // A page of the journal: a heading becomes a tab, and a new name becomes a person.
+        click("Write"); rule.waitUntil(20_000) { described("Journal text") || described("Write") }; if (!described("Journal text")) tap("Write")
+        rule.onAllNodesWithContentDescription("Journal text").onFirst().performTextReplacement("Lunch with @Asha today.\n\n# Job\nThe review went well.")
+        click("Done"); waitText("Job")
+        until("the entry was not saved") { life.ofKind(LifeKind.JOURNAL).any { "review went well" in it.body } }
+        until("Asha was not added") { life.ofKind(LifeKind.PERSON).any { it.title == "Asha" } }
+        rule.onAllNodesWithText("Job").onFirst().performClick(); waitText("The review went well.")
+        tap("Back"); waitText("Expense")
 
-        // Journal: an entry, then every tab.
-        click("Journal"); waitText("Entries")
-        rule.onNodeWithContentDescription("Add").performClick(); rule.waitForIdle()
-        waitText("New journal entry")
-        type("What happened", "Lunch with @Asha #family")
-        click("Save")
-        gone("New journal entry"); waitText("Lunch with")
-        for (tab in listOf("People", "Books", "Quotes", "Lists", "Collections")) { click(tab); rule.waitForIdle() }
-        back()
+        // Money: typed on the keypad, marked avoidable, with the same person in the note.
+        click("Expense"); waitText("New transaction")
+        for (k in "450") click("$k")
+        rule.onAllNodes(hasSetTextAction() and hasText("Note", substring = true)).onFirst().performTextReplacement("Dinner with @Asha"); rule.waitForIdle()
+        click("Avoidable"); click("Save"); gone("New transaction")
+        until("the payment was not saved") { life.liveTx().any { it.amount == 450.0 && it.avoidable && "Dinner" in it.note } }
 
-        // Habits.
-        click("Habits"); waitText("Trackers")
-        for (tab in listOf("War mode", "Goals")) { click(tab); rule.waitForIdle() }
-        back()
+        // The person's page has both.
+        app.let { a -> val id = runBlocking { life.ofKind(LifeKind.PERSON).first { it.title == "Asha" }.id }; rule.runOnUiThread { ViewModelProvider(rule.activity)[AppViewModel::class.java].openLife("life/person/$id") }; a }
+        reveal("Dinner with"); waitText("Dinner with"); waitText("Lunch with")
 
-        // Calendar: day, week, month.
-        click("Calendar"); waitText("Day page")
-        for (m in listOf("Week", "Month", "Day")) { click(m); rule.waitForIdle() }
-        click("Day page"); waitText("Add the day's facts")
-        back(); back()
-
-        // Vault gate.
-        click("Vault"); waitText("Choose a passphrase")
-        back()
-
-        // Today's page.
-        click("Open today's page"); waitText("Journal"); waitText("Dinner out")
-        assertTrue(true)
+        // Deleting asks first, and what is deleted is in the recycle bin.
+        tap("Edit Asha"); tap("Delete"); waitText("recycle bin"); assertTrue("not before the answer", runBlocking { life.ofKind(LifeKind.PERSON).any { it.title == "Asha" } })
+        rule.onAllNodesWithText("Delete").onFirst().performClick(); rule.waitForIdle()
+        until("Asha was not deleted") { life.ofKind(LifeKind.PERSON).none { it.title == "Asha" } }
+        assertTrue(runBlocking { app.repo.trash().any { it.title == "Asha" } })
     }
 }

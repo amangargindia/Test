@@ -130,7 +130,8 @@ val GOOD = Color(0xFF0AAC23); val WARN = Color(0xFFFBB315); val BAD = Color(0xFF
 @Composable
 fun LifeTheme(sec: Sec, content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
-    val scheme = remember(sec, dark) { dynamicColorScheme(Color(sec.light), dark, style = PaletteStyle.TonalSpot) }
+    // In the dark a card is lighter than the page, as in the light: the two lowest surfaces change places.
+    val scheme = remember(sec, dark) { dynamicColorScheme(Color(sec.light), dark, style = PaletteStyle.TonalSpot).let { if (dark) it.copy(surfaceContainerLowest = it.surfaceContainer, surfaceContainerLow = it.surfaceContainerLowest) else it } }
     MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, content = content)
 }
 
@@ -386,7 +387,7 @@ fun DayDial(blocks: List<TimeBlock>, dayStart: Long, modifier: Modifier = Modifi
 /** A face for a mood from 1 (low) to 5 (great), drawn, so it follows the theme. */
 @Composable
 fun MoodFace(level: Int, modifier: Modifier = Modifier, size: Dp = 40.dp, selected: Boolean = true) {
-    val c = moodColor(level); val ink = if (level == 0) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF1B1B1F)
+    val c = moodColor(level); val ink = if (level == 0 || (!selected && isSystemInDarkTheme())) MaterialTheme.colorScheme.onSurface else Color(0xFF1B1B1F)
     val fill by androidx.compose.animation.animateColorAsState(if (selected) c else c.copy(alpha = 0.25f), label = "mood")
     Canvas(modifier.size(size)) {
         val s = this.size.width; drawCircle(fill)
@@ -440,9 +441,9 @@ fun Stat(value: String, label: String, modifier: Modifier = Modifier, icon: Imag
 /** The mark of an off day, the same everywhere: a small labelled tag. */
 @Composable
 fun OffTag(reason: String, modifier: Modifier = Modifier) {
-    Row(modifier.clip(CircleShape).background(MaterialTheme.colorScheme.tertiaryContainer).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(OffIcon, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer); Spacer(Modifier.width(5.dp))
-        Text("Off day" + reason.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onTertiaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(modifier.clip(CircleShape).background(offTint()).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(OffIcon, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.tertiary); Spacer(Modifier.width(5.dp))
+        Text("Off day" + reason.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 val OffIcon: ImageVector get() = Icons.Outlined.BeachAccess

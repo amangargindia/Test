@@ -95,7 +95,8 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
     val todayStats = remember(todayRows, sessions, reviews, now) { Stats.compute(todayRows, sessions, reviews, today, now) }
     val homeApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as app.focusproject.FocusApp
     val homeOffChanges by homeApp.prefs.changes.collectAsState()
-    val streak = remember(allRows, homeOffChanges) { Stats.streaks(allRows, off = app.focusproject.data.OffDays.load(homeApp.prefs).keys).first }
+    val homeOff = remember(homeOffChanges) { app.focusproject.data.OffDays.load(homeApp.prefs) }
+    val streak = remember(allRows, homeOff) { Stats.streaks(allRows, off = homeOff.keys).first }
     // The last 16 weeks of focus, as on the Stats screen.
     val heat = remember(allRows, sessions, reviews, today.from) {
         val end = LocalDate.now()
@@ -151,7 +152,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
             return@Scaffold
         }
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
-            item { LockBanner(); HeldSummary() }
+            item { LockBanner(); HeldSummary(); app.focusproject.ui.life.OffBanner(homeApp, modifier = Modifier.padding(bottom = 10.dp)) }
             item {
                 PhaseSelector(vm, phases.map { it.id to it.name + if (it.status == PhaseStatus.DONE) " (done)" else "" }, phase?.id, phase?.name)
                 Gap(12)
@@ -184,10 +185,11 @@ fun HomeScreen(vm: AppViewModel, nav: NavHostController) {
                     }
                 }
             }
+            item { app.focusproject.ui.life.LifeOnHome(vm) }
             item { KpiTodayCard(vm, nav, project?.id) }
             if (heat.any { it.second > 0 }) item {
                 SectionTitle("Last 16 weeks")
-                Box(Modifier.clickable { nav.navigate(Routes.CALENDAR) }) { Heatmap(heat, MaterialTheme.colorScheme.primary) }
+                Box(Modifier.clickable { nav.navigate(Routes.CALENDAR) }) { Heatmap(heat, MaterialTheme.colorScheme.primary, homeOff.keys) }
             }
             item { SectionTitle("Start a session") }
             if (habits.isEmpty()) {

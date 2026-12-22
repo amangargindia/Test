@@ -122,6 +122,7 @@ import app.focusproject.notes.MicButton
 import app.focusproject.notes.NoteLinks
 import app.focusproject.notes.Recordings
 import app.focusproject.notes.insertPhrase
+import app.focusproject.ui.MentionBar
 import app.focusproject.notes.dictationBlocker
 import app.focusproject.ui.AppViewModel
 import app.focusproject.ui.ConfirmDelete
@@ -540,6 +541,8 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                 }
                 if (dictation.partial.isNotBlank()) Text(dictation.partial, style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+                // @ suggestions: people from Life. A name picked here links this note to their page.
+                if (body.selection.collapsed) MentionBar(body.text, body.selection.end) { txt, c -> body = TextFieldValue(txt, TextRange(c)) }
                 // [[ suggestions: the titles of other notes that match what is typed.
                 val q = NoteLinks.query(body.text, body.selection.end)
                 if (q != null && body.selection.collapsed) {

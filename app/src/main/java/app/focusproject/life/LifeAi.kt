@@ -56,12 +56,16 @@ object Capture {
     /** The words of a plan without its day and hour, and without "remind me to". */
     fun bare(s: String): String = clean(s.replace(Regex("(?i)^(?:remind me to|remember to|i need to|i have to|todo:?|task:?)\\s*"), ""))
 
+    private val small = setOf("with", "and", "for", "the", "from", "some", "new", "our", "bought", "paid", "today", "yesterday")
+
     /** The category this note most likely belongs to: what you used before for the same words, else the category or subcategory whose name fits. */
     fun category(w: World, note: String, kind: String = Tx.EXPENSE): String? {
-        val words = note.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 2 }.toSet()
+        // Who it was with says nothing about what it was: names and small words are left out.
+        fun words(t: String): List<String> { var x = t; Mentions.find(t, w.people).sortedByDescending { it.start }.forEach { m -> x = x.removeRange(m.start, m.end) }; return x.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 2 && it !in small } }
+        val words = words(note).toSet()
         if (words.isEmpty()) return null
         w.tx.filter { it.kind == kind && it.categoryId != null && it.note.isNotBlank() && it.categoryId in w.categories }
-            .groupBy { it.categoryId }.mapValues { (_, l) -> l.sumOf { t -> t.note.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).count { it in words } } }.maxByOrNull { it.value }?.takeIf { it.value > 0 }?.let { return it.key }
+            .groupBy { it.categoryId }.mapValues { (_, l) -> l.sumOf { t -> words(t.note).count { it in words } } }.maxByOrNull { it.value }?.takeIf { it.value > 0 }?.let { return it.key }
         val hints = mapOf("lunch" to "restaurants", "dinner" to "restaurants", "breakfast" to "restaurants", "pizza" to "restaurants", "coffee" to "coffee", "tea" to "coffee", "snack" to "coffee", "milk" to "groceries", "vegetables" to "groceries", "bread" to "groceries",
             "petrol" to "fuel", "diesel" to "fuel", "uber" to "taxi", "cab" to "taxi", "auto" to "taxi", "bus" to "public transport", "metro" to "public transport", "train" to "public transport", "medicines" to "medicine", "movie" to "movies", "shirt" to "clothes", "shoes" to "clothes", "book" to "books", "gift" to "gifts", "wifi" to "internet", "recharge" to "phone", "netflix" to "subscriptions", "spotify" to "subscriptions", "salary" to "salary")
         val want = words + words.mapNotNull { hints[it] }
@@ -82,7 +86,8 @@ object Capture {
         out.find(s)?.let { return money(w, Tx.EXPENSE, num(it.groupValues[1]), clean(it.groupValues[2]), day(s, today) ?: today) }
         // A tracker by name or unit, with a number: "drank 3 glasses of water", "slept 7 hours".
         val n = Regex("""(\d+(?:\.\d+)?)""").find(l)?.value?.toDoubleOrNull()
-        w.items.filter { it.kind == LifeKind.TRACKER }.firstOrNull { t -> t.title.lowercase().split(' ').filter { it.length > 2 }.any { x -> stem(x) in l } || (t.extra.length > 2 && stem(t.extra.lowercase()) in l) }?.let { t ->
+        val said = l + past.entries.filter { Regex("\\b${it.key}\\b").containsMatchIn(l) }.joinToString("") { " " + it.value }
+        w.items.filter { it.kind == LifeKind.TRACKER }.firstOrNull { t -> t.title.lowercase().split(' ').filter { it.length > 2 }.any { x -> stem(x) in said } || (t.extra.length > 2 && stem(t.extra.lowercase()) in said) }?.let { t ->
             if (n != null || t.tag == "YESNO") {
                 val v = if (t.tag == "YESNO") 1.0 else if (t.tag == "DURATION" && Regex("\\bh(ou)?rs?\\b|\\bhours?\\b").containsMatchIn(l)) n!! * 60 else n!!
                 return Draft(LifeItem(kind = LifeKind.TRACK, ref = t.id, title = t.title, day = (day(s, today) ?: today).toEpochDay(), amount = v), label = "Log ${t.title}", detail = LifeLogic.trackerValue(t, v))
@@ -100,6 +105,8 @@ object Capture {
         return journal(s, today)
     }
 
+    /** How a tracker is said when it is over: "slept 7 hours" belongs to Sleep. */
+    private val past = mapOf("slept" to "sleep", "ran" to "run", "drank" to "drink", "ate" to "eat", "swam" to "swim", "rode" to "ride", "wrote" to "write", "sat" to "sit", "meditated" to "meditation", "weighed" to "weight", "weigh" to "weight", "drove" to "drive", "practised" to "practice", "exercised" to "exercise")
     private fun stem(s: String) = s.removeSuffix("ing").removeSuffix("es").removeSuffix("s")
     fun journal(text: String, day: LocalDate) = Draft(LifeItem(kind = LifeKind.JOURNAL, day = day.toEpochDay(), body = text.trim().replaceFirstChar { it.uppercase() }), label = "Journal, ${LifeLogic.dayLabel(day.toEpochDay())}", detail = text.trim())
     fun money(w: World, kind: String, amount: Double, note: String, day: LocalDate, category: String? = null, wallet: String? = null, person: String = "", avoidable: Boolean = false): Draft {

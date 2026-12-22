@@ -98,7 +98,7 @@ private val VERSION = longPreferencesKey("version")
 /** Refreshes every widget shortly after data changes (several quick changes cause one refresh). */
 object WidgetUpdater {
     private var job: Job? = null
-    private val all: List<GlanceAppWidget> get() = listOf(TimerWidget(), TodayWidget(), TasksWidget(), CardsWidget(), QuickWidget(), CalendarWidget())
+    private val all: List<GlanceAppWidget> get() = listOf(TimerWidget(), TodayWidget(), TasksWidget(), CardsWidget(), QuickWidget(), CalendarWidget(), WalletWidget(), QuoteWidget())
 
     fun request(app: FocusApp, delayMs: Long = 1200) {
         synchronized(this) {
@@ -121,15 +121,15 @@ object WidgetUpdater {
 
 /** Loads data for a widget, again whenever the widget's version changes. Null while loading. */
 @Composable
-private fun <T> rememberWidgetData(load: suspend () -> T): T? {
+internal fun <T> rememberWidgetData(load: suspend () -> T): T? {
     val version = currentState(VERSION) ?: 0L
     val data by produceState<T?>(null, version) { value = runCatching { load() }.getOrNull() }
     return data
 }
 
-private fun app(context: Context) = context.applicationContext as FocusApp
+internal fun app(context: Context) = context.applicationContext as FocusApp
 
-private fun openApp(context: Context, route: String? = null, timer: Boolean = false, resume: Boolean = false, end: Boolean = false): Action =
+internal fun openApp(context: Context, route: String? = null, timer: Boolean = false, resume: Boolean = false, end: Boolean = false): Action =
     actionStartActivity(Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         route?.let { putExtra(MainActivity.EXTRA_ROUTE, it) }
@@ -144,7 +144,7 @@ private fun breakAction(context: Context) =
     actionSendBroadcast(Intent(context, TimerActionReceiver::class.java).setAction(TimerActionReceiver.ACTION_BREAK))
 
 /** Widget colours follow the active project's colour, like the app. */
-private suspend fun colors(context: Context): ColorProviders? {
+internal suspend fun colors(context: Context): ColorProviders? {
     val a = app(context)
     val seed = a.repo.dao.activeProject()?.color?.takeIf { a.prefs.useProjectColor } ?: return null
     val c = Color(seed.toInt())
@@ -155,7 +155,7 @@ private suspend fun colors(context: Context): ColorProviders? {
 }
 
 @Composable
-private fun Themed(colors: ColorProviders?, content: @Composable () -> Unit) =
+internal fun Themed(colors: ColorProviders?, content: @Composable () -> Unit) =
     if (colors != null) GlanceTheme(colors = colors, content = content) else GlanceTheme(content = content)
 
 private fun fmt(ms: Long): String {
@@ -171,20 +171,20 @@ private fun startOfDay(d: LocalDate) = d.atStartOfDay(ZoneId.systemDefault()).to
 // ------------------------------- building blocks -------------------------------
 
 @Composable
-private fun Panel(modifier: GlanceModifier = GlanceModifier, content: @Composable () -> Unit) {
+internal fun Panel(modifier: GlanceModifier = GlanceModifier, content: @Composable () -> Unit) {
     Box(modifier.fillMaxSize().background(GlanceTheme.colors.widgetBackground).cornerRadius(24.dp).padding(14.dp)) { content() }
 }
 
 @Composable
-private fun Icon(res: Int, tint: ColorProvider = GlanceTheme.colors.onSurfaceVariant, size: Int = 16, description: String? = null) =
+internal fun Icon(res: Int, tint: ColorProvider = GlanceTheme.colors.onSurfaceVariant, size: Int = 16, description: String? = null) =
     Image(ImageProvider(res), description, GlanceModifier.size(size.dp), colorFilter = ColorFilter.tint(tint))
 
 @Composable
-private fun Label(text: String, size: TextUnit = 12.sp, color: ColorProvider = GlanceTheme.colors.onSurfaceVariant, bold: Boolean = false, lines: Int = 1, modifier: GlanceModifier = GlanceModifier) =
+internal fun Label(text: String, size: TextUnit = 12.sp, color: ColorProvider = GlanceTheme.colors.onSurfaceVariant, bold: Boolean = false, lines: Int = 1, modifier: GlanceModifier = GlanceModifier) =
     Text(text, modifier, maxLines = lines, style = TextStyle(color = color, fontSize = size, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal))
 
 @Composable
-private fun Title(text: String, size: TextUnit = 15.sp, modifier: GlanceModifier = GlanceModifier) =
+internal fun Title(text: String, size: TextUnit = 15.sp, modifier: GlanceModifier = GlanceModifier) =
     Text(text, modifier, maxLines = 1, style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = size, fontWeight = FontWeight.Medium))
 
 @Composable
@@ -202,7 +202,7 @@ private fun Chip(icon: Int, text: String, action: Action, tint: ColorProvider = 
 }
 
 @Composable
-private fun Loading() = Panel { Label("Loading", 13.sp) }
+internal fun Loading() = Panel { Label("Loading", 13.sp) }
 
 // ------------------------------- shared data -------------------------------
 

@@ -8,13 +8,33 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.preferencesOf
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.runComposition
+import androidx.navigation.compose.composable
+import app.focusproject.bubble.BallMenu
+import app.focusproject.bubble.ballItems
 import app.focusproject.data.*
 import app.focusproject.life.LifeLogic
 import app.focusproject.ui.AppViewModel
 import app.focusproject.ui.life.LifeLayer
+import app.focusproject.ui.screens.CalendarScreen
+import app.focusproject.ui.screens.HomeScreen
+import app.focusproject.ui.screens.StatsScreen
+import app.focusproject.ui.screens.TimelineScreen
+import app.focusproject.widget.QuoteWidget
+import app.focusproject.widget.WalletWidget
 import app.focusproject.ui.theme.FocusTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -78,11 +98,17 @@ abstract class LifeShots(private val theme: String) {
         "habits" to "life/habits", "war" to "life/habits?tab=war", "goals" to "life/habits?tab=goals", "tracker" to "life/tracker/tr1", "warpage" to "life/war/war", "cal" to "life/calendar?mode=day", "week" to "life/calendar?mode=week", "month" to "life/calendar?mode=month", "tasks" to "life/calendar?mode=tasks",
         "event" to "life/edit?id=e1", "newsub" to "life/edit?kind=subscription", "newtracker" to "life/edit?kind=tracker", "newperson" to "life/edit?id=pp1", "ask" to "life/ask", "askq" to "life/ask?q=lake", "capture" to "life/capture?text=Spent%20320%20on%20lunch%20with%20%40Ravi%0ADentist%20tomorrow%20at%205%20pm%0AWalked%2030%20minutes", "rday" to "life/report?kind=DAY", "rweek" to "life/report?kind=WEEK", "rmonth" to "life/report?kind=MONTH", "ryear" to "life/report?kind=YEAR", "vault" to "life/vault")
 
+    private fun snap(name: String) { val out = System.getProperty("shots.dir").orEmpty(); val v = rule.activity.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); rule.runOnUiThread { v.draw(Canvas(b)) }; File(out).mkdirs(); File(out, "$theme-$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } }
+
     @Test fun everyPageOpens() {
         val app = rule.activity.application as FocusApp; SampleLife.fill(app); app.prefs.animationScale = 0f
         val out = System.getProperty("shots.dir").orEmpty(); val only = System.getProperty("shots.only").orEmpty().split(',').filter { it.isNotBlank() }
-        val vm = AppViewModel(app); var req by mutableStateOf<AppViewModel.LifeRequest?>(null)
-        rule.setContent { FocusTheme { androidx.compose.runtime.key(req?.at) { LifeLayer(vm, req, SnackbarHostState()) {} } } }
+        val vm = AppViewModel(app); vm.assistant.assistant.prefs.keyPromptDismissedAt = 1; var req by mutableStateOf<AppViewModel.LifeRequest?>(null)
+        var ball by mutableStateOf<String?>(null); var main by mutableStateOf<String?>(null)
+        rule.setContent { FocusTheme { androidx.compose.runtime.key(req?.at) { LifeLayer(vm, req, SnackbarHostState()) {} }
+            main?.let { m -> androidx.compose.runtime.key(m) { val nav = androidx.navigation.compose.rememberNavController()
+                androidx.navigation.compose.NavHost(nav, "x") { composable("x") { when (m) { "mainhome" -> HomeScreen(vm, nav); "maincal" -> CalendarScreen(vm, nav, LocalDate.now().minusDays(5).toString()); "mainstats" -> StatsScreen(vm, nav); else -> TimelineScreen(vm, nav) } } } } }
+            ball?.let { b -> androidx.compose.runtime.key(b) { val l = ballItems(LifeLogic.today(), app.life.world.value.people); BallMenu(l, l.firstOrNull { it.name == b }, {}, {}) } } } }
         val t = LifeLogic.today(); var n = 0
         pages.filter { only.isEmpty() || it.first in only }.forEach { (name, route) ->
             runCatching {
@@ -90,10 +116,37 @@ abstract class LifeShots(private val theme: String) {
                 rule.waitForIdle(); rule.waitUntil(20_000) { app.life.world.value.loaded }
                 // Data is read on other threads: let it land, then let the page settle.
                 repeat(if (out.isEmpty()) 2 else 5) { Thread.sleep(60); rule.mainClock.advanceTimeBy(400); rule.waitForIdle() }
-                if (out.isNotEmpty()) { val v = rule.activity.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); rule.runOnUiThread { v.draw(Canvas(b)) }; File(out).mkdirs(); File(out, "$theme-$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } }
+                if (out.isNotEmpty()) snap(name)
             }.onFailure { throw AssertionError("The page $name ($route) failed", it) }
         }
+        for (b in listOf("", "Journal", "Money", "People")) if (only.isEmpty() || "ball$b" in only) { ball = b; rule.waitForIdle(); rule.mainClock.advanceTimeBy(1500); rule.waitForIdle(); if (out.isNotEmpty()) snap("ball$b"); n++ }
+        ball = null
+        for (m in listOf("mainhome", "maincal", "mainstats", "maintime")) if (only.isEmpty() || m in only) { main = m; n++; rule.waitForIdle(); repeat(if (out.isEmpty()) 2 else 6) { Thread.sleep(80); rule.mainClock.advanceTimeBy(500); rule.waitForIdle() }; if (out.isNotEmpty()) snap(m) }
         assertTrue(n > 0)
+    }
+
+    /** The two Life widgets, drawn the way a launcher draws them. */
+    @OptIn(androidx.glance.ExperimentalGlanceApi::class)
+    @Test fun widgetsShowTheirData() {
+        val app = rule.activity.application as FocusApp; SampleLife.fill(app); val out = System.getProperty("shots.dir").orEmpty()
+        fun texts(v: android.view.View): List<String> = if (v is android.widget.TextView) listOf(v.text.toString()) else if (v is android.view.ViewGroup) (0 until v.childCount).flatMap { texts(v.getChildAt(it)) } else emptyList()
+        fun draw(name: String, w: GlanceAppWidget, wide: Int, high: Int, state: Preferences): List<String> {
+            val d = rule.activity.resources.displayMetrics.density; var t = emptyList<String>()
+            // The first drawing says "Loading"; the one after it has the data, as on a home screen.
+            fun shown(rv: android.widget.RemoteViews): Boolean { var l = false; rule.runOnUiThread { l = texts(rv.apply(rule.activity, android.widget.FrameLayout(rule.activity))).any { it == "Loading" } }; return !l }
+            val rv = runBlocking { withTimeout(20_000) { w.runComposition(rule.activity, sizes = listOf(DpSize(wide.dp, high.dp)), state = state).first { shown(it) } } }
+            rule.runOnUiThread { val v = rv.apply(rule.activity, android.widget.FrameLayout(rule.activity)); val x = (wide * d).toInt(); val y = (high * d).toInt()
+                v.measure(android.view.View.MeasureSpec.makeMeasureSpec(x, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(y, android.view.View.MeasureSpec.EXACTLY)); v.layout(0, 0, x, y); t = texts(v)
+                if (out.isNotEmpty()) { val b = Bitmap.createBitmap(x, y, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); File(out).mkdirs(); File(out, "$theme-$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } } }
+            return t
+        }
+        val key = stringPreferencesKey("wallet"); val hide = booleanPreferencesKey("hide")
+        val bank = runBlocking { app.life.worldNow().let { w -> LifeLogic.money(LifeLogic.balance(w.wallets.first { it.id == "w2" }, w.tx)) } }
+        draw("wwallet", WalletWidget(), 180, 110, preferencesOf(key to "w2")).let { t -> assertTrue("$t", t.any { bank in it } && t.any { "Bank" in it }) }
+        draw("wwalletwide", WalletWidget(), 320, 110, preferencesOf()).let { t -> assertTrue("$t", t.any { "All wallets" in it }) }
+        draw("wwallethidden", WalletWidget(), 180, 110, preferencesOf(key to "w2", hide to true)).let { t -> assertTrue("a private amount is not shown: $t", t.none { bank in it }) }
+        val a = draw("wquote", QuoteWidget(), 320, 140, preferencesOf()); val b = draw("wquote2", QuoteWidget(), 320, 140, preferencesOf(longPreferencesKey("turn") to 1L))
+        assertTrue("$a", a.any { it.length > 20 }); assertTrue("a tap gives another quote", a != b)
     }
 }
 

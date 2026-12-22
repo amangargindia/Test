@@ -122,6 +122,7 @@ fun TimelineScreen(vm: AppViewModel, nav: NavHostController) {
     val track = MaterialTheme.colorScheme.surfaceVariant
     val breakColor = MaterialTheme.colorScheme.outlineVariant
     val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM")
+    val offDays = remember { app.focusproject.data.OffDays.load(vm.app.prefs) }
 
     Scaffold(topBar = {
         TopAppBar(title = { Text("Timeline") },
@@ -166,7 +167,7 @@ fun TimelineScreen(vm: AppViewModel, nav: NavHostController) {
                                 drawRect(color, Offset(a, 0f), Size(b - a, size.height))
                             }
                         }
-                        Text("${sp.first.toLocalDate().format(dayFmt)} to ${sp.last.toLocalDate().format(dayFmt)}  ·  $calendarDays days, worked on ${sp.days}" +
+                        Text("${sp.first.toLocalDate().format(dayFmt)} to ${sp.last.toLocalDate().format(dayFmt)}  ·  $calendarDays ${if (calendarDays == 1L) "day" else "days"}, worked on ${sp.days}" +
                             if (t?.status == TaskStatus.DONE) "  ·  finished" else "",
                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -182,6 +183,7 @@ fun TimelineScreen(vm: AppViewModel, nav: NavHostController) {
                         Column(Modifier.padding(12.dp)) {
                             Row {
                                 Text(if (day == today) "Today" else day.format(dayFmt), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                offDays[day]?.let { app.focusproject.ui.life.OffTag(it, Modifier.padding(end = 8.dp)) }
                                 Text("${formatDuration(focus)} focus", style = MaterialTheme.typography.labelLarge)
                             }
                             Canvas(Modifier.fillMaxWidth().height(22.dp).padding(vertical = 4.dp)) {

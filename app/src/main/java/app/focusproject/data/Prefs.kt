@@ -252,6 +252,17 @@ class Prefs(context: Context) {
     var bubbleY: Int
         get() = sp.getInt("bubbleY", 400)
         set(v) { sp.edit { putInt("bubbleY", v) } }
+    /** The round button over every app that opens any part of Focus. */
+    var ball: Boolean
+        get() = sp.getBoolean("ball", false)
+        set(v) { sp.edit { putBoolean("ball", v) }; bump() }
+    /** Which side it rests on, and how far down (0 to 1), so it stays in place when the screen turns. */
+    var ballRight: Boolean
+        get() = sp.getBoolean("ballRight", true)
+        set(v) { sp.edit { putBoolean("ballRight", v) } }
+    var ballDown: Float
+        get() = sp.getFloat("ballDown", 0.62f)
+        set(v) { sp.edit { putFloat("ballDown", v) } }
     var bubbleTaskId: String?
         get() = sp.getString("bubbleTaskId", null)
         set(v) { sp.edit { putString("bubbleTaskId", v) } }

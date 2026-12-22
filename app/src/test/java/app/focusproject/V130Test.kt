@@ -16,18 +16,27 @@ import app.focusproject.data.Sub
 import app.focusproject.data.TaskItem
 import app.focusproject.data.TrashKind
 import app.focusproject.data.Tx
+import app.focusproject.api.Actions
+import app.focusproject.bubble.ballItems
+import app.focusproject.bubble.ballSpot
 import app.focusproject.life.Bin
+import app.focusproject.life.Capture
 import app.focusproject.life.DateWords
 import app.focusproject.life.DayFacts
+import app.focusproject.life.LifeActions
 import app.focusproject.life.LifeDocs
 import app.focusproject.life.LifeIndex
 import app.focusproject.life.LifeLogic
+import app.focusproject.life.LifeReport
 import app.focusproject.life.Mentions
+import app.focusproject.life.Period
 import app.focusproject.life.PersonLinks
 import app.focusproject.life.Sections
 import app.focusproject.life.TimeBlock
 import app.focusproject.life.TimeBlocks
 import app.focusproject.life.World
+import app.focusproject.ui.life.streakOf
+import app.focusproject.widget.quoteFor
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -94,6 +103,16 @@ class V130Test {
         assertEquals(1, z.size)
         val page = PersonLinks.of(z.single(), World(items = app.db.life().liveItems()))
         assertEquals(setOf(LifeKind.EVENT, LifeKind.JOURNAL), page.links.map { it.kind }.toSet())
+    }
+
+    @Test fun aPersonIsMetOnceAndStaysDeleted() = runBlocking {
+        val e = app.life.put(LifeItem("e", LifeKind.JOURNAL, day = 1, body = "Tea"))
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repeat(12) { launch { app.life.meet("Tea with @Noor") } } }
+        fun noor() = runBlocking { app.db.life().ofKind(LifeKind.PERSON).filter { it.title == "Noor" } }
+        assertEquals("twelve saves at once add one person", 1, noor().size)
+        app.life.put(e.copy(body = "Tea with @Noor")); app.life.delete(noor().single().id)
+        app.life.put(e.copy(body = "Tea with @Noor, again")); assertTrue("an old entry does not bring them back", noor().isEmpty())
+        Thread.sleep(5); app.life.put(LifeItem(kind = LifeKind.JOURNAL, day = 2, body = "Saw @Noor")); assertEquals("a new one does", 1, noor().size)
     }
 
     @Test fun personPageGathersPaymentsAndPhotosOfThem() {
@@ -232,5 +251,86 @@ class V130Test {
         assertEquals(165.5, LifeLogic.calc("120+45.5")!!, 0.0); assertEquals(14.0, LifeLogic.calc("2+3*4")!!, 0.0); assertEquals(5.0, LifeLogic.calc("5+")!!, 0.0); assertNull(LifeLogic.calc("4/0")); assertNull(LifeLogic.calc("abc")); assertNull(LifeLogic.calc(""))
         val w = LifeItem(id = "w", kind = LifeKind.WALLET, title = "Cash", amount = 100.0)
         assertEquals(listOf(100.0, 70.0, 70.0, 90.0), LifeLogic.balances(listOf(w), listOf(MoneyTx(kind = Tx.EXPENSE, walletId = "w", amount = 30.0, day = 11), MoneyTx(kind = Tx.INCOME, walletId = "w", amount = 20.0, day = 13)), 10, 13))
+    }
+
+    // ---- say anything ----
+
+    private val said = World(items = listOf(
+        LifeItem("w1", LifeKind.WALLET, "Cash"), LifeItem("c1", LifeKind.CATEGORY, "Food", tag = Tx.EXPENSE), LifeItem("c2", LifeKind.CATEGORY, "Restaurants", tag = Tx.EXPENSE, ref = "c1"),
+        LifeItem("asha", LifeKind.PERSON, "Asha"), LifeItem("sl", LifeKind.TRACKER, "Sleep", tag = "DURATION"), LifeItem("wa", LifeKind.TRACKER, "Water", tag = "COUNT", extra = "glasses"), LifeItem("g", LifeKind.LISTNAME, "Groceries")))
+    private val tue = LocalDate.of(2026, 12, 22)
+
+    @Test fun oneBreathBecomesSeveralEntries() {
+        val l = Capture.local(said, "Spent 300 on lunch with @Asha, slept 7 hours and drank 3 glasses of water", tue)
+        assertEquals(3, l.size)
+        l[0].tx!!.let { assertEquals(300.0, it.amount, 0.0); assertEquals("c2", it.categoryId); assertEquals("w1", it.walletId); assertEquals("Asha", it.person) }
+        assertEquals("sl", l[1].item!!.ref); assertEquals(420.0, l[1].item!!.amount, 0.0)
+        assertEquals("wa", l[2].item!!.ref); assertEquals(3.0, l[2].item!!.amount, 0.0)
+    }
+
+    @Test fun whoItWasWithDoesNotDecideTheCategory() {
+        val w = said.copy(tx = listOf(MoneyTx("t", Tx.EXPENSE, "w1", categoryId = "c1", amount = 90.0, day = 1, note = "Coffee with @Asha")))
+        assertEquals("c2", Capture.category(w, "Lunch with @Asha")); assertEquals("learned from last time", "c1", Capture.category(w, "Coffee"))
+    }
+
+    @Test fun plansGetTheirDayAndHour() {
+        val e = Capture.local(said, "Dentist tomorrow at 5", tue).single().item!!
+        assertEquals(LifeKind.EVENT, e.kind); assertEquals("Dentist", e.title); assertEquals(tue.plusDays(1).toEpochDay(), e.day)
+        assertEquals("at 5 is the afternoon", 17, java.time.Instant.ofEpochMilli(e.at!!).atZone(java.time.ZoneId.systemDefault()).hour)
+        val t = Capture.local(said, "Remind me to call the bank on Friday", tue).single().item!!
+        assertEquals(LifeKind.TASK, t.kind); assertEquals("Call the bank", t.title); assertEquals(LocalDate.of(2026, 12, 25).toEpochDay(), t.day)
+        val m = Capture.local(said, "Add oat milk to groceries", tue).single().item!!
+        assertEquals(LifeKind.LISTITEM, m.kind); assertEquals("Groceries", m.tag); assertEquals("Oat milk", m.title)
+        assertEquals("anything else is a journal line", LifeKind.JOURNAL, Capture.local(said, "The lake was silver", tue).single().item!!.kind)
+    }
+
+    @Test fun capturedJournalTextIsAddedNotReplaced() = runBlocking {
+        val day = LocalDate.now(); app.life.put(LifeItem("j1", LifeKind.JOURNAL, day = day.toEpochDay(), body = "Morning."))
+        Capture.save(app, listOf(Capture.journal("evening too", day), Capture.journal("not this", day).copy(on = false)))
+        assertEquals("Morning.\n\nEvening too", app.life.journalFor(day.toEpochDay())!!.body)
+    }
+
+    // ---- reports, streaks, the ball, widgets ----
+
+    @Test fun periodsCoverTheRightDays() {
+        fun r(k: String, d: LocalDate) = Period.range(k, d.toEpochDay()).let { LocalDate.ofEpochDay(it.first).toString() to LocalDate.ofEpochDay(it.second).toString() }
+        assertEquals("2026-12-22" to "2026-12-22", r("DAY", tue)); assertEquals("2026-12-21" to "2026-12-27", r("WEEK", tue)); assertEquals("2026-12-01" to "2026-12-31", r("MONTH", tue)); assertEquals("2026-01-01" to "2026-12-31", r("YEAR", tue))
+        val w = World(tx = listOf(MoneyTx("a", Tx.EXPENSE, "w1", amount = 100.0, day = tue.toEpochDay(), avoidable = true), MoneyTx("b", Tx.EXPENSE, "w1", amount = 40.0, day = tue.toEpochDay() - 7), MoneyTx("c", Tx.EXPENSE, "w1", amount = 900.0, day = tue.toEpochDay(), excluded = true)))
+        val p = Period.of(w, "WEEK", tue.toEpochDay())
+        assertEquals(100.0, p.categories().sumOf { it.second }, 0.0); assertEquals(40.0, p.before().categories().sumOf { it.second }, 0.0)
+        val html = LifeReport.html(p, "A <good> week"); assertTrue("text is escaped", "A &lt;good&gt; week" in html); assertFalse("<good>" in html)
+    }
+
+    @Test fun offDaysDoNotBreakAStreak() {
+        val t = LifeLogic.today(); val w = World(off = mapOf(LocalDate.ofEpochDay(t - 2) to "Travel"))
+        assertEquals(3, streakOf(w, setOf(t, t - 1, t - 3), t)); assertEquals(2, streakOf(World(), setOf(t, t - 1, t - 3), t)); assertEquals("today is not over yet", 1, streakOf(World(), setOf(t - 1), t))
+    }
+
+    @Test fun ballPlacesEverythingApartAndEveryRouteExists() {
+        for (n in 2..8) { val p = (0 until n).map { ballSpot(it, n, 118f) }
+            p.forEachIndexed { i, a -> p.drop(i + 1).forEach { b -> assertTrue("$n items overlap", Math.hypot((a.first - b.first).toDouble(), (a.second - b.second).toDouble()) > 76) } } }
+        assertEquals("the first is at the top", -118f, ballSpot(0, 7, 118f).second, 0.01f)
+        val items = ballItems(20444, (1..9).map { person("P$it") }); assertEquals(7, items.size)
+        items.forEach { assertTrue("${it.name} has ${it.inside.size}", it.inside.size in 2..8) }
+        val life = listOf("life", "life/journal", "life/day", "life/person", "life/money", "life/tx", "life/habits", "life/calendar", "life/edit", "life/ask", "life/report", "life/capture", "life/vault")
+        (items + items.flatMap { it.inside }).filter { it.route.startsWith("life") }.forEach { b -> assertTrue(b.route, b.route.substringBefore('?').let { r -> r in life || r.substringBeforeLast('/') in life }) }
+    }
+
+    @Test fun quotesTakeTurns() {
+        val q = (1..5).map { LifeItem("q$it", LifeKind.QUOTE, body = "Q$it") }
+        assertNull(quoteFor(emptyList(), 1, 0)); assertEquals("all are shown before one comes back", 5, (0L..4L).map { quoteFor(q, 100, it)!!.id }.toSet().size)
+        assertEquals("the same all day", quoteFor(q, 100, 0), quoteFor(q.reversed(), 100, 0)); assertTrue(quoteFor(q, 100, 0) != quoteFor(q, 101, 0))
+    }
+
+    @Test fun assistantCanDoTheNewThings() = runBlocking {
+        val acts = LifeActions.build(app).associateBy { it.name }
+        suspend fun go(n: String, vararg p: Pair<String, String>) = acts.getValue(n).run(Actions.Args(kotlinx.serialization.json.JsonObject(p.associate { it.first to kotlinx.serialization.json.JsonPrimitive(it.second) }))).toString()
+        go("add_bad_habit", "name" to "Smoking"); go("log_war", "habit" to "Smoking", "kind" to "URGE", "text" to "After lunch", "strength" to "4")
+        app.db.life().ofKind(LifeKind.WARLOG).single().let { assertEquals("URGE", it.tag); assertEquals(4.0, it.amount, 0.0) }
+        go("add_subscription", "name" to "Music", "amount" to "119", "next_renewal" to LocalDate.now().plusDays(9).toString()); go("change_subscription", "name" to "Music", "state" to "PAUSED")
+        assertEquals(Sub.PAUSED.toDouble(), app.db.life().ofKind(LifeKind.SUBSCRIPTION).single().amount2, 0.0)
+        go("log_expense", "amount" to "250", "note" to "Taxi home with @Asha"); go("mark_spending", "payment" to "taxi", "avoidable" to "true")
+        assertTrue(app.db.life().liveTx().single { "Taxi" in it.note }.avoidable)
+        assertTrue("found by meaning of the words", "Taxi" in go("life_recall", "question" to "taxi with asha")); assertTrue("Taxi" in go("about_person", "name" to "Asha"))
     }
 }
