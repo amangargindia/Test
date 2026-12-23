@@ -14,7 +14,7 @@ Mostly your list from using 1.30 on the phone, plus a long hunt for bugs, batter
 9. **Animations** in the whole app: lists glide, a finished task folds away, charts draw themselves, pages slide. One setting makes them slower, faster or none.
 10. **New plan** is a full page like Google Calendar, and understands a sentence: "dentist tomorrow 5pm for 40 min at City Clinic, remind me 1 h before", "gym every Mon and Thu 7am until March". Write @ to link a person, task, habit, project or note; the link opens it.
 11. **Photos are albums:** one for each month or each person, opened day by day.
-12. **No more small text pop-ups.** Everything you write in opens as a page or a sheet made for it: a password has a generator and a strength check, a document has its scan and expiry date, a list takes "milk, eggs and bread" as three things.
+12. **No more small text pop-ups,** in Life or on the study side. Everything you write in opens as a page or a sheet made for it: a password has a generator and a strength check, a document has its scan and expiry date, a list takes "milk, eggs and bread" as three things. A project is written on its cover, a phase stands on the project's line, a series of tasks and a KPI show what they will be before you save them, and a mistake has what happened above what you will do differently. A list to choose from has a search box. A page or sheet you wrote in asks before it closes.
 13. **Money,** rebuilt: Overview, Transactions and Planning. One colour per meaning, sections with room between them, categories in a grid with their own pictures.
 14. **Tab strips are gone** from the journal: people, photos, books, quotes, lists and saved things are tiles on its first page.
 15. **Life keeps its place** when you change project or open a task from its calendar. Back brings you to where you were.
@@ -36,7 +36,7 @@ Also:
 - The app is 38 MB, down from 49.
 - Backups are packed: about a tenth of the size. Focus keeps up to 90 copies of itself, and with three years of data that was more than 2 GB. The old copies are packed too, a few at a time, each compared with the original before that goes. Versions before 1.31 cannot read them.
 - With three years of made-up data (9,000 logs, 6,000 payments, 2,500 photos), today's facts take 30 ms instead of 238, a month 34 instead of 391, and a year 87 instead of 2,454, measured on a server.
-- Opening Focus does about half the work it did. The file check at every start, two searches through every word of Life and the making of the whole assistant are gone from it, jobs and alarms are set off the main thread, and Life is read once the first page is drawn.
+- Opening Focus takes about a third less work than before. The file check at every start, two searches through every word of Life and the making of the whole assistant are gone from it, jobs and alarms are set off the main thread, and Life is read once the first page is drawn.
 - A long list of tasks draws only the rows on the screen. Plan and Focus used to draw all of them.
 
 ## The parts know each other
@@ -48,11 +48,16 @@ Also:
 - The assistant can add plans and read what is planned between two dates.
 
 ## Reports on paper
-Day, week, month or year. The PDF is A4, with nothing cut across pages. The AI review (headline, best moment, wins, what to watch, next steps) is written once, can be corrected by hand, and is kept with the report. Money, or anything private, can be left out for a report you want to show to someone.
+Day, week, month or year. The PDF is A4, with nothing cut across pages, also on a phone whose web engine is years old. The AI review (headline, best moment, wins, what to watch, next steps) is written once, can be corrected by hand, and is kept with the report. Money, or anything private, can be left out for a report you want to show to someone.
 
 ## Bugs found on the way
 - **A damaged data file was deleted without a word.** When the phone's storage spoils the database file, Android's own answer is to delete it, and Focus would have opened as if it were new. Now the file is kept, Focus starts again by itself and shows your backups to choose from. Until you choose, nothing is backed up or synced, so an empty app cannot push the good copies out. The whole file is checked once a week in the background.
 - **A big backup could be too big to read back.** It was read as one text, which took about six times its size in memory. It is read piece by piece now.
+- **A source's file could be lost.** Picking another file for a source wrote over the old one at once, even if you then left without saving. Now nothing is written over, and a file that was replaced is in the recycle bin.
+- A long name opened for editing showed its end and not its beginning. Names wrap now.
+- A photo taken with the camera could take the place of the one before it, if that one was still being read.
+- A page shared from Drive or another cloud held Focus still until it had arrived.
+- A very large page attached to flashcards was read whole into memory.
 - **Half-written things vanished.** Dark mode at sunset, turning the phone, split screen or a larger font built the window again, and an open plan, payment, quote or book was gone. It stays now, also when Android closes Focus while the camera or another app is in front.
 - **Open over midnight, Focus could go on showing yesterday,** and a habit, a mood or a check-in tapped then was saved for the day before. Everything on the screen follows the date now. A page left on today, or on this month, moves to the new one; what you were writing stays.
 - After such a rebuild, the page a widget or notification had once asked for opened again.
@@ -83,4 +88,4 @@ Day, week, month or year. The PDF is A4, with nothing cut across pages. The AI r
 - Video is made smaller by the phone's own encoder; how long it takes depends on the phone.
 
 ## Tests
-`V131Test`, `BatteryTest`, `DamagedTest`, `NextDayTest`, `SearchTest`, `WordsTest`, `LifeStoreTest`, `TextTest` and `ReportTest` are new. `DeviceTest` runs on a real Android and covers what a simulator cannot: the PDF, and smaller photos, recordings and videos. How to run each is in `HANDOFF.md`.
+`V131Test`, `BatteryTest`, `DamagedTest`, `NextDayTest`, `SearchTest`, `WordsTest`, `LifeStoreTest`, `TextTest`, `ReportTest`, `StudyFormsTest` and `LifeFormsTest` are new. `DeviceTest` runs on a real Android and covers what a simulator cannot: the PDF, and smaller photos, recordings and videos. How to run each is in `HANDOFF.md`.

@@ -208,7 +208,7 @@ internal fun BookEditor(vm: AppViewModel, b: LifeItem, items: List<LifeItem>, on
     Editor(if (items.any { it.id == b.id }) "Edit book" else "New book", onDone, { vm.run { vm.app.life.put(bookTo(b.copy(tag = b.tag.ifBlank { "NEW" }), state).copy(title = title.trim(), extra = author.trim(), url = cover, amount = stars.toDouble(), body = body.text.trim())) }; onDone() }, title.isNotBlank(), state = listOf(title, author, state, cover, stars, body.text), tint = tint) {
         Row(Modifier.padding(start = 20.dp, end = 4.dp, top = 8.dp)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) { Box(Modifier.clickable { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Cover(b.copy(title = title.ifBlank { "Title" }, extra = author, url = cover), Modifier.width(96.dp)) }; TextButton(onClick = { if (cover.isBlank()) pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) else cover = "" }) { Text(if (cover.isBlank()) "Add cover" else "No cover") } }
-            Column(Modifier.weight(1f)) { Writing(title, { title = it }, "Title", style = MaterialTheme.typography.headlineSmall); Writing(author, { author = it }, "Author", singleLine = true); Stars(stars, Modifier.padding(start = 12.dp, top = 4.dp)) { stars = it } }
+            Column(Modifier.weight(1f)) { Naming(title, { title = it }, "Title"); Naming(author, { author = it }, "Author", style = MaterialTheme.typography.bodyLarge); Stars(stars, Modifier.padding(start = 12.dp, top = 4.dp)) { stars = it } }
         }
         Segments(states.map { it.second }, states.indexOfFirst { it.first == state }.coerceAtLeast(0), tint = tint) { state = states[it].first }
         EditLine(); Noting(body, { body = it }, "What you think of it, @ for people and links", people, items, Modifier.padding(horizontal = 4.dp), minLines = 5)
@@ -469,7 +469,7 @@ internal fun SavedEditor(vm: AppViewModel, f: LifeItem, items: List<LifeItem>, o
     Editor(if (items.any { it.id == f.id }) "Edit" else "Save something", onDone, { vm.run { vm.app.life.put(f.copy(title = title.trim().ifBlank { host(url).ifBlank { url.trim() } }, url = url.trim(), tag = tag.trim(), body = body.text.trim())) }; onDone() }, title.isNotBlank() || url.isNotBlank(), state = listOf(url, title, tag, body.text), tint = tint) {
         if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxWidth().padding(16.dp, 4.dp).heightIn(max = 180.dp).clip(RoundedCornerShape(20.dp)), contentScale = ContentScale.Crop)
         LinkBox(vm, url, { url = it }, "Link, if there is one")
-        EditLine(); Writing(title, { title = it }, "What is it", Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.headlineSmall)
+        EditLine(); Naming(title, { title = it }, "What is it", Modifier.padding(horizontal = 4.dp))
         EditRow(Icons.Outlined.Folder, "Category", value = tag.ifBlank { "none" }, onClick = { pick = true })
         EditLine(); Noting(body, { body = it }, "Why it is worth keeping, @ for people and links", people, items, Modifier.padding(horizontal = 4.dp), minLines = 5)
     }

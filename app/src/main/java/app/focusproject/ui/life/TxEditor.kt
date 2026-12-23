@@ -303,7 +303,7 @@ fun CategoryEditor(vm: AppViewModel, item: LifeItem, cats: List<LifeItem>, isNew
             DropdownMenuItem({ Text("Merge into another") }, { open = "merge" }, leadingIcon = { Icon(Icons.Outlined.CallMerge, null) })
             DropdownMenuItem({ Text("Delete", color = MaterialTheme.colorScheme.error) }, { open = "delete" }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) })
         } } }) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) { AreaDot(lookIcons[shown.icon] ?: Icons.Outlined.Category, tint, 64); Writing(name, { name = it.replace("\n", "") }, "Name", style = MaterialTheme.typography.headlineSmall, singleLine = true) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) { AreaDot(lookIcons[shown.icon] ?: Icons.Outlined.Category, tint, 64); Naming(name, { name = it }, "Name") }
         if (parent == null && isNew) Segments(listOf("Expense", "Income"), if (type == Tx.INCOME) 1 else 0, tint = tint) { type = if (it == 1) Tx.INCOME else Tx.EXPENSE }
         if (!hasInside) EditRow(Icons.Outlined.AccountTree, "Inside", value = byId[parent]?.title ?: "Nothing, a main one", onClick = { open = "parent" })
         Text("Colour", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall)

@@ -381,13 +381,11 @@ fun AiKeyDialog(settings: AiSettings, onDismiss: () -> Unit, onSaved: () -> Unit
         val old = Triple(settings.baseUrl, settings.model, settings.key)
         settings.baseUrl = provider.baseUrl; settings.model = provider.model; settings.key = key.trim()
         scope.launch {
-            val err = runCatching { AiChat(settings).complete("Reply with the word OK.", "Test", json = false) }.unlessCancelled().exceptionOrNull()
-            testing = false
-            if (err == null) onSaved()
-            else {
-                settings.baseUrl = old.first; settings.model = old.second; settings.key = old.third
-                problem = "That did not work: ${err.message}"
-            }
+            var good = false
+            try {
+                val err = runCatching { AiChat(settings).complete("Reply with the word OK.", "Test", json = false) }.unlessCancelled().exceptionOrNull()
+                good = err == null; if (good) onSaved() else problem = "That did not work: ${err?.message}"
+            } finally { testing = false; if (!good) { settings.baseUrl = old.first; settings.model = old.second; settings.key = old.third } } // also when the page goes before the answer comes
         }
     }
     Editor("Connect an AI", { if (!testing) onDismiss() }, ::check, canSave = key.isNotBlank() && !testing, confirm = if (testing) "Checking" else "Save and check", state = key) {

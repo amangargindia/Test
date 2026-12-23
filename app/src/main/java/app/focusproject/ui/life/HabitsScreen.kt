@@ -472,7 +472,7 @@ internal fun TrackerEditor(vm: AppViewModel, item: LifeItem, all: List<LifeItem>
     Tinted(tint) { Editor((if (exists) "" else "New ") + when (item.kind) { LifeKind.TRACKER -> "tracker"; LifeKind.BADHABIT -> "habit to break"; else -> "goal" }.let { if (exists) it.replaceFirstChar { c -> c.uppercase() } else it }, onDone, canSave = title.isNotBlank(), state = listOf(title, tag, extra, body.text, hue, target, day, ref), tint = tint,
         actions = { if (exists) IconButton(onClick = { delete = true }) { Icon(Icons.Outlined.DeleteOutline, "Delete") } },
         onSave = { vm.run { life.put(item.copy(title = title.trim(), tag = tag, extra = extra.trim(), body = body.text.trim(), day = if (item.kind == LifeKind.TRACKER) item.day else day, amount = if (item.kind != LifeKind.BADHABIT) (LifeLogic.parseAmount(target) ?: 0.0) else item.amount, amount2 = if (item.kind == LifeKind.TRACKER) hue.toDouble() else item.amount2, ref = if (item.kind == LifeKind.GOAL) ref else item.ref)) }; onDone() }) {
-        Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.padding(start = 20.dp)) { AreaDot(habitIcon(title, if (item.kind == LifeKind.BADHABIT) "WAR" else if (item.kind == LifeKind.GOAL) "GOAL" else tag), tint.readableOn(MaterialTheme.colorScheme.surface), 52) }; Writing(title, { title = it }, when (item.kind) { LifeKind.TRACKER -> "What to track"; LifeKind.BADHABIT -> "What to give up"; else -> "What to reach" }, Modifier.weight(1f), MaterialTheme.typography.headlineSmall, singleLine = true) }
+        Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.padding(start = 20.dp)) { AreaDot(habitIcon(title, if (item.kind == LifeKind.BADHABIT) "WAR" else if (item.kind == LifeKind.GOAL) "GOAL" else tag), tint.readableOn(MaterialTheme.colorScheme.surface), 52) }; Naming(title, { title = it }, when (item.kind) { LifeKind.TRACKER -> "What to track"; LifeKind.BADHABIT -> "What to give up"; else -> "What to reach" }, Modifier.weight(1f)) }
         when (item.kind) {
             LifeKind.TRACKER -> {
                 Text("How it is logged", Modifier.padding(start = 20.dp, top = 10.dp, bottom = 6.dp), style = MaterialTheme.typography.titleSmall)
@@ -486,7 +486,7 @@ internal fun TrackerEditor(vm: AppViewModel, item: LifeItem, all: List<LifeItem>
                 EditRow(Icons.Outlined.Event, "Clean since", value = LifeLogic.dayLabel(day ?: LifeLogic.today()), onClick = { pick = "since" }); EditLine()
                 Text("Why I am doing this", Modifier.padding(start = 20.dp, top = 14.dp), style = MaterialTheme.typography.titleSmall)
                 Text("You will read this when it gets hard, so write it to yourself.", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Noting(body, { body = it }, "Because", people, all, minLines = 6)
+                Noting(body, { body = it }, "Because", people, all, Modifier.padding(horizontal = 4.dp), minLines = 6)
             }
             else -> {
                 val wallet = all.firstOrNull { it.kind == LifeKind.WALLET && it.id == ref }

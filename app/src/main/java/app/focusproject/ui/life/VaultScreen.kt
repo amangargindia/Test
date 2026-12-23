@@ -109,7 +109,7 @@ internal object SecretClip {
 }
 
 /** A form that is being filled in. It lives above the lock, so nothing typed is lost when the vault locks itself meanwhile. */
-private class Draft(val item: LifeItem, secret: Secret) {
+internal class SecretDraft(val item: LifeItem, secret: Secret) {
     var title by mutableStateOf(item.title); var url by mutableStateOf(item.url); var kind by mutableStateOf(Secret.kind(item)); var secret by mutableStateOf(secret); val first = secret
     val state get() = listOf(title, url, kind, secret)
 }
@@ -120,7 +120,7 @@ fun VaultScreen(vm: AppViewModel, nav: NavHostController, startTab: String = "")
     val prefs = vm.app.prefs; val context = LocalContext.current; val tick by prefs.changes.collectAsState()
     remember(tick) { LifeVault.openFor = prefs.vaultMinutes * 60_000L; true }
     var open by remember { mutableStateOf(LifeVault.unlocked) }
-    var draft by remember { mutableStateOf<Draft?>(null) }
+    var draft by remember { mutableStateOf<SecretDraft?>(null) }
     // Set while another app is asked for a file or a photo, so that leaving for it does not lock the vault behind it.
     var away by remember { mutableStateOf(false) }
     // Locks itself when it was not touched for as long as Settings say. While a form is open it stays open, as long as Focus is in front.
@@ -204,7 +204,7 @@ private fun SiteDot(p: LifeItem, size: Int = 44) {
 }
 
 @Composable
-private fun VaultHome(vm: AppViewModel, startTab: String, onEdit: (Draft) -> Unit, onAway: (Boolean) -> Unit) {
+private fun VaultHome(vm: AppViewModel, startTab: String, onEdit: (SecretDraft) -> Unit, onAway: (Boolean) -> Unit) {
     val life = vm.app.life; val context = LocalContext.current; val prefs = vm.app.prefs; val activity = LocalActivity.current
     val items by life.items.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(if (startTab == "Documents") 1 else 0) }; var q by rememberSaveable { mutableStateOf("") }; var todo by rememberSaveable { mutableStateOf(false) }
@@ -257,9 +257,9 @@ private fun VaultHome(vm: AppViewModel, startTab: String, onEdit: (Draft) -> Uni
         }
     }
     if (add) ChoiceSheet("Add to the vault", Kept.entries.map { Choice(it.kind, it.label, icon = it.icon, tint = it.tint.readableOn(MaterialTheme.colorScheme.surface)) } + listOf(Choice("file", "Document from a file", "PDF, photo or any other file, up to 40 MB", Icons.Outlined.UploadFile, tint), Choice("photo", "Photo of a document", "It never lands in the gallery", Icons.Outlined.PhotoCamera, tint)), null, { add = false }) { k ->
-        when (k) { "file" -> { onAway(true); runCatching { pick.launch(arrayOf("*/*")) }.onFailure { onAway(false); vm.toast("No app for files was found") } }; "photo" -> photo(); else -> onEdit(Draft(LifeItem(kind = LifeKind.PASSWORD, tag = k), Secret())) }
+        when (k) { "file" -> { onAway(true); runCatching { pick.launch(arrayOf("*/*")) }.onFailure { onAway(false); vm.toast("No app for files was found") } }; "photo" -> photo(); else -> onEdit(SecretDraft(LifeItem(kind = LifeKind.PASSWORD, tag = k), Secret())) }
     }
-    words.firstOrNull { it.id == seen }?.let { p -> SecretPage(vm, p, opened[p.id] ?: Secret(), health.twice[p.id].orEmpty(), { onEdit(Draft(p, opened[p.id] ?: return@SecretPage)) }) { seen = null } }
+    words.firstOrNull { it.id == seen }?.let { p -> SecretPage(vm, p, opened[p.id] ?: Secret(), health.twice[p.id].orEmpty(), { onEdit(SecretDraft(p, opened[p.id] ?: return@SecretPage)) }) { seen = null } }
     docs.firstOrNull { it.id == doc }?.let { d -> DocPage(vm, d, { docEdit = d }) { doc = null } }
     docEdit?.let { d -> DocEditor(vm, d) { docEdit = null } }
 }
@@ -362,19 +362,19 @@ private fun joinWifi(context: Context, name: String, pass: String, fail: (String
 
 /** The form of a password, a card, a network or a note; each shows the lines it needs. */
 @Composable
-private fun SecretEditor(vm: AppViewModel, d: Draft, onDone: () -> Unit) {
+internal fun SecretEditor(vm: AppViewModel, d: SecretDraft, onDone: () -> Unit) {
     val life = vm.app.life; val items by life.items.collectAsState(); val exists = items.any { it.id == d.item.id }; val k = Kept.entries.first { it.kind == d.kind }; val s = d.secret
     var show by remember { mutableStateOf(!exists) }; var maker by remember { mutableStateOf(false) }
     // A form keeps the vault open while it is in front.
     LaunchedEffect(Unit) { while (true) { LifeVault.touch(); delay(20_000) } }
     val names by produceState<List<String>>(emptyList()) { value = withContext(Dispatchers.Default) { items.filter { it.kind == LifeKind.PASSWORD && Secret.kind(it) == Secret.LOGIN }.mapNotNull { Secret.open(it)?.user?.takeIf { u -> u.isNotBlank() } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(3).map { it.key } } }
-    Editor(if (exists) d.item.title else "New ${k.label.lowercase()}", onDone, canSave = d.title.isNotBlank() && (s.pass.isNotBlank() || s.note.isNotBlank()), state = d.state, onSave = {
+    Editor(if (exists) d.item.title else "New ${if (k == Kept.WIFI) "Wi-Fi network" else k.label.lowercase()}", onDone, canSave = d.title.isNotBlank() && (s.pass.isNotBlank() || s.note.isNotBlank()), state = d.state, onSave = {
         val today = LifeLogic.today(); val now = d.first.withPass(s.pass, today).let { s.copy(old = it.old, since = if (s.pass != d.first.pass) today else s.since) }
         // Sealed here and not later: if the vault should be locked after all, the form stays open with everything in it.
         runCatching { Secret.sealed(d.item.copy(title = d.title.trim(), url = d.url.trim(), tag = d.kind), now.copy(user = s.user.trim(), note = s.note.trim(), until = s.until.trim())) }.onSuccess { vm.run { life.put(it) }; onDone() }.onFailure { vm.toast("The vault is locked. Open it, then save.") }
     }) {
         if (!exists) Segments(Kept.entries.map { if (it == Kept.NOTE) "Note" else it.label }, k.ordinal) { d.kind = Kept.entries[it].kind }
-        Writing(d.title, { d.title = it }, when (k) { Kept.LOGIN -> "Site or app"; Kept.CARD -> "Bank and card"; Kept.WIFI -> "Name of the network"; Kept.NOTE -> "Title" }, style = MaterialTheme.typography.headlineSmall, singleLine = true, voice = false)
+        Naming(d.title, { d.title = it }, when (k) { Kept.LOGIN -> "Site or app"; Kept.CARD -> "Bank and card"; Kept.WIFI -> "Name of the network"; Kept.NOTE -> "Title" }, voice = false)
         when (k) {
             Kept.LOGIN -> {
                 Box1("User name or email", s.user, Icons.Outlined.Person, KeyboardType.Email) { d.secret = s.copy(user = it) }

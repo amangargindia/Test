@@ -99,7 +99,7 @@ Both use the AI writer set up under Cards, AI card writer (the same service and 
   opens the editor with the selection as the front.
 
 Code: `study/CardWriter.kt` (`CardKind`, `explain`, `fromNote`), `ui/screens/CardsScreen.kt`
-(`ExplainToAi`), `ui/screens/NoteEditor.kt` (`NoteCardsDialog`). Tests: `CardKindTest.kt`.
+(`ExplainToAi`), `ui/screens/StudyForms.kt` (`NoteCardsPage`, `AiNotePage`). Tests: `CardKindTest.kt`.
 
 ## Tests
 
