@@ -95,7 +95,7 @@ private fun Entry(vm: AppViewModel, nav: NavHostController, day: Long, from: Int
     val items by life.items.collectAsState()
     val tx by life.tx.collectAsState()
     val off = rememberOffDays(prefs); val offHere = off[LifeLogic.date(day)]
-    val item = items.firstOrNull { it.kind == LifeKind.JOURNAL && it.day == day }
+    val item = remember(items, day) { items.firstOrNull { it.kind == LifeKind.JOURNAL && it.day == day } }
     val people = remember(items) { LifePeople.people(items) }
     val facts by produceState<DayFacts?>(null, items, tx, day, off) { value = try { LifeFacts.load(app, day, day, items, tx).first() } catch (e: CancellationException) { throw e } catch (_: Throwable) { value } }
 
@@ -289,7 +289,8 @@ private fun Entry(vm: AppViewModel, nav: NavHostController, day: Long, from: Int
             Text("The same as writing \"# Name\" on its own line.", style = MaterialTheme.typography.bodySmall)
         }
     }
-    val marks = { d: LocalDate -> DayMark(dots = if (items.any { it.kind == LifeKind.JOURNAL && it.day == d.toEpochDay() && it.body.isNotBlank() }) listOf(LifeAreaDot) else emptyList(), ring = if (off[d] != null) OffColor else null) }
+    val full = remember(items) { items.mapNotNullTo(HashSet()) { i -> i.day.takeIf { i.kind == LifeKind.JOURNAL && i.body.isNotBlank() } } }
+    val marks = { d: LocalDate -> DayMark(dots = if (d.toEpochDay() in full) listOf(LifeAreaDot) else emptyList(), ring = if (off[d] != null) OffColor else null) }
     if (pickDay) DayPicker(day, { pickDay = false }, title = "Go to a day", mark = marks) { saveNow(); onDay(it) }
     if (move) MoveSheet(day, items, photos.size, Recordings.list(app, journalAudio(day)).size, marks, { move = false }) { to, along ->
         move = false; focus.clearFocus()

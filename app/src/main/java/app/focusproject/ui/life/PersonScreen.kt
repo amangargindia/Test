@@ -60,8 +60,8 @@ internal fun phoneOf(p: LifeItem): String = p.ref?.takeIf { r -> r.any { it.isDi
 internal fun PeoplePage(vm: AppViewModel, nav: NavHostController, startAdd: Boolean) {
     val items by vm.app.life.items.collectAsState(); val tx by vm.app.life.tx.collectAsState(); val people = remember(items) { LifePeople.people(items) }; val today = LifeLogic.today()
     var q by rememberSaveable { mutableStateOf("") }; var new by rememberSaveable { mutableStateOf(startAdd) }
-    val seen by produceState<Map<String, Pair<Int, Long?>>>(emptyMap(), items, tx) { value = withContext(Dispatchers.Default) { people.associate { p -> LifePeople.page(p, items, tx).let { g -> p.id to (g.entries.size to g.lastDay()) } } } }
-    val late = people.filter { p -> p.amount >= 1 && p.id in seen && today - (seen[p.id]?.second ?: LifeLogic.dayOf(p.createdAt)) >= p.amount }.sortedBy { seen[it.id]?.second ?: 0 }
+    val seen by produceState<Map<String, LifePeople.Seen>?>(null, items, tx, today) { value = withContext(Dispatchers.Default) { LifePeople.seen(items, tx, today) } }
+    val late = remember(people, seen, today) { seen?.let { s -> people.filter { p -> p.amount >= 1 && today - (s[p.id]?.last ?: LifeLogic.dayOf(p.createdAt)) >= p.amount }.sortedBy { s[it.id]?.last ?: 0 } }.orEmpty() }
     val birthdays = remember(people, today) { people.mapNotNull { p -> LifeLogic.nextBirthday(p)?.let { Triple(p, it.first.toEpochDay() - today, it.second) } }.filter { it.second <= 30 }.sortedBy { it.second } }
     LifeScaffold("People", nav, fab = { FloatingActionButton(onClick = { new = true }, containerColor = tint, contentColor = Color.White) { Icon(Icons.Outlined.PersonAdd, "Add a person") } }) { pad ->
         LazyColumn(Modifier.padding(pad)) {
@@ -69,9 +69,9 @@ internal fun PeoplePage(vm: AppViewModel, nav: NavHostController, startAdd: Bool
             if (people.size > 7) item(key = "find") { OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(16.dp, 4.dp), singleLine = true, placeholder = { Text("Find a person") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, shape = CircleShape) }
             if (q.isBlank() && (late.isNotEmpty() || birthdays.isNotEmpty())) item(key = "soon") { LifeCard(null, Modifier.appear()) {
                 birthdays.take(4).forEach { (p, n, age) -> Soon(p, if (n == 0L) "Birthday today" else if (n == 1L) "Birthday tomorrow" else "Birthday in $n days", age?.let { "turns $it" }.orEmpty(), Icons.Outlined.Cake, Shelf.PHOTOS.tint) { nav.navigate("life/person/${p.id}") } }
-                late.take(4).forEach { p -> Soon(p, "Time to get in touch", seen[p.id]?.second?.let { "last ${LifeLogic.dayWords(it)}" } ?: "nothing written yet", Icons.Outlined.WavingHand, tint) { nav.navigate("life/person/${p.id}") } }
+                late.take(4).forEach { p -> Soon(p, "Time to get in touch", seen?.get(p.id)?.last?.let { "last ${LifeLogic.dayWords(it)}" } ?: "nothing written yet", Icons.Outlined.WavingHand, tint) { nav.navigate("life/person/${p.id}") } }
             } }
-            items(people.filter { q.isBlank() || it.title.contains(q, true) || it.tag.contains(q, true) || LifeText.plain(it.body).contains(q, true) }.sortedBy { it.title.lowercase() }, key = { it.id }) { p -> val (n, last) = seen[p.id] ?: (0 to null)
+            items(people.filter { q.isBlank() || it.title.contains(q, true) || it.tag.contains(q, true) || LifeText.plain(it.body).contains(q, true) }.sortedBy { it.title.lowercase() }, key = { it.id }) { p -> val n = seen?.get(p.id)?.entries ?: 0; val last = seen?.get(p.id)?.last
                 Row(Modifier.fillMaxWidth().clickable { nav.navigate("life/person/${p.id}") }.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) { Avatar(p, 50)
                     Column(Modifier.weight(1f).padding(start = 16.dp)) { Text(p.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis); listOfNotNull(p.tag.takeIf { it.isNotBlank() }, last?.let { "last ${LifeLogic.dayWords(it)}" }).joinToString("  ·  ").takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
                     if (n > 0) Text("$n", Modifier.background(LifeArea.JOURNAL.color.copy(alpha = 0.14f), CircleShape).padding(horizontal = 10.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium) } }
@@ -208,5 +208,6 @@ internal fun PersonEditor(vm: AppViewModel, p: LifeItem, items: List<LifeItem>, 
 /** The part of an entry that is about the person: from the paragraph that names them. */
 private fun around(body: String, p: LifeItem, people: List<LifeItem>): String {
     val parts = body.split(Regex("\\n+")).filter { it.isNotBlank() && !it.startsWith("#") }
-    return parts.filter { LifePeople.isAbout(it, p, people) || it.contains(p.title, true) }.ifEmpty { parts }.joinToString("\n")
+    val names = LifePeople.names(people)
+    return parts.filter { p.id in names.inText(it) || it.contains(p.title, true) }.ifEmpty { parts }.joinToString("\n")
 }

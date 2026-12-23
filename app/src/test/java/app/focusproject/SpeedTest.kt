@@ -41,6 +41,8 @@ class SpeedTest {
         time("day index of a month") { DayIndex(li, tx, today - 40, today + 40) }
         time("total of all wallets") { LifeLogic.total(li, tx) }
         time("people named in the journal") { val p = LifePeople.people(li); li.filter { it.kind == LifeKind.JOURNAL }.sumOf { LifePeople.find(it.body, p).size } }
+        val folk = LifePeople.people(li); val shots = li.filter { it.kind == LifeKind.PHOTO }
+        time("people page: all 60 of them") { LifePeople.seen(li, tx) }; time("one person's page") { LifePeople.page(folk[3], li, tx) }; time("photo albums by person") { LifePeople.albums(shots, folk) }
         time("search index, all documents", 3) { LifeIndex.documents(li, tx) }
         time("study home: every row, as before") { dao.observeSegmentRows(0, Long.MAX_VALUE).first() }
         val pid = "p0"; val end = LocalDate.now()

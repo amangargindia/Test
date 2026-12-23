@@ -2,12 +2,15 @@
 """Opens every page of the installed app on an emulator (tools/emulator.sh) and says what crashed and what stayed in memory.
 
     tools/walk_pages.py --apk app-release.apk --seed /tmp/seed.db --shots /tmp/pages --rounds 2
+    tools/walk_pages.py --calm 30
 
 --apk     installs it first
 --seed    replaces the app's data with this database (./gradlew testDebugUnitTest -PspeedTest -PseedTo=/tmp/seed.db
           --tests app.focusproject.SpeedTest makes one with three years of made-up data). Only ever used on an emulator.
 --shots   a picture of every page in the first round (needs Pillow)
 --rounds  the numbers after the second round tell a leak from a cache: they must not keep growing
+--calm    instead of the rounds, stays on each page until it comes to rest and names the pages that are still working after
+          so many seconds: a page that never rests drains the battery (tools/page_time.py says what it does)
 
 Run it on the release build before every release: R8 takes code away, and what is missing shows only when a page opens.
 """
@@ -84,10 +87,34 @@ def memory():
     return ", ".join(f"{k} {find(k)}" for k in ("TOTAL PSS", "Java Heap", "Native Heap", "Views", "ViewRootImpl", "Activities", "WebViews")) + f", native in use {asked}"
 
 
+def ticks(stat):
+    f = stat[stat.rindex(")") + 2:].split(); return int(f[11]) + int(f[12])
+
+
+def calm(pages, limit):
+    """At rest is under 3% of a processor for two seconds running."""
+    busy = []; began = time.time()
+    for page in pages:
+        pid = sh(f"pidof {APP}"); start = time.time(); before = None; still = 0; share = []; rest = None
+        q = subprocess.Popen([ADB, "shell", f"am start -n {APP}/.MainActivity --es route '{page}' > /dev/null; for i in $(seq 1 {limit}); do cat /proc/{pid}/stat; sleep 1; done"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        for line in q.stdout:
+            if ")" not in line: continue
+            n, now = ticks(line), time.time()
+            if before:
+                share.append((n - before[0]) / (now - before[1])); still = still + 1 if share[-1] <= 3 else 0
+                if still >= 2: rest = now - start; break
+            before = (n, now)
+        q.kill()
+        if rest is None: busy.append(page); print(f"NOT AT REST after {limit} s: {page}, in the last seconds {[round(x) for x in share[-5:]]}% of a processor", flush=True)
+        elif rest > 12: print(f"  {page}: at rest after {rest:.0f} s", flush=True)
+    print(f"{len(pages)} pages in {time.time() - began:.0f} s; still working at the end: {', '.join(busy) or 'none'}")
+    return len(busy)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--apk"); p.add_argument("--seed"); p.add_argument("--shots"); p.add_argument("--rounds", type=int, default=2)
-    p.add_argument("--only", default="", help="only pages whose address starts with this"); p.add_argument("--rest", type=float, default=2.5, help="seconds on each page")
+    p.add_argument("--only", default="", help="only pages whose address starts with this"); p.add_argument("--rest", type=float, default=2.5, help="seconds on each page"); p.add_argument("--calm", type=int, default=0, help="seconds a page has to come to rest")
     a = p.parse_args()
     pages = [x for x in PAGES if x.startswith(a.only)]
     if a.apk: print(adb("install", "-r", "-g", a.apk, wait=900).split("\n")[-1], flush=True)
@@ -95,6 +122,7 @@ def main():
     if a.shots: os.makedirs(a.shots, exist_ok=True)
     adb("logcat", "-c"); adb("logcat", "-b", "crash", "-c"); sh(f"am force-stop {APP}")
     sh(f"am start -W -n {APP}/.MainActivity"); time.sleep(8)
+    if a.calm: sys.exit(1 if calm(pages, a.calm) else 0)
     pid = sh(f"pidof {APP}"); crashes = 0
     print("start:", memory(), flush=True)
     for n in range(a.rounds):

@@ -38,6 +38,8 @@ Also:
 - With three years of made-up data (9,000 logs, 6,000 payments, 2,500 photos), today's facts take 30 ms instead of 238, a month 34 instead of 391, and a year 87 instead of 2,454, measured on a server.
 - Opening Focus takes a third to a half less work than before: about 46 seconds of processor time instead of 70 to 90, on a slow emulator with those three years of data. The file check at every start, two searches through every word of Life and the making of the whole assistant are gone from it, jobs and alarms are set off the main thread, and Life is read once the first page is drawn.
 - A long list of tasks draws only the rows on the screen. Plan and Focus used to draw all of them.
+- The page with everyone (Journal, People) read all your days again for each person, and did so after every change: 2.8 seconds of full work with 60 people, 28 thousandths of a second now. Photo albums by person, "Get in touch" on the front page, "With people" in a money report and the filter for payments had the same fault.
+- All 66 pages were opened on an emulator with those three years of data to see whether they come to rest. That is how the page with everyone was found.
 
 ## The parts know each other
 - Plan a study task from its page and it is a block in Life's calendar. The study home shows the next plan of the day.
@@ -88,4 +90,4 @@ Day, week, month or year. The PDF is A4, with nothing cut across pages, also on 
 - Video is made smaller by the phone's own encoder; how long it takes depends on the phone.
 
 ## Tests
-`V131Test`, `BatteryTest`, `DamagedTest`, `NextDayTest`, `SearchTest`, `WordsTest`, `LifeStoreTest`, `TextTest`, `ReportTest`, `StudyFormsTest` and `LifeFormsTest` are new. `DeviceTest` runs on a real Android and covers what a simulator cannot: the PDF, and smaller photos, recordings and videos. How to run each is in `HANDOFF.md`.
+`V131Test`, `BatteryTest`, `DamagedTest`, `NextDayTest`, `SearchTest`, `WordsTest`, `LifeStoreTest`, `TextTest`, `ReportTest`, `PeopleTest`, `StudyFormsTest` and `LifeFormsTest` are new. `DeviceTest` runs on a real Android and covers what a simulator cannot: the PDF, and smaller photos, recordings and videos. How to run each is in `HANDOFF.md`.

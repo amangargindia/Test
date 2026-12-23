@@ -72,7 +72,7 @@ Other facts:
    m=re.search(r'tests=\"(\d+)\".*?failures=\"(\d+)\".*?errors=\"(\d+)\"',open(x).read());t+=int(m[1]);f+=int(m[2]);e+=int(m[3])
   print(t,f,e)"
   ```
-  At 1.31.0 the counts were 319 tests, 0 failures, 0 errors.
+  At 1.31.0 the counts were 321 tests, 0 failures, 0 errors.
 - **APK:** `app/build/outputs/apk/release/app-release.apk`. It is signed with the fixed key in `app/signing/`, so
   updates install over older versions.
 - **CI:** `.github/workflows/android.yml` runs the tests and the release build on every push.
@@ -103,6 +103,8 @@ it is a real Android 11. `tools/emulator.sh` downloads, starts and calms one. Th
   ```
   ./gradlew testDebugUnitTest -PspeedTest -PseedTo=/tmp/seed.db --tests "app.focusproject.SpeedTest"
   tools/walk_pages.py --apk app/build/outputs/apk/release/app-release.apk --seed /tmp/seed.db --shots /tmp/pages --rounds 2
+  tools/walk_pages.py --calm 30            # which pages never come to rest: they drain the battery
+  tools/page_time.py 'life/journal?tab=People'   # what a page is busy with
   ```
 - **Device tests** (`app/src/androidTest`: the report's PDF, smaller photo, recording and video):
   ```
@@ -171,6 +173,8 @@ it is a real Android 11. `tools/emulator.sh` downloads, starts and calms one. Th
 - **Lists:** data that can grow is read with `liveRows` (only the rows that changed are read again) and shown in lazy
   lists with keys, one entry per row. Never one tall card with all rows in it.
 - **Statistics:** pages ask `StatsPage` and `FocusFacts`, which add up in SQL or once per change, not per frame.
+- **Who is named where:** ask `LifePeople.names(people)` and go through the texts once (`seen`, `albums`, `inPayment`). Never
+  build `LifePeople.page` for each person, and never look through a whole list inside a loop over another (`PeopleTest`).
 - **Nothing ticks unseen:** clocks use `rememberNow`; services stop when the screen is off. Never listen to your own
   saved state and write into it from the same loop: that was the battery bug of 1.30 (`BatteryTest`).
 - **Cancelling is not failing:** use `quietly(...)` or `unlessCancelled()` where a coroutine catches everything.
