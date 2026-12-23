@@ -216,7 +216,7 @@ class LifeStore(private val app: FocusApp) {
     /** Adds text to the end of a note. */
     suspend fun addToNote(id: String, text: String): LifeItem = editNote(id) { it.copy(body = (it.body.trimEnd() + "\n\n" + text.trim()).trim()) }
 
-    /** Puts notes in another notebook, or in none. When they were changed stays as it was for whoever sorts by it. */
+    /** Puts notes in another notebook, or in none. */
     suspend fun moveNotes(ids: Collection<String>, book: String?) = noteLock.withLock { app.db.withTransaction { ids.forEach { id -> dao.item(id)?.takeIf { it.kind == LifeKind.NOTE && it.ref != book }?.let { put(it.copy(ref = book)) } } } }
 
     /** The notebook with this name, made if there is none. Not [exact]: one whose name has it in it will do. */

@@ -72,7 +72,7 @@ Other facts:
    m=re.search(r'tests=\"(\d+)\".*?failures=\"(\d+)\".*?errors=\"(\d+)\"',open(x).read());t+=int(m[1]);f+=int(m[2]);e+=int(m[3])
   print(t,f,e)"
   ```
-  At 1.31.0 the counts were 332 tests, 0 failures, 0 errors.
+  At 1.34.0 the counts were 349 tests, 0 failures, 0 errors.
 - **APK:** `app/build/outputs/apk/release/app-release.apk`. It is signed with the fixed key in `app/signing/`, so
   updates install over older versions.
 - **CI:** `.github/workflows/android.yml` runs the tests and the release build on every push.

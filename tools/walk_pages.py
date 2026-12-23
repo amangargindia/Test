@@ -23,7 +23,7 @@ TODAY = int(time.time() // 86400)
 PAGES = """home plan stats logs timeline calendar notes note/n0 cards deck/d card/d/c0 study/d card_stats task/t0 task/t1 habit/b0 kpis projects
 settings settings?area=timer battery trash strict app_blocks voice roadmap log/s0 ai_settings ai_log ai_schedules
 life life/journal life/journal?tab=Photos life/journal?tab=Books life/journal?tab=People life/journal?tab=Lists life/journal?tab=Saved life/journal?tab=Quotes
-life/day/{day} life/entry/{day} life/entry/{before} life/person/pp1 life/photos life/money life/money?tab=Transactions life/money?tab=Planning
+life/day/{day} life/entry/{day} life/entry/{before} life/person/pp1 life/photos life/notes life/notes?tab=All life/notes?tab=Notebooks life/notebook/nb1 life/note/ln1 life/note/new life/money life/money?tab=Transactions life/money?tab=Planning
 life/money?tab=Reports life/money?tab=Budgets life/money?tab=Wallets life/money?tab=Categories life/money?tab=Debts life/habits life/habits?tab=War%20mode life/habits?tab=Goals
 life/tracker/tr0 life/calendar?tab=Day life/calendar?tab=Week life/calendar?tab=Month life/calendar?tab=Tasks life/vault life/vault?tab=Documents
 life/report?kind=DAY life/report?kind=MONTH life/ask?q=walk life/settings life/settings?area=MONEY""".format(day=TODAY, before=TODAY - 1).split()
