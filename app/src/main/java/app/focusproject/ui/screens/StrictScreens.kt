@@ -1,10 +1,13 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.material.icons.outlined.MoreTime
+import app.focusproject.ui.life.FormDialog
+import app.focusproject.ui.openFirst
+import app.focusproject.ui.SteadyActivity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -126,9 +129,7 @@ fun rememberStrictStatus(): StrictStatus {
     return status
 }
 
-private fun open(ctx: Context, vararg intents: Intent) {
-    for (i in intents) if (runCatching { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
-}
+private fun open(ctx: Context, vararg intents: Intent) { ctx.openFirst(*intents) }
 
 private fun appDetails(ctx: Context) = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
 
@@ -195,7 +196,7 @@ fun StrictSetupScreen(vm: AppViewModel, nav: NavHostController) {
                         "If the phone says this is a restricted setting, do \"Allow restricted settings\" above first.",
                     "Switch on") {
                     // The activation screen must be opened for a result (not as a new task), or it closes at once.
-                    val ask = Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                    val ask = Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).putExtra(SteadyActivity.OWN_WAY, true)
                         .putExtra(android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN, app.focusproject.strict.LockAdmin.component(ctx))
                         .putExtra(android.app.admin.DevicePolicyManager.EXTRA_ADD_EXPLANATION,
                             "Keeps Focus installed and running while a focus lock you started is running.")
@@ -377,20 +378,11 @@ fun LockBanner(modifier: Modifier = Modifier) {
     }
     if (extending) {
         var add by remember { mutableIntStateOf(15) }
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { extending = false },
-            title = { Text("Make the lock longer") },
-            text = {
-                Column {
-                    Text("Add $add min. The lock then ends at ${endTime(lock.remainingMs() + add * 60_000L)}.")
-                    Slider(add.toFloat(), { add = (it / 5).toInt().coerceAtLeast(1) * 5 }, valueRange = 5f..240f, steps = 46)
-                    Text("A lock can be made longer, never shorter (at most 24 hours in all).",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            },
-            confirmButton = { TextButton(onClick = { LockControl.extend(ctx, add); extending = false }) { Text("Extend") } },
-            dismissButton = { TextButton(onClick = { extending = false }) { Text("Cancel") } },
-        )
+        FormDialog("Make the lock longer", confirm = "Extend", writes = false, icon = Icons.Outlined.MoreTime, onDismiss = { extending = false }, onSave = { LockControl.extend(ctx, add); extending = false }) {
+            Text("$add min more", style = MaterialTheme.typography.headlineSmall); Text("The lock then ends at ${endTime(lock.remainingMs() + add * 60_000L)}.")
+            Slider(add.toFloat(), { add = (it / 5).toInt().coerceAtLeast(1) * 5 }, valueRange = 5f..240f, steps = 46)
+            Text("A lock can be made longer, never shorter (at most 24 hours in all).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

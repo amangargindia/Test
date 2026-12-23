@@ -12,4 +12,12 @@
     <string name="widget_calendar_description">This month as a heat map of the time you focused each day, with a dot on days that have tasks due. Tap to open the calendar.</string>
     <string name="widget_quick_name">Quick actions</string>
     <string name="widget_quick_description">One tap to write a note, dictate a voice note, study cards or see what is due.</string>
+    <string name="widget_wallet_name">Wallet balance</string>
+    <string name="widget_wallet_description">The balance of a wallet you choose, with a button to add a transaction.</string>
+    <string name="widget_quote_name">Random quote</string>
+    <string name="widget_quote_description">A quote from your own list. Tap for another.</string>
+    <string name="widget_life_name">Life today</string>
+    <string name="widget_life_description">Today\'s plans, birthdays and bills, with buttons to write, speak, pay and add a task.</string>
+    <string name="widget_notes_name">Notes</string>
+    <string name="widget_notes_description">Your pinned and latest notes from Life, with buttons to write one or speak one.</string>
 </resources>

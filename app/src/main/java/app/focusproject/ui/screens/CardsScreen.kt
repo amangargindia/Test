@@ -1,5 +1,27 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.focusproject.data.upTo
+import app.focusproject.ui.life.FormDialog
+import app.focusproject.ui.life.Naming
+import app.focusproject.ui.many
+import app.focusproject.ui.appear
+import app.focusproject.ui.LocalMotion
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.EnterTransition
+import app.focusproject.ui.glide
+import app.focusproject.ui.Folding
+import app.focusproject.data.unlessCancelled
 import app.focusproject.ui.ConfirmDelete
 import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedContent
@@ -11,7 +33,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -85,8 +106,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import app.focusproject.data.Deck
-import app.focusproject.data.Habit
-import app.focusproject.data.TaskItem
 import app.focusproject.notes.DictationState
 import app.focusproject.notes.Markdown
 import app.focusproject.notes.MicButton
@@ -161,7 +180,7 @@ fun CardsScreen(vm: AppViewModel, nav: NavHostController) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(if (due + newAvail == 0) "All caught up" else "$due due, $newAvail new", style = MaterialTheme.typography.titleLarge)
-                            Text("${cards.size} cards in ${byTask.size} tasks  ·  ${live.count { it.state == Fsrs.REVIEW && it.stability >= 21 }} well learned",
+                            Text("${many(cards.size, "card")} in ${many(byTask.size, "task")}  ·  ${live.count { it.state == Fsrs.REVIEW && it.stability >= 21 }} well learned",
                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (due + newAvail > 0) Button(onClick = { nav.navigate(Routes.study("all")) }) { Text("Study") }
@@ -171,7 +190,7 @@ fun CardsScreen(vm: AppViewModel, nav: NavHostController) {
             val toLearn = cards.filter { it.toLearn && it.deletedAt == null }
             if (toLearn.isNotEmpty()) item(key = "to-learn") {
                 var open by remember { mutableStateOf(false) }
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { open = !open },
+                Column(glide()) { Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { open = !open },
                     colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.School, null); HGap(10)
@@ -182,7 +201,7 @@ fun CardsScreen(vm: AppViewModel, nav: NavHostController) {
                         FilledTonalButton(onClick = { nav.navigate(Routes.study("tolearn")) }) { Text("Practise") }
                     }
                 }
-                if (open) Column { toLearn.forEach { c -> CardRow(c, now, c.taskId?.let { taskById[it]?.title }) { nav.navigate(Routes.card(c.deckId, c.id)) } } }
+                Folding(open) { toLearn.forEach { c -> CardRow(c, now, c.taskId?.let { taskById[it]?.title }) { nav.navigate(Routes.card(c.deckId, c.id)) } } } }
             }
             if (cards.isEmpty()) item {
                 EmptyState(Icons.Outlined.Layers, "No flashcards yet",
@@ -192,7 +211,7 @@ fun CardsScreen(vm: AppViewModel, nav: NavHostController) {
             groups.entries.sortedBy { habitById[it.key ?: ""]?.name ?: "~" }.forEach { (habitId, entries) ->
                 val habit = habitId?.let { habitById[it] }
                 item(key = "h-$habitId") {
-                    Row(Modifier.padding(top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(glide().padding(top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Layers, null, tint = habit?.color?.asColor() ?: MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                         HGap(8)
                         Text(habit?.name ?: "Other tasks", style = MaterialTheme.typography.titleSmall)
@@ -202,11 +221,11 @@ fun CardsScreen(vm: AppViewModel, nav: NavHostController) {
                     val task = taskById[taskId]
                     val d = list.count { !it.suspended && it.state != Fsrs.NEW && it.due <= now }
                     val n = list.count { !it.suspended && it.state == Fsrs.NEW }
-                    Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { nav.navigate(Routes.task(taskId, "cards")) }) {
+                    Card(glide().fillMaxWidth().padding(vertical = 3.dp).clickable { nav.navigate(Routes.task(taskId, "cards")) }) {
                         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(task?.title ?: "Deleted task", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${list.size} cards" + (if (n > 0) "  ·  $n new" else ""), style = MaterialTheme.typography.labelMedium,
+                                Text(many(list.size, "card") + (if (n > 0) "  ·  $n new" else ""), style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (d + n > 0) FilledTonalButton(onClick = { nav.navigate(Routes.study("task:$taskId")) }) { Text(if (d > 0) "$d due" else "Learn") }
@@ -221,7 +240,7 @@ fun CardsScreen(vm: AppViewModel, nav: NavHostController) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(d.name, style = MaterialTheme.typography.titleMedium)
-                                Text("${looseCounts[d.id]?.size ?: 0} cards", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(many(looseCounts[d.id]?.size ?: 0, "card"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -231,54 +250,11 @@ fun CardsScreen(vm: AppViewModel, nav: NavHostController) {
     }
     if (settings) StudySettingsDialog(vm) { settings = false }
     pickTask?.let { what ->
-        TaskPickerDialog(vm, title = if (what == "voice") "Which task are the cards about?" else "Card for which task?", onDismiss = { pickTask = null }) { t ->
+        TaskPicker(vm, title = if (what == "voice") "Which task are the cards about?" else "Card for which task?", onDismiss = { pickTask = null }) { t ->
             pickTask = null
             nav.navigate(if (what == "voice") Routes.cardAssistant(t.id) else Routes.card(null, "new", t.id))
         }
     }
-}
-
-/** Picks a task of the active project, grouped by habit, with search. */
-@Composable
-fun TaskPickerDialog(vm: AppViewModel, title: String, onDismiss: () -> Unit, onPick: (TaskItem) -> Unit) {
-    val project by vm.activeProject.collectAsStateWithLifecycle()
-    val habitById by vm.habitById.collectAsStateWithLifecycle()
-    val taskById by vm.taskById.collectAsStateWithLifecycle()
-    val locks by vm.locks.collectAsStateWithLifecycle()
-    var q by remember { mutableStateOf("") }
-    var showLocked by remember { mutableStateOf(false) }
-    val tasks = taskById.values.filter { it.projectId == project?.id && it.deletedAt == null && (showLocked || it.id !in locks) && (q.isBlank() || it.title.contains(q, true)) }
-        .sortedWith(compareBy({ habitById[it.habitId]?.sortOrder ?: 0 }, { it.status == "DONE" }, { it.sortOrder }))
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column {
-                OutlinedTextField(q, { q = it }, label = { Text("Search tasks") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                if (locks.isNotEmpty()) TextButton(onClick = { showLocked = !showLocked }) {
-                    Text(if (showLocked) "Hide locked tasks" else "Show ${locks.size} locked task${if (locks.size == 1) "" else "s"}")
-                }
-                Gap()
-                LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                    var last: String? = null
-                    tasks.forEach { t ->
-                        if (t.habitId != last) {
-                            last = t.habitId
-                            val h: Habit? = habitById[t.habitId]
-                            item(key = "h" + t.habitId) { Text(h?.name ?: "", style = MaterialTheme.typography.labelLarge, color = h?.color?.asColor() ?: MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)) }
-                        }
-                        item(key = t.id) {
-                            Text(t.title, Modifier.fillMaxWidth().clickable { onPick(t) }.padding(vertical = 10.dp, horizontal = 4.dp),
-                                color = if (t.status == "DONE") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                    if (tasks.isEmpty()) item { Text("No tasks. Add tasks in Plan first.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
 }
 
 /** Spaced repetition settings. */
@@ -286,33 +262,25 @@ fun TaskPickerDialog(vm: AppViewModel, title: String, onDismiss: () -> Unit, onP
 fun StudySettingsDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     val prefs = vm.app.prefs
     @Suppress("UNUSED_VARIABLE") val tick by prefs.changes.collectAsState()
-    var steps by remember { mutableStateOf(prefs.learningSteps) }
-    var relearn by remember { mutableStateOf(prefs.relearningSteps) }
-    AlertDialog(
-        onDismissRequest = { prefs.learningSteps = steps; prefs.relearningSteps = relearn; onDismiss() },
-        title = { Text("Study settings") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Cards are scheduled with FSRS, the algorithm Anki uses. It learns how fast you forget each card.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Gap()
-                Text("Target recall: ${(prefs.fsrsRetention * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge)
-                Slider(prefs.fsrsRetention, { prefs.fsrsRetention = (it * 100).roundToInt() / 100f }, valueRange = 0.75f..0.97f)
-                Text("Higher means you remember more and review more often. 90% suits most study.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Gap()
-                Text("New cards per day: ${prefs.newCardsPerDay}", style = MaterialTheme.typography.labelLarge)
-                Slider(prefs.newCardsPerDay.toFloat(), { prefs.newCardsPerDay = it.roundToInt() }, valueRange = 0f..200f)
-                Gap()
-                OutlinedTextField(steps, { steps = it }, label = { Text("Learning steps (minutes)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(relearn, { relearn = it }, label = { Text("Relearning steps (minutes)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Gap()
-                Text("Longest interval: ${prefs.maxIntervalDays / 365} years", style = MaterialTheme.typography.labelLarge)
-                Slider(prefs.maxIntervalDays.toFloat(), { prefs.maxIntervalDays = (it / 365).roundToInt().coerceAtLeast(1) * 365 }, valueRange = 365f..36500f)
-            }
-        },
-        confirmButton = { TextButton(onClick = { prefs.learningSteps = steps; prefs.relearningSteps = relearn; onDismiss() }) { Text("Done") } },
-    )
+    var steps by rememberSaveable { mutableStateOf(prefs.learningSteps) }; var relearn by rememberSaveable { mutableStateOf(prefs.relearningSteps) }
+    fun close() { prefs.learningSteps = steps; prefs.relearningSteps = relearn; onDismiss() }
+    // Every change counts at once, so there is nothing to lose by leaving.
+    FormDialog("Study settings", confirm = "Done", cancel = null, writes = false, icon = Icons.Outlined.School, onDismiss = ::close, onSave = ::close) {
+        Text("Cards are scheduled with FSRS, the algorithm Anki uses. It learns how fast you forget each card.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Dial("Target recall", "${(prefs.fsrsRetention * 100).roundToInt()}%", "Higher means you remember more and review more often. 90% suits most study.") { Slider(prefs.fsrsRetention, { prefs.fsrsRetention = (it * 100).roundToInt() / 100f }, valueRange = 0.75f..0.97f) }
+        Dial("New cards a day", "${prefs.newCardsPerDay}", "") { Slider(prefs.newCardsPerDay.toFloat(), { prefs.newCardsPerDay = it.roundToInt() }, valueRange = 0f..200f) }
+        Dial("Longest interval", "${prefs.maxIntervalDays / 365} years", "") { Slider(prefs.maxIntervalDays.toFloat(), { prefs.maxIntervalDays = (it / 365).roundToInt().coerceAtLeast(1) * 365 }, valueRange = 365f..36500f) }
+        OutlinedTextField(steps, { steps = it }, label = { Text("Learning steps (minutes)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(relearn, { relearn = it }, label = { Text("Relearning steps (minutes)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** A setting on a slider, with its value large beside its name. */
+@Composable
+private fun Dial(name: String, value: String, what: String, slider: @Composable () -> Unit) = Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically) { Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall); Text(value, style = MaterialTheme.typography.titleLarge) }
+    slider()
+    if (what.isNotEmpty()) Text(what, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** The cards of one task: due summary, study, add, speak, and the list. */
@@ -327,7 +295,7 @@ fun TaskCardsPane(vm: AppViewModel, nav: NavHostController, taskId: String, modi
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("$due due  ·  $new new", style = MaterialTheme.typography.titleMedium)
-                    Text("${cards.size} cards", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(many(cards.size, "card"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 OutlinedButton(onClick = { nav.navigate(Routes.cardAssistant(taskId)) }) { Icon(Icons.Outlined.RecordVoiceOver, null); HGap(6); Text("Speak") }
                 HGap(8)
@@ -337,7 +305,7 @@ fun TaskCardsPane(vm: AppViewModel, nav: NavHostController, taskId: String, modi
         if (cards.isEmpty()) item {
             EmptyState(Icons.Outlined.Layers, "No cards for this task", "Tap Card to write one, or Speak to make cards by voice: say \"question\", then \"answer\".")
         }
-        items(cards, key = { it.id }) { c -> CardRow(c, now) { nav.navigate(Routes.card(c.deckId, c.id)) } }
+        items(cards, key = { it.id }) { c -> Box(glide()) { CardRow(c, now) { nav.navigate(Routes.card(c.deckId, c.id)) } } }
     }
 }
 
@@ -392,25 +360,22 @@ fun DeckScreen(vm: AppViewModel, nav: NavHostController, deckId: String) {
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp)) {
             item {
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("$due to study  ·  ${cards.size} cards", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Text("$due to study  ·  ${many(cards.size, "card")}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     Button(onClick = { nav.navigate(Routes.study(deckId)) }, enabled = due > 0) { Icon(Icons.Outlined.School, null); HGap(6); Text("Study") }
                 }
                 Text("Tip: open a card and choose a task to file it there.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            items(cards, key = { it.id }) { c -> CardRow(c, now, c.taskId?.let { taskById[it]?.title }) { nav.navigate(Routes.card(deckId, c.id)) } }
+            items(cards, key = { it.id }) { c -> Box(glide()) { CardRow(c, now, c.taskId?.let { taskById[it]?.title }) { nav.navigate(Routes.card(deckId, c.id)) } } }
         }
     }
     if (rename && deck != null) {
-        var name by remember { mutableStateOf(deck!!.name) }
-        AlertDialog(onDismissRequest = { rename = false }, title = { Text("Rename deck") },
-            text = { OutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
-            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { vm.run { vm.repo.updateDeck(deckId, name, deck!!.description) }; rename = false }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { rename = false }) { Text("Cancel") } })
+        var name by rememberSaveable { mutableStateOf(deck!!.name) }
+        FormDialog("Rename deck", canSave = name.isNotBlank(), icon = Icons.Outlined.Layers, onDismiss = { rename = false }, onSave = { vm.run { vm.repo.updateDeck(deckId, name, deck!!.description) }; rename = false }) { Naming(name, { name = it }, "Name") }
     }
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete deck") },
-        text = { Text("Delete ${deck?.name} and its ${cards.size} cards? They stay in the recycle bin and can be put back.") },
+        text = { Text("Delete ${deck?.name} and its ${many(cards.size, "card")}? They stay in the recycle bin and can be put back.") },
         confirmButton = { TextButton(onClick = { vm.run { vm.repo.deleteDeck(deckId); nav.backOrHome() }; confirmDelete = false }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
     )
@@ -478,7 +443,7 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
         val n = vm.repo.dao.note(noteId) ?: return@LaunchedEffect
         val text = front0?.takeIf { it.isNotBlank() } ?: n.body
         readingNote = true
-        runCatching { app.focusproject.study.CardWriter(app.focusproject.study.AiSettings(vm.app)).fromNote(n.title, text, task?.let { taskById[it]?.title }) }
+        runCatching { app.focusproject.study.CardWriter(app.focusproject.study.AiSettings(vm.app)).fromNote(n.title, text, task?.let { taskById[it]?.title }) }.unlessCancelled()
             .onSuccess { takeDrafts(it) }
             .onFailure { vm.toast("The AI writer did not work. ${it.message}") }
         readingNote = false
@@ -495,7 +460,7 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
                 val w = app.focusproject.study.CardWriter(ai)
                 // A question with no answer yet is answered (the tidy-up prompt only uses what it is given).
                 if (back.text.isBlank()) w.explainAll(front.text, app.focusproject.study.CardKind.CONCEPT, topic) else w.write("Question: ${front.text}\nAnswer: ${back.text}", topic)
-            }
+            }.unlessCancelled()
                 .onSuccess { cards -> takeDrafts(cards) }
                 .onFailure { vm.toast("The AI writer did not work. ${it.message}") }
             writing = false
@@ -504,8 +469,8 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
     // Pages attached as context for "Explain to AI": (name, readable text).
     var material by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    fun attachText(name: String, html: String) {
-        val text = app.focusproject.study.PageText.extract(html)
+    suspend fun attachText(name: String, html: String) {
+        val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { app.focusproject.study.PageText.extract(html) }
         if (text.isBlank()) { vm.toast("Nothing readable in $name"); return }
         material = material.filter { it.first != name } + (name to text)
     }
@@ -515,9 +480,9 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val name = ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                         if (c.moveToFirst()) c.getString(0) else null } ?: "Page"
-                    name to (ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().take(3_000_000).toByteArray().decodeToString() } ?: "")
+                    name to (ctx.contentResolver.openInputStream(uri)?.use { it.upTo(3_000_000).decodeToString() } ?: "")
                 }
-            }.onSuccess { (n, html) -> attachText(n, html) }.onFailure { vm.toast("Could not read the file: ${it.message}") }
+            }.unlessCancelled().onSuccess { (n, html) -> attachText(n, html) }.onFailure { vm.toast("Could not read the file: ${it.message}") }
         }
     }
     val allSources by vm.sources.collectAsStateWithLifecycle()
@@ -529,7 +494,7 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
             allSources.filter { SourceFiles.isPage(it) }.map { it.title to "sources/${it.file}" }
     }
     fun attachStored(name: String, path: String) = aiScope.launch {
-        runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { java.io.File(ctx.filesDir, path).readText() } }
+        runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { java.io.File(ctx.filesDir, path).inputStream().use { it.upTo(3_000_000).decodeToString() } } }.unlessCancelled()
             .onSuccess { attachText(name, it) }.onFailure { vm.toast("Could not read $name") }
     }
     var explainOpen by remember { mutableStateOf(cardId == "new") }
@@ -543,7 +508,7 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
         if (what.isBlank() && material.isEmpty()) { vm.toast("Say or type what the card is about, or attach a page, first"); return }
         explaining = kind
         aiScope.launch {
-            runCatching { app.focusproject.study.CardWriter(ai).explainAll(what, kind, task?.let { taskById[it]?.title }, app.focusproject.study.PageText.combine(material)) }
+            runCatching { app.focusproject.study.CardWriter(ai).explainAll(what, kind, task?.let { taskById[it]?.title }, app.focusproject.study.PageText.combine(material)) }.unlessCancelled()
                 .onSuccess { takeDrafts(it) }
                 .onFailure { vm.toast("The AI writer did not work. ${it.message}") }
             explaining = null
@@ -630,7 +595,7 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
             }
         }
     }
-    if (pickTask) TaskPickerDialog(vm, "File under which task?", onDismiss = { pickTask = false }) { task = it.id; pickTask = false }
+    if (pickTask) TaskPicker(vm, "File under which task?", onDismiss = { pickTask = false }) { task = it.id; pickTask = false }
 }
 
 /** A study session over "all" due cards of the project, one task ("task:<id>") or a deck. */
@@ -641,7 +606,7 @@ fun StudyScreen(vm: AppViewModel, nav: NavHostController, scope: String) {
     val taskById by vm.taskById.collectAsStateWithLifecycle()
     var queue by remember { mutableStateOf<StudyQueue?>(null) }
     var card by remember { mutableStateOf<FlashCard?>(null) }
-    var revealed by remember { mutableStateOf(false) }
+    var revealed by remember { mutableStateOf(false) }; var saving by remember { mutableStateOf(false) }
     var shownAt by remember { mutableLongStateOf(0L) }
     var again by remember { mutableIntStateOf(0) }
     var total by remember { mutableIntStateOf(0) }
@@ -687,7 +652,7 @@ fun StudyScreen(vm: AppViewModel, nav: NavHostController, scope: String) {
             val c = card
             if (c == null) {
                 Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Icon(Icons.Outlined.TaskAlt, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Outlined.TaskAlt, null, Modifier.appear().size(64.dp), tint = MaterialTheme.colorScheme.primary)
                     Gap(16)
                     Text(if (q.answered == 0) "Nothing to study now" else "Session done", style = MaterialTheme.typography.headlineSmall)
                     if (q.answered > 0) Text("${q.answered} answers, ${q.answered - again} remembered", style = MaterialTheme.typography.bodyLarge,
@@ -705,12 +670,20 @@ fun StudyScreen(vm: AppViewModel, nav: NavHostController, scope: String) {
                         leadingIcon = { Icon(Icons.Outlined.TaskAlt, null, Modifier.size(16.dp)) })
                 }
             }
-            ElevatedCard(Modifier.fillMaxWidth().weight(1f).clickable(enabled = !revealed) { revealed = true },
+            // The next card slides in while the answered one leaves, still showing its answer.
+            val ms = (LocalMotion.current * 560).toInt()
+            AnimatedContent(c to revealed, Modifier.fillMaxWidth().weight(1f), contentKey = { "${it.first.id} ${it.first.reps} ${it.first.lapses}" }, label = "card", transitionSpec = {
+                if (ms == 0) EnterTransition.None togetherWith ExitTransition.None
+                else (slideInHorizontally(tween(ms, easing = FastOutSlowInEasing)) { it / 2 } + fadeIn(tween(ms))) togetherWith (slideOutHorizontally(tween(ms, easing = FastOutSlowInEasing)) { -it / 2 } + fadeOut(tween(ms / 2)))
+            }) { (c, open) ->
+            ElevatedCard(Modifier.fillMaxSize().clickable(enabled = !open) { revealed = true },
                 colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
                     if (c.state == Fsrs.NEW) Text("New card", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     MarkdownView(c.front, textStyle = MaterialTheme.typography.titleLarge)
-                    AnimatedContent(revealed, label = "answer") { shown ->
+                    AnimatedContent(open, label = "answer", transitionSpec = {
+                        if (ms == 0) EnterTransition.None togetherWith ExitTransition.None else (slideInVertically(tween(ms, easing = FastOutSlowInEasing)) { it / 6 } + fadeIn(tween(ms))) togetherWith fadeOut(tween(ms / 4))
+                    }) { shown ->
                         if (shown) Column {
                             HorizontalDivider(Modifier.padding(vertical = 16.dp))
                             MarkdownView(c.back)
@@ -718,6 +691,7 @@ fun StudyScreen(vm: AppViewModel, nav: NavHostController, scope: String) {
                             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 32.dp))
                     }
                 }
+            }
             }
             Gap(16)
             if (!revealed) Button(onClick = { revealed = true }, modifier = Modifier.fillMaxWidth()) { Text("Show answer") }
@@ -730,21 +704,22 @@ fun StudyScreen(vm: AppViewModel, nav: NavHostController, scope: String) {
                                 Text(label); Text(Fsrs.describe(preview[g] ?: 0), style = MaterialTheme.typography.labelSmall)
                             }
                         }
-                        val click = {
-                            vm.run {
+                        // One answer a card: a second tap while the first is being saved would count as another review.
+                        val click = { if (!saving) { saving = true
+                            vm.run { try {
                                 val took = System.currentTimeMillis() - shownAt
                                 val next = vm.repo.reviewCard(c.id, g, durationMs = took)
                                 // The answer is saved first; then its time is added to its card's project.
                                 runCatching {
                                     val pid = c.deckId?.let { vm.repo.dao.deck(it)?.projectId } ?: project?.id
                                     if (pid != null) perProject.merge(pid, took.coerceAtMost(60_000L) to 1) { x, y -> (x.first + y.first) to (x.second + y.second) }
-                                }
+                                }.unlessCancelled()
                                 if (g == Fsrs.AGAIN) again++
                                 val now = System.currentTimeMillis()
                                 q.answer(c, next, now)
                                 card = q.next(now); revealed = false; shownAt = System.currentTimeMillis()
-                            }
-                        }
+                            } finally { saving = false } }
+                        } }
                         if (g == Fsrs.GOOD) Button(onClick = click, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { content() }
                         else OutlinedButton(onClick = click, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { content() }
                     }

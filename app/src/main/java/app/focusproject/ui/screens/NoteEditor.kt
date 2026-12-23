@@ -1,12 +1,13 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.life.Choice
+import app.focusproject.ui.life.ChoiceSheet
+import app.focusproject.ui.theme.marker
 import androidx.compose.material.icons.outlined.PhotoCamera
+import app.focusproject.data.unlessCancelled
 import app.focusproject.ui.LinkDots
 import app.focusproject.ui.LinkedTabs
 import androidx.compose.material3.Checkbox
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.clickable
 import android.media.MediaPlayer
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -58,12 +58,10 @@ import androidx.compose.material.icons.outlined.Style
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.outlined.Title
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -133,6 +131,8 @@ import app.focusproject.ui.MarkdownView
 import app.focusproject.ui.Routes
 import app.focusproject.ui.backOrHome
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -167,9 +167,9 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
     var pickTask by remember { mutableStateOf(false) }
     var pickHabit by remember { mutableStateOf(false) }
     var pickMistake by remember { mutableStateOf(false) }
-    var pickSource by remember { mutableStateOf(false) }
-    var newSource by remember { mutableStateOf(false) }
-    var newMistake by remember { mutableStateOf(false) }
+    var pickSource by rememberSaveable { mutableStateOf(false) }
+    var newSource by rememberSaveable { mutableStateOf(false) }
+    var newMistake by rememberSaveable { mutableStateOf(false) }
     val mistakeLinks by vm.mistakeNotes.collectAsStateWithLifecycle()
     val allMistakes by vm.mistakes.collectAsStateWithLifecycle()
     val myMistakes = remember(mistakeLinks, allMistakes, id) { mistakeLinks.filter { it.noteId == id }.mapNotNull { l -> allMistakes.firstOrNull { it.id == l.mistakeId } } }
@@ -191,10 +191,10 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
     var recordingsTick by remember { mutableIntStateOf(0) }
     /** The note as it was before AI text went in, until the user edits again. */
     var beforeAi by remember { mutableStateOf<Pair<String, String>?>(null) }
-    val allNotes by remember { vm.repo.dao.observeAllNotes() }.collectAsState(emptyList())
+    val noteNames by remember { vm.repo.dao.observeNoteNames().map { l -> l.filter { it.id != id }.map { it.title } }.distinctUntilChanged() }.collectAsState(emptyList())
 
     // A note written from a mistake's page belongs to that mistake (a link to a note never saved shows nowhere).
-    LaunchedEffect(newMistakeId) { newMistakeId?.let { runCatching { vm.repo.attachNoteToMistake(it, id) } } }
+    LaunchedEffect(newMistakeId) { newMistakeId?.let { runCatching { vm.repo.attachNoteToMistake(it, id) }.unlessCancelled() } }
     LaunchedEffect(id) {
         vm.repo.dao.note(id)?.let { n ->
             original = n; title = n.title; body = TextFieldValue(n.body); pinned = n.pinned; toLearn = n.toLearn; cardsMade = n.cardsMade; practice = n.practice; taskId = n.taskId; habitId = n.habitId
@@ -277,13 +277,13 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
     // Any files: pictures go in as pictures, HTML pages run in the app, other files open in an app that can show them.
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) scope.launch {
-            val lines = uris.mapNotNull { u -> runCatching { Attachments.markdown(Attachments.importAny(context, u)) }.onFailure { vm.toast(it.message ?: "A file could not be added") }.getOrNull() }
+            val lines = uris.mapNotNull { u -> runCatching { Attachments.markdown(Attachments.importAny(context, u)) }.unlessCancelled().onFailure { vm.toast(it.message ?: "A file could not be added") }.getOrNull() }
             if (lines.isNotEmpty()) { reading = false; insertAtCursor("\n" + lines.joinToString("\n\n") + "\n") }
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
-            runCatching { Attachments.importImage(context, uri) }
+            runCatching { Attachments.importImage(context, uri) }.unlessCancelled()
                 .onSuccess { src -> reading = false; insertAtCursor("![picture]($src)") }
                 .onFailure { vm.toast(it.message ?: "The picture could not be added") }
         }
@@ -291,33 +291,23 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
 
     // "Add a picture": the camera or the gallery.
     var choosePicture by remember { mutableStateOf(false) }
-    var cameraUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var cameraUri by rememberSaveable { mutableStateOf<android.net.Uri?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val u = cameraUri
         if (ok && u != null) scope.launch {
-            runCatching { Attachments.importImage(context, u) }
+            runCatching { Attachments.importImage(context, u) }.unlessCancelled()
                 .onSuccess { src -> reading = false; insertAtCursor("![photo]($src)") }
                 .onFailure { vm.toast(it.message ?: "The photo could not be added") }
         }
     }
     fun takePhoto() = runCatching {
-        val f = java.io.File(java.io.File(context.cacheDir, "exports").apply { mkdirs() }, "note-photo-${System.currentTimeMillis()}.jpg")
+        val f = Attachments.forCamera(context)
         val u = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".exports", f)
         cameraUri = u; camera.launch(u)
     }.onFailure { vm.toast("No camera app here") }
-    if (choosePicture) androidx.compose.material3.AlertDialog(onDismissRequest = { choosePicture = false },
-        icon = { Icon(Icons.Outlined.Image, null) }, title = { Text("Add a picture") },
-        text = {
-            Column {
-                androidx.compose.material3.ListItem(headlineContent = { Text("Take a photo") },
-                    leadingContent = { Icon(Icons.Outlined.PhotoCamera, null) },
-                    modifier = Modifier.clickable { choosePicture = false; takePhoto() })
-                androidx.compose.material3.ListItem(headlineContent = { Text("Choose from the gallery") },
-                    leadingContent = { Icon(Icons.Outlined.Image, null) },
-                    modifier = Modifier.clickable { choosePicture = false; picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
-            }
-        },
-        confirmButton = {}, dismissButton = { TextButton(onClick = { choosePicture = false }) { Text("Cancel") } })
+    if (choosePicture) ChoiceSheet("Add a picture", listOf(Choice("camera", "Take a photo", icon = Icons.Outlined.PhotoCamera), Choice("gallery", "Choose from the gallery", icon = Icons.Outlined.Image)), null, { choosePicture = false }) {
+        if (it == "camera") takePhoto() else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
 
     // Reading: scrolling the text up takes the bars away for a full-screen note; scrolling back down brings them back.
     var barsHidden by remember { mutableStateOf(false) }
@@ -521,7 +511,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                 val revealFrom = cursor.value.first.coerceIn(0, txt.length)
                 val revealTo = cursor.value.last.coerceIn(revealFrom, txt.length)
                 val styler = remember(scheme, find, revealFrom, revealTo) {
-                    MarkdownStyle(scheme.primary, scheme.secondary, scheme.tertiary, scheme.outline, scheme.surfaceVariant, scheme.tertiaryContainer, find,
+                    MarkdownStyle(scheme.primary, scheme.secondary, scheme.tertiary, scheme.outline, scheme.surfaceVariant, scheme.marker, find,
                         reveal = revealFrom..revealTo)
                 }
                 androidx.compose.material3.TextField(body, { v -> body = ListContinue.apply(body, v) ?: v },
@@ -542,7 +532,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
                 // [[ suggestions: the titles of other notes that match what is typed.
                 val q = NoteLinks.query(body.text, body.selection.end)
                 if (q != null && body.selection.collapsed) {
-                    val titles = remember(allNotes, q) { NoteLinks.suggest(q, allNotes.filter { it.deletedAt == null && it.id != id }.map { it.title }) }
+                    val titles = remember(noteNames, q) { NoteLinks.suggest(q, noteNames) }
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         titles.forEach { t -> SuggestionChip(onClick = { val (txt, c) = NoteLinks.complete(body.text, body.selection.end, t); body = TextFieldValue(txt, TextRange(c)) }, label = { Text(t, maxLines = 1) }) }
                         if (q.isNotBlank() && titles.none { it.equals(q.trim(), true) }) SuggestionChip(onClick = {
@@ -578,20 +568,20 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
         }
     }
     val notePid = original?.projectId ?: project?.id
-    if (newSource && notePid != null) SourceDialog(vm, null, notePid, presetHabit = habitId.takeIf { taskId == null }, presetTask = taskId, presetNote = id) { newSource = false }
-    if (newMistake && notePid != null) MistakeDialog(vm, null, notePid, presetHabit = habitId, presetTask = taskId) { mid ->
+    if (newSource && notePid != null) SourceForm(vm, null, notePid, presetHabit = habitId.takeIf { taskId == null }, presetTask = taskId, presetNote = id) { newSource = false }
+    if (newMistake && notePid != null) MistakeForm(vm, null, notePid, presetHabit = habitId, presetTask = taskId) { mid ->
         newMistake = false
         if (mid != null) vm.run { vm.repo.attachNoteToMistake(mid, id); vm.toast("Mistake logged with this note attached") }
     }
     if (pickSource) {
         val pid = original?.projectId ?: project?.id
         if (pid == null) { pickSource = false; vm.toast("Pick a project first") }
-        else AttachSourceDialog(vm, SourceTarget.NOTE, id, pid) { pickSource = false; reading = true }
+        else SourcePicker(vm, SourceTarget.NOTE, id, pid) { pickSource = false; reading = true }
     }
     if (confirmDeleteNote) ConfirmDelete("this note", title.ifBlank { null }, onDismiss = { confirmDeleteNote = false }) {
         vm.run { vm.repo.deleteNote(id); nav.backOrHome() }
     }
-    if (aiOpen) AiNoteDialog(
+    if (aiOpen) AiNotePage(
         title = title, body = body.text, topic = taskId?.let { taskById[it]?.title } ?: habitId?.let { habitById[it]?.name },
         onSetup = { aiOpen = false; nav.navigate(Routes.AI_CARDS) },
         onDismiss = { aiOpen = false },
@@ -603,18 +593,18 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
         if (newTitle2.isNotBlank() && (title.isBlank() || replace)) title = newTitle2
         reading = true
     }
-    if (pickTask) TaskPickerDialog(vm, "Attach this note to", onDismiss = { pickTask = false }) { t ->
+    if (pickTask) TaskPicker(vm, "Attach this note to", onDismiss = { pickTask = false }) { t ->
         pickTask = false
         taskId = t.id; habitId = t.habitId
         if (title.isBlank()) title = "Untitled"
         saveNow()
     }
-    if (pickMistake) MistakePickerDialog(vm, "Attach this note to a mistake", onDismiss = { pickMistake = false }) { m ->
+    if (pickMistake) MistakePicker(vm, "Attach this note to a mistake", onDismiss = { pickMistake = false }) { m ->
         pickMistake = false
         saveNow()
         vm.run { vm.repo.attachNoteToMistake(m.id, id); vm.toast("Attached to ${m.title}") }
     }
-    if (pickHabit) HabitPickerDialog(vm, "Attach this note to a habit", onDismiss = { pickHabit = false }) { h ->
+    if (pickHabit) HabitPicker(vm, "Attach this note to a habit", onDismiss = { pickHabit = false }) { h ->
         pickHabit = false
         taskId = null; habitId = h.id
         if (title.isBlank()) title = "Untitled"
@@ -622,7 +612,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavHostController, noteId: String, n
     }
     if (aiCards) {
         val sel = body.text.substring(body.selection.min, body.selection.max).trim()
-        NoteCardsDialog(vm, title = title, text = sel.ifBlank { body.text }, fromSelection = sel.isNotBlank(),
+        NoteCardsPage(vm, title = title, text = sel.ifBlank { body.text }, fromSelection = sel.isNotBlank(),
             taskId = taskId, habitId = habitId, noteId = original?.id ?: id,
             topic = taskId?.let { taskById[it]?.title } ?: habitId?.let { habitById[it]?.name },
             onSetup = { aiCards = false; nav.navigate(Routes.AI_CARDS) }, onDismiss = { aiCards = false })
@@ -667,7 +657,7 @@ private fun FormatBar(dictation: DictationState, startVoice: Boolean, recordTo: 
  * stopped part way, or the text came out wrong), or delete it.
  */
 @Composable
-private fun RecordingsPanel(vm: AppViewModel, noteId: String, tick: Int, onText: (String) -> Unit) {
+fun RecordingsPanel(vm: AppViewModel, noteId: String, tick: Int, onText: (String) -> Unit) {
     val app = vm.app
     var files by remember { mutableStateOf<List<File>>(emptyList()) }
     var open by remember { mutableStateOf(false) }
@@ -704,7 +694,7 @@ private fun RecordingsPanel(vm: AppViewModel, noteId: String, tick: Int, onText:
                         progress = f to 0f
                         scope.launch {
                             val parts = StringBuilder()
-                            runCatching { Recordings.transcribe(app, f, { progress = f to it }) { parts.append(it).append(' ') } }
+                            runCatching { Recordings.transcribe(app, f, { progress = f to it }) { parts.append(it).append(' ') } }.unlessCancelled()
                                 .onFailure { vm.toast(it.message ?: "Whisper failed") }
                             progress = null
                             if (parts.isNotBlank()) onText(parts.toString().trim()) else vm.toast("No speech found in the recording")
@@ -716,22 +706,8 @@ private fun RecordingsPanel(vm: AppViewModel, noteId: String, tick: Int, onText:
         }
     }
     confirm?.let { f ->
-        ConfirmDelete("this recording", restorable = false, onDismiss = { confirm = null }) { f.delete(); reload++ }
+        ConfirmDelete("this recording", onDismiss = { confirm = null }) { player[0]?.release(); player[0] = null; playing = null; vm.run { app.trashBox.recording(f); reload++ } }
     }
-}
-
-/** Picks a habit of the active project. */
-@Composable
-fun HabitPickerDialog(vm: AppViewModel, title: String, onDismiss: () -> Unit, onPick: (app.focusproject.data.Habit) -> Unit) {
-    val project by vm.activeProject.collectAsStateWithLifecycle()
-    val habitById by vm.habitById.collectAsStateWithLifecycle()
-    val habits = habitById.values.filter { it.projectId == project?.id && it.deletedAt == null }.sortedBy { it.sortOrder }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            if (habits.isEmpty()) Text("No habits yet. Add one in Plan.")
-            habits.forEach { h -> TextButton(onClick = { onPick(h) }, Modifier.fillMaxWidth()) { Text(h.name, Modifier.fillMaxWidth()) } }
-        }
-    }, confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
 /** Turns selected text into a task with the full task dialog: habit, description, due date, subtasks and more. */
@@ -751,78 +727,3 @@ fun TaskFromTextDialog(vm: AppViewModel, start: String, defaultHabit: String?, n
 
 
 
-/**
- * "Make cards with AI" from a note: the AI drafts cards from the note (or the selected part), the user
- * unticks the ones they do not want, and the rest are saved under the note's task or habit with the note as source.
- */
-@Composable
-private fun NoteCardsDialog(
-    vm: AppViewModel, title: String, text: String, fromSelection: Boolean, taskId: String?, habitId: String?, noteId: String,
-    topic: String?, onSetup: () -> Unit, onDismiss: () -> Unit,
-) {
-    val ai = remember { app.focusproject.study.AiSettings(vm.app) }
-    var drafts by remember { mutableStateOf<List<app.focusproject.study.Draft>?>(null) }
-    var keep by remember { mutableStateOf(setOf<Int>()) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    var target by remember { mutableStateOf(taskId) }
-    var pickTask by remember { mutableStateOf(false) }
-    val taskById by vm.taskById.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) {
-        if (!ai.ready) return@LaunchedEffect
-        runCatching { app.focusproject.study.CardWriter(ai).fromNote(title, text, topic) }
-            .onSuccess { drafts = it; keep = it.indices.toSet() }
-            .onFailure { error = it.message ?: "The AI writer did not work" }
-    }
-    if (pickTask) TaskPickerDialog(vm, "Put the cards under", onDismiss = { pickTask = false }) { t -> pickTask = false; target = t.id }
-    AlertDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text("Cards from this note") },
-        text = {
-            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                when {
-                    !ai.ready -> Text("Set up the AI writer first: choose a service and add your key.")
-                    error != null -> Text(error!!, color = MaterialTheme.colorScheme.error)
-                    drafts == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); HGap(12)
-                        Text(if (fromSelection) "Reading the selected part of the note" else "Reading the note")
-                    }
-                    else -> {
-                        AssistChip(onClick = { pickTask = true }, label = {
-                            Text(target?.let { taskById[it]?.title } ?: if (habitId != null) "Under the note's habit" else "Choose a task",
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        })
-                        Text("${keep.size} of ${drafts!!.size} chosen", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        drafts!!.forEachIndexed { i, d ->
-                            Row(Modifier.fillMaxWidth().clickable { keep = if (i in keep) keep - i else keep + i }.padding(vertical = 4.dp)) {
-                                Checkbox(i in keep, { keep = if (it) keep + i else keep - i })
-                                Column(Modifier.weight(1f).padding(top = 12.dp)) {
-                                    MarkdownView(d.front, textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-                                    MarkdownView(d.back, textStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            when {
-                !ai.ready -> TextButton(onClick = onSetup) { Text("Set up") }
-                drafts != null -> TextButton(enabled = keep.isNotEmpty() && !saving && (target != null || habitId != null), onClick = {
-                    saving = true
-                    val chosen = drafts!!.filterIndexed { i, _ -> i in keep }
-                    vm.run {
-                        chosen.forEach { d ->
-                            vm.repo.createCard(null, d.front, d.back, taskId = target, noteId = noteId, reverse = d.reverse,
-                                habitId = if (target == null) habitId else null)
-                        }
-                        vm.toast("${chosen.size} card${if (chosen.size == 1) "" else "s"} added")
-                        onDismiss()
-                    }
-                }) { Text("Add ${keep.size}") }
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancel") } },
-    )
-}

@@ -85,7 +85,8 @@ class AssistantPrefs(context: Context) {
  * (plus read-only SQL over every table) and acts through the same command layer as the UI. Every tool it runs
  * is written to the assistant log; every change is also in the event log with source "ai".
  */
-class Assistant(private val app: FocusApp, private val actions: Actions = Actions(app)) {
+class Assistant(private val app: FocusApp, given: Actions? = null) {
+    private val actions by lazy { given ?: Actions(app) }
     val settings = AiSettings(app)
     val prefs = AssistantPrefs(app)
     private val dao get() = app.repo.dao
@@ -162,8 +163,8 @@ class Assistant(private val app: FocusApp, private val actions: Actions = Action
             - Rewards can be attached to tasks, habits, phases and projects. A recycle bin keeps every deleted item for ever (it is never emptied). There is also a phone focus lock, calendar sync and backups, which the user runs themselves.
 
             THE LIFE PROJECT
-            - Besides the study projects there is one permanent, separate project: Life. It holds the journal, money (wallets, categories, expenses, income, budgets, bills, debts), people and birthdays, custom trackers, habits the user is breaking ("war mode"), books and quotes, collections, lists, life tasks and goals. It is NOT part of Project > Phase > Habit > Task: never file Life things under the study project, and never file study things in Life.
-            - You work for the user by voice and text: when they say something like "spent 450 on dinner, slept 7 hours, no smoking today", log it straight away with the Life tools (log_expense, track, ...), then give a one-line summary of what you logged. Do not ask first unless something is unclear. Start with life_overview when the user asks about their life, money or day. Life tools never delete; deletions are done by the user in the app.
+            - Besides the study projects there is one permanent, separate project: Life. It holds the journal, notes in notebooks (general notes, apart from the days of the journal and from the study notes of a project; list_notebooks, read_life_note, write_life_note, move_life_note), money (wallets, categories, expenses, income, budgets, bills, debts), people and birthdays, custom trackers, habits the user is breaking ("war mode"), books and quotes, collections, lists, life tasks and goals, subscriptions, and time trackers with a stopwatch. A payment can be marked avoidable or waste. A line starting with # in a journal entry makes a section such as "# Job"; journal_entry text can use them. "@Name" anywhere links to that person's page, so write people as @Name. It is NOT part of Project > Phase > Habit > Task: never file Life things under the study project, and never file study things in Life.
+            - You work for the user by voice and text: when they say something like "spent 450 on dinner, slept 7 hours, no smoking today", log it straight away with the Life tools (log_expense, track, ...), then give a one-line summary of what you logged. Do not ask first unless something is unclear. Start with life_overview when the user asks about their life, money or day, and use life_recall for questions about their past ("when did I last meet...", "how was March"): it searches by meaning and gives totals the app has counted, so use those and do not add up yourself. Life tools never delete; deletions are done by the user in the app.
             - Life now: ${runCatching { LifeActions.summary(app) }.getOrDefault("(unavailable)").trim()}
 
             YOUR ACCESS
@@ -273,7 +274,7 @@ class Assistant(private val app: FocusApp, private val actions: Actions = Action
                 "forget" -> {
                     val id = args["memory_id"]?.jsonPrimitive?.contentOrNull
                     val before = prefs.memories
-                    prefs.memories = before.filter { it.id != id }
+                    before.firstOrNull { it.id == id }?.let { app.trashBox.memory(it, "AI assistant") }
                     buildJsonObject { put("ok", before.size != prefs.memories.size) }.toString()
                 }
                 "search_notes_by_meaning" -> buildJsonArray {
@@ -313,7 +314,7 @@ class Assistant(private val app: FocusApp, private val actions: Actions = Action
                 "delete_scheduled_task" -> {
                     val t = dao.aiSchedule(args.s("task_id") ?: "") ?: throw IllegalArgumentException("Scheduled task not found")
                     if (t.kind == AiScheduler.ADVICE) { dao.upsertAiSchedule(t.copy(enabled = false)); AiScheduler.sync(app); buildJsonObject { put("ok", true); put("message", "The daily advice was paused (it cannot be deleted)") }.toString() }
-                    else { dao.deleteAiSchedule(t.id); AiScheduler.sync(app); buildJsonObject { put("ok", true) }.toString() }
+                    else { app.trashBox.schedule(t, "AI assistant"); buildJsonObject { put("ok", true) }.toString() }
                 }
                 else -> actions.call(name, args, allowWrites = prefs.mode != AssistantMode.READ).toString()
             }

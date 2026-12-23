@@ -1,5 +1,8 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.many
+import androidx.compose.foundation.layout.Box
+import app.focusproject.ui.glide
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +44,9 @@ import androidx.navigation.NavHostController
 import app.focusproject.data.DependencyCriteria
 import app.focusproject.data.TaskStatus
 import app.focusproject.ui.AppViewModel
+import app.focusproject.ui.life.planIt
+import app.focusproject.ui.life.InLife
+import androidx.compose.material.icons.outlined.EditCalendar
 import app.focusproject.ui.EmptyState
 import app.focusproject.ui.HGap
 import app.focusproject.ui.Routes
@@ -76,12 +82,13 @@ fun TaskScreen(vm: AppViewModel, nav: NavHostController, taskId: String, initial
                     Column {
                         Text(task?.title ?: "Task", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(listOfNotNull(habit?.name, time?.focusMs?.takeIf { it > 0 }?.let { formatDuration(it) + " focused" },
-                            time?.sessions?.takeIf { it > 0 }?.let { "$it sessions" }).joinToString("  ·  "),
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            time?.sessions?.takeIf { it > 0 }?.let { many(it, "session") }).joinToString("  ·  "),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = { IconButton(onClick = { nav.backOrHome() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
                 actions = {
+                    if (task != null) IconButton(onClick = { vm.planIt("task", taskId, task.title) }) { Icon(Icons.Outlined.EditCalendar, "Put it in the calendar") }
                     if (task != null && task.status != TaskStatus.DONE && running == null && lock == null)
                         IconButton(onClick = { nav.navigate("start/$taskId") }) { Icon(Icons.Outlined.PlayArrow, "Start timer", tint = habit?.color?.asColor() ?: MaterialTheme.colorScheme.primary) }
                 },
@@ -114,13 +121,14 @@ fun TaskScreen(vm: AppViewModel, nav: NavHostController, taskId: String, initial
                 Tab(tab == 1, { tab = 1 }, text = { Text("Flashcards (${cardCounts[taskId] ?: 0})") })
             }
             if (tab == 0) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp)) {
+                item(key = "life") { InLife(vm, remember(taskId) { setOf("task/$taskId") }, Modifier.padding(bottom = 8.dp)) }
                 task?.let { t -> item(key = "sources") { LinkedSources(vm, app.focusproject.data.SourceTarget.TASK, taskId, t.projectId) } }
                 task?.let { t -> item(key = "mistakes") { LinkedMistakes(vm, nav, t.projectId, t.habitId, taskId) } }
                 if (notes.isEmpty()) item {
                     EmptyState(Icons.AutoMirrored.Outlined.MenuBook, "This notebook is empty",
                         "Notes here belong to ${task?.title ?: "this task"}. Write in Markdown or dictate with the microphone.")
                 }
-                items(notes, key = { it.id }) { n -> NoteCard(n, "", null, null) { nav.navigate(Routes.note(n.id)) } }
+                items(notes, key = { it.id }) { n -> Box(glide()) { NoteCard(n, "", null, null) { nav.navigate(Routes.note(n.id)) } } }
             } else TaskCardsPane(vm, nav, taskId, Modifier.fillMaxWidth())
         }
     }

@@ -89,6 +89,7 @@ class AppFlowTest {
         click("Create project")
         waitDb { dao.activeProject() != null }
         click("Finish")
+        waitText("Connect an AI"); click("Later")
         waitText("Board exams")
 
         // ---------- several projects: add one from the Home drop-down, switch back ----------
@@ -98,7 +99,7 @@ class AppFlowTest {
         type("Name", "Russian course")
         click("Save")
         settle { dao.activeProject()?.name == "Russian course" }
-        waitText("2 projects open")
+        waitText("2 open, tap to switch")
         rule.onNodeWithContentDescription("Switch project").performClick()
         rule.waitForIdle()
         click("Board exams")
@@ -216,9 +217,11 @@ class AppFlowTest {
         // ---------- settings ----------
         click("Focus")
         rule.onNodeWithContentDescription("Settings").performClick()
-        waitText("Data and backups")
+        click("Data and backups")
         click("Back up now")
         waitDb(15_000) { app.backup.listInternal().any { it.kind == "manual" } }
+        rule.onNodeWithContentDescription("Back").performClick()
+        waitText("Recycle bin")
         rule.onNodeWithContentDescription("Back").performClick()
 
         // ---------- complete the project: the ending plays ----------

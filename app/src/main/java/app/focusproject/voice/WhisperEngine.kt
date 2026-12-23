@@ -81,6 +81,9 @@ class WhisperEngine(private val store: ModelStore) {
     /** Stops a phrase that is being transcribed. */
     fun abort() { if (ptr != 0L) WhisperNative.abort(ptr) }
 
+    /** Lets the model go when no phrase is being written; the next phrase loads it again. */
+    suspend fun rest() = withContext(thread) { if (lock.tryLock()) try { release() } finally { lock.unlock() } }
+
     fun release() {
         if (ptr != 0L) { WhisperNative.free(ptr); ptr = 0L; loadedPath = null }
     }

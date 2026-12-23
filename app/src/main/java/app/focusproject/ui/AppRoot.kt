@@ -1,13 +1,13 @@
 package app.focusproject.ui
 
+import java.time.LocalDate
+import app.focusproject.power.days
+import app.focusproject.ui.life.LocalHideMoney
+import androidx.compose.foundation.layout.navigationBarsPadding
 import app.focusproject.data.Repository.EarnedReward
-import app.focusproject.ui.life.LifeDayScreen
-import app.focusproject.ui.life.LifeHomeScreen
-import app.focusproject.ui.life.JournalScreen
-import app.focusproject.ui.life.MoneyScreen
-import app.focusproject.ui.life.HabitsScreen
-import app.focusproject.ui.life.LifeCalendarScreen
-import app.focusproject.ui.life.VaultScreen
+import app.focusproject.ui.life.LifeLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import app.focusproject.ui.screens.BatteryScreen
 import app.focusproject.ui.screens.StrictSetupScreen
 import app.focusproject.ui.screens.TrashScreen
 import app.focusproject.ui.screens.KpisScreen
@@ -60,7 +60,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.flow.collectLatest
+import app.focusproject.power.Awake
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -141,12 +147,36 @@ private val tabs = listOf(
     Tab("life", "Life", Icons.Outlined.Favorite),
 )
 
-/** Current time, ticking once a second while on screen. */
+/**
+ * Current time, moving on every [periodMs] while someone can see it: it stands still when Focus is in the background or
+ * the screen is off. With [from], it moves at whole periods since then, so a clock of seconds never skips or lags.
+ */
 @Composable
-fun rememberNow(periodMs: Long = 1000): Long {
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(periodMs) { while (true) { now = System.currentTimeMillis(); delay(periodMs) } }
+fun rememberNow(periodMs: Long = 1000, from: Long = 0): Long {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(periodMs, from, owner) {
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            Awake.screen.collectLatest { on ->
+                while (on) { now = System.currentTimeMillis(); delay((periodMs - Math.floorMod(now - from, periodMs)).coerceAtLeast(periodMs / 10)) }
+            }
+        }
+    }
     return now
+}
+
+/**
+ * Today's date, for everything on the screen. Focus stays in memory overnight, and pages ask the clock for today wherever
+ * they need it, so a new day has to draw them all again: a changed value of this kind (a static one) does that. What was
+ * typed, chosen or scrolled to stays. Something remembered that depends on today takes `LocalDay.current` as a key.
+ */
+val LocalDay = androidx.compose.runtime.staticCompositionLocalOf<LocalDate> { LocalDate.now() }
+
+/** Keeps a page that was left on today, or on this month, there when a new day begins. What was chosen by hand stays. */
+@Composable
+fun <T> FollowToday(shown: T, of: (LocalDate) -> T, show: (T) -> Unit) {
+    val day = LocalDay.current; var was by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(day) }
+    LaunchedEffect(day) { if (day != was) { if (shown == of(was)) show(of(day)); was = day } }
 }
 
 @Composable
@@ -161,6 +191,7 @@ fun AppRoot(activity: MainActivity) {
 
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
+    val overlay = remember { OverlayHost() }
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
     val running by vm.running.collectAsStateWithLifecycle()
@@ -172,6 +203,15 @@ fun AppRoot(activity: MainActivity) {
     LaunchedEffect(Unit) { vm.repo.earnedRewards.collect { earned = earned + it } }
     earned.firstOrNull()?.let { e -> RewardEarnedDialog(vm, e) { earned = earned.drop(1) } }
 
+    // What a tap from outside asks for may lie right under Life already. Nothing moves there then, so Life makes room here.
+    LaunchedEffect(activity.routeRequest.value) { if (activity.routeRequest.value?.route?.startsWith("life") == false) vm.closeLife() }
+    LaunchedEffect(request) {
+        if (request == null) return@LaunchedEffect
+        if (route == Routes.TIMER) vm.closeLife()
+        // The session has ended since, and an old widget still showed it: the wish to end it must not wait for the next one.
+        if (vm.repo.dao.runningSession() == null) activity.timerRequest.value = null
+    }
+
     // Notification taps open the timer.
     LaunchedEffect(request) {
         if (request != null && vm.repo.dao.runningSession() != null && route != Routes.TIMER) nav.navigate(Routes.TIMER)
@@ -181,13 +221,37 @@ fun AppRoot(activity: MainActivity) {
     LaunchedEffect(routeRequest) {
         val r = routeRequest ?: return@LaunchedEffect
         if (!app.prefs.onboardingDone) return@LaunchedEffect
-        if (r.route.startsWith("start/") && vm.repo.dao.runningSession() != null) nav.navigate(Routes.TIMER)
-        else nav.navigate(r.route) { launchSingleTop = true }
+        if (r.route.startsWith("life")) vm.openLife(r.route)
+        else if (r.route.startsWith("start/") && vm.repo.dao.runningSession() != null) nav.openPage(Routes.TIMER)
+        else if (!nav.openPage(r.route, overlay.busy)) vm.toast(NO_PAGE)
     }
+    // Life lies on top of this screen; going anywhere else on the study side puts it away.
+    val lifeOpen by vm.life.collectAsStateWithLifecycle()
+    // Android may take the app out of memory while another one is in front: Life was open then, so it is again, where it was.
+    var inLife by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { if (inLife && vm.life.value == null) vm.openLife() }
+    LaunchedEffect(lifeOpen) { inLife = lifeOpen != null }
+    // Where nothing moved (that page was under Life already), Back from the next page must not lead to Life.
+    LaunchedEffect(Unit) { vm.appRoutes.collect { if (!nav.openPage(it, overlay.busy)) vm.toast(NO_PAGE); vm.cameFromLife = false } }
+    androidx.compose.runtime.DisposableEffect(nav) {
+        var first = true
+        val l = androidx.navigation.NavController.OnDestinationChangedListener { _, d, _ ->
+            // A review that opens by itself waits underneath; it does not shut what is being written in Life.
+            if (!first && d.route?.startsWith("review") != true) vm.closeLife()
+            first = false
+            // A page opened from Life (a study task on its calendar, a link in the journal): Back from it leads to Life again.
+            val here = nav.currentBackStackEntry?.id
+            if (vm.cameFromLife) { vm.cameFromLife = false; vm.underLife = nav.previousBackStackEntry?.id } else if (vm.underLife != null && here == vm.underLife) { vm.underLife = null; vm.openLife() }
+        }
+        nav.addOnDestinationChangedListener(l)
+        onDispose { nav.removeOnDestinationChangedListener(l) }
+    }
+
     // A finished session always gets its review screen, opened automatically once per session
     // (the database flow can briefly lag behind a just-saved review).
-    LaunchedEffect(unreviewed?.id, route) {
+    LaunchedEffect(unreviewed?.id, route, lifeOpen == null) {
         val s = unreviewed ?: return@LaunchedEffect
+        if (lifeOpen != null) return@LaunchedEffect
         // The timer screen opens the review itself when its session ends.
         if (route != null && !route.startsWith("review") && route != Routes.ONBOARDING && route != Routes.TIMER &&
             vm.autoOpenedReviews.add(s.id)
@@ -199,7 +263,15 @@ fun AppRoot(activity: MainActivity) {
     val startDestination = if (app.prefs.onboardingDone) Routes.HOME else Routes.ONBOARDING
     val showBar = route in tabs.map { it.route }
 
+    val prefsTick by app.prefs.changes.collectAsStateWithLifecycle()
+    val pace = remember(prefsTick) { app.prefs.animationScale }
+    val noAmounts = remember(prefsTick) { app.prefs.moneyHidden }
+    val day by remember { days() }.collectAsStateWithLifecycle(LocalDate.now())
+    androidx.compose.runtime.CompositionLocalProvider(LocalMotion provides pace, LocalOverlay provides overlay, LocalHideMoney provides noAmounts, LocalDay provides day) { AppLinks(vm) {
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+    // While Life covers it, the screen underneath stays alive but is hidden from screen readers.
     Scaffold(
+        modifier = if (lifeOpen != null) Modifier.clearAndSetSemantics { } else Modifier,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (showBar) Column {
@@ -209,7 +281,9 @@ fun AppRoot(activity: MainActivity) {
                         NavigationBarItem(
                             selected = route == t.route,
                             onClick = {
-                                if (t.route == Routes.HOME) {
+                                vm.underLife = null
+                                if (t.route == "life") vm.openLife()
+                                else if (t.route == Routes.HOME) {
                                     // Home is the bottom of the back stack: go back down to it. Navigating to it with
                                     // restoreState would bring back the tab just left, since that tab's saved screens are
                                     // filed under the start destination, and the tap would seem to do nothing.
@@ -228,15 +302,14 @@ fun AppRoot(activity: MainActivity) {
             }
         },
     ) { pad ->
-        // Screen changes: a short fade, its length set in Settings (Navigation's own default is 700 ms).
-        val ms = (vm.app.prefs.animationScale * 400).toInt()
+        val motion = Motion(LocalMotion.current)
+        val main = tabs.map { it.route }
+        fun flat(a: androidx.navigation.NavBackStackEntry, b: androidx.navigation.NavBackStackEntry) = a.destination.route in main && b.destination.route in main
         val aiOpen by vm.assistantOpen.collectAsStateWithLifecycle()
         androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
         NavHost(nav, startDestination = startDestination, modifier = Modifier.padding(bottom = if (showBar) pad.calculateBottomPadding() else 0.dp),
-            enterTransition = { if (ms == 0) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(ms)) },
-            exitTransition = { if (ms == 0) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(ms / 2)) },
-            popEnterTransition = { if (ms == 0) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(ms)) },
-            popExitTransition = { if (ms == 0) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(ms / 2)) },
+            enterTransition = { if (flat(initialState, targetState)) motion.tabIn() else motion.into() }, exitTransition = { if (flat(initialState, targetState)) motion.tabOut() else motion.under() },
+            popEnterTransition = { if (flat(initialState, targetState)) motion.tabIn() else motion.backInto() }, popExitTransition = { if (flat(initialState, targetState)) motion.tabOut() else motion.away() },
         ) {
             composable(Routes.ONBOARDING) { OnboardingScreen(vm) { nav.navigate(Routes.HOME) { popUpTo(0) } } }
             composable(Routes.HOME) { HomeScreen(vm, nav) }
@@ -248,8 +321,9 @@ fun AppRoot(activity: MainActivity) {
             composable(Routes.PROJECTS + "?create={create}", arguments = listOf(navArgument("create") { defaultValue = "" })) { e ->
                 ProjectsScreen(vm, nav, startCreating = e.arguments?.getString("create") == "1")
             }
-            composable(Routes.SETTINGS) { SettingsScreen(vm, nav) }
+            composable(Routes.SETTINGS + "?area={area}", arguments = listOf(navArgument("area") { defaultValue = "" })) { e -> SettingsScreen(vm, nav, e.arguments?.getString("area").orEmpty()) }
             composable("strict") { StrictSetupScreen(vm, nav) }
+            composable("battery") { BatteryScreen(vm, nav) }
             composable(Routes.VOICE) { VoiceSettingsScreen(vm, nav) }
             composable(Routes.ROADMAP) { RoadmapScreen(vm, nav) }
             composable(Routes.TIMELINE) { TimelineScreen(vm, nav) }
@@ -285,13 +359,6 @@ fun AppRoot(activity: MainActivity) {
                     newHabitId = e.arguments?.getString("habitId")?.ifBlank { null }, newMistakeId = e.arguments?.getString("mistakeId")?.ifBlank { null })
             }
             composable(Routes.CARDS) { CardsScreen(vm, nav) }
-            composable("life") { LifeHomeScreen(vm, nav) }
-            composable("life/day/{day}") { e -> LifeDayScreen(vm, nav, e.arguments?.getString("day")?.toLongOrNull() ?: java.time.LocalDate.now().toEpochDay()) }
-            composable("life/journal") { JournalScreen(vm, nav) }
-            composable("life/money") { MoneyScreen(vm, nav) }
-            composable("life/habits") { HabitsScreen(vm, nav) }
-            composable("life/calendar") { LifeCalendarScreen(vm, nav) }
-            composable("life/vault") { VaultScreen(vm, nav) }
             composable("deck/{deckId}") { e -> DeckScreen(vm, nav, e.arguments?.getString("deckId")!!) }
             composable("card/{deckId}/{cardId}?taskId={taskId}&noteId={noteId}&front={front}&habitId={habitId}&ai={ai}",
                 arguments = listOf(navArgument("taskId") { defaultValue = "" }, navArgument("noteId") { defaultValue = "" }, navArgument("front") { defaultValue = "" },
@@ -320,6 +387,12 @@ fun AppRoot(activity: MainActivity) {
         }
         if (aiOpen) AssistantSheet(vm, nav) { vm.assistantOpen.value = false }
     }
+    LifeLayer(vm, lifeOpen) { running?.let { s -> RunningBar(s.state == SessionState.BREAK, vm) { vm.openInApp(Routes.TIMER) } } }
+    // Messages show over Life too; a full-screen editor has its own place for them.
+    if (lifeOpen != null && !overlay.covered) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 80.dp))
+    OverlayPages(overlay, snackbar)
+    }
+    } }
 }
 
 /**
@@ -328,7 +401,7 @@ fun AppRoot(activity: MainActivity) {
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun AiButton(vm: AppViewModel, modifier: Modifier, edge: Boolean) {
+internal fun AiButton(vm: AppViewModel, modifier: Modifier, edge: Boolean) {
     if (androidx.compose.foundation.layout.WindowInsets.isImeVisible) return
     val prefs = remember { vm.app.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE) }
     val key = if (edge) "ai_edge" else "ai_btn"
@@ -343,12 +416,12 @@ private fun AiButton(vm: AppViewModel, modifier: Modifier, edge: Boolean) {
     }
     if (edge) Surface(
         onClick = { vm.assistantOpen.value = true },
-        modifier = modifier.then(drag).size(width = 22.dp, height = 52.dp),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp),
-        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.9f), shadowElevation = 3.dp,
+        modifier = modifier.then(drag).size(width = 11.dp, height = 56.dp),  // Narrower than the 16 dp beside a page, so it never sits on words.
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f),
     ) {
         androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.AutoAwesome, "Assistant", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer)
+            Icon(Icons.Outlined.AutoAwesome, "Assistant", Modifier.size(10.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     } else androidx.compose.material3.SmallFloatingActionButton(
         onClick = { vm.assistantOpen.value = true },
@@ -368,6 +441,53 @@ private fun RunningBar(onBreak: Boolean, vm: AppViewModel, onClick: () -> Unit) 
                 style = MaterialTheme.typography.bodyMedium)
         }
     }
+}
+
+internal const val NO_PAGE = "That page is not there any more"
+
+/**
+ * Opens a page by its address. An address comes from outside too (a widget placed by an older version, a shortcut, a link
+ * in a note), so one that leads nowhere says so (false) instead of closing the app.
+ *
+ * Another note, day or task gets a page of its own, even when the same kind of page is on top already: reusing that one
+ * ("single top") would keep what it remembers, and so still show the first note. And an address that asks for something to
+ * be done ([remade]) does it each time, also when its page is still open from the last time. With [keep], a form is open
+ * on the page in front, perhaps half written: that page stays underneath, whatever comes.
+ */
+internal fun NavHostController.openPage(route: String, keep: Boolean = false): Boolean = try {
+    val top = currentBackStackEntry; val old = remade(route)
+    val here = top != null && (shows(route) || old.orEmpty().any { top.destination.route?.startsWith(it) == true })
+    if (!here || keep && old != null) navigate(route) else if (old != null) navigate(route) { popUpTo(top!!.destination.id) { inclusive = true } }
+    true
+} catch (e: IllegalArgumentException) { android.util.Log.w("Focus", "No page for this address", e); false }
+
+/** Whether the page in front is the one at this address. */
+internal fun NavHostController.shows(route: String) = currentBackStackEntry?.let { e -> showsPage(e.destination.route, e.arguments, route) { e.destination.arguments[it]?.defaultValue?.toString() } } == true
+
+/**
+ * For addresses that are more than a place to come back to: the beginnings of the pages that make room for them (these save by
+ * themselves). A page about a day may be showing another day by now: opened yesterday as "today", or moved there by hand, and what is
+ * written next would land under the wrong date. Cards that are due, a blank note and a recording ("=1") are begun each time.
+ * Not a new flashcard: that is saved by hand, so the one in front is still being written.
+ */
+private fun remade(route: String): List<String>? = when {
+    route.startsWith("life/entry/") || route.startsWith("life/day/") -> listOf("life/entry/", "life/day/")
+    route.startsWith("life/report") -> listOf("life/report")
+    route.startsWith("study/") -> listOf("study/")
+    route.startsWith("note/new") || route.startsWith("life/note/new") || ONCE.containsMatchIn(route) && !route.startsWith("card/") -> emptyList()
+    else -> null
+}
+private val ONCE = Regex("[?&]\\w+=1(&|$)")
+
+private val ARG = Regex("""\{(\w+)\}""")
+
+/** Whether the page opened from [pattern] ("task/{id}?tab={tab}") with [args] is the one that [route] asks for; [usual] is what a part has when an address leaves it out. */
+internal fun showsPage(pattern: String?, args: android.os.Bundle?, route: String, usual: (String) -> String? = { null }): Boolean {
+    if (pattern == null) return false
+    // With a scheme in front, so an id that holds a colon is not taken for one.
+    fun page(s: String) = android.net.Uri.parse("page:/$s")
+    val here = page(ARG.replace(pattern) { Regex.escapeReplacement(android.net.Uri.encode(args?.getString(it.groupValues[1]).orEmpty())) }); val to = page(route)
+    return here.path == to.path && (here.queryParameterNames + to.queryParameterNames).all { here.getQueryParameter(it).orEmpty() == (to.getQueryParameter(it) ?: usual(it)).orEmpty() }
 }
 
 fun NavHostController.backOrHome() {

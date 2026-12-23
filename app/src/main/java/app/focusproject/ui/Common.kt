@@ -1,6 +1,14 @@
 package app.focusproject.ui
 
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -107,11 +115,13 @@ fun formatHours(ms: Long): String {
 private val timeFmt = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
 private val dateFmt = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
 private val dayFmt = DateTimeFormatter.ofPattern("EEEE, d MMMM")
+private val dayYearFmt = DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy")
 
 fun Long.toLocalDate(): LocalDate = Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalDate()
 fun formatTime(ms: Long): String = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(timeFmt)
 fun formatDate(ms: Long): String = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(dateFmt)
-fun formatDay(d: LocalDate): String = d.format(dayFmt)
+/** "Tuesday, 22 December", with the year when it is not this one. */
+fun formatDay(d: LocalDate): String = d.format(if (d.year == LocalDate.now().year) dayFmt else dayYearFmt)
 fun LocalDate.startMs(): Long = atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
 // ---------- small components ----------
@@ -141,12 +151,12 @@ fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifie
 @Composable
 fun ColorPicker(selected: Long, onSelect: (Long) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        HabitPalette.forEach { (_, c) ->
+        HabitPalette.forEach { (name, c) ->
             val isSel = c == selected
             Box(
-                Modifier.size(36.dp).background(c.asColor(), CircleShape)
+                Modifier.size(36.dp).clip(CircleShape).background(c.asColor())
                     .then(if (isSel) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
-                    .clickable { onSelect(c) }
+                    .selectable(isSel, role = Role.RadioButton) { onSelect(c) }.semantics { contentDescription = name }
             )
         }
     }
@@ -207,6 +217,9 @@ fun LabeledValue(label: String, value: String, modifier: Modifier = Modifier) {
     }
 }
 
+/** "1 day", "2 days". */
+fun many(n: Int, what: String, more: String = what + "s") = "$n ${if (n == 1) what else more}"
+
 @Composable
 fun Gap(h: Int = 8) = Spacer(Modifier.height(h.dp))
 
@@ -224,15 +237,42 @@ fun FlowChips(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
 
 /**
  * Asks before something is deleted. Deleted things go to the recycle bin and can be put back,
- * which the message says, so nobody is scared off a delete they meant.
+ * which the message says, so nobody is scared off a delete they meant. [restorable] null says nothing about it (a
+ * download that can be fetched again).
  */
 @androidx.compose.runtime.Composable
-fun ConfirmDelete(what: String, detail: String? = null, restorable: Boolean = true, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+fun ConfirmDelete(what: String, detail: String? = null, restorable: Boolean? = true, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = { androidx.compose.material3.Text("Delete $what?") },
-        text = { androidx.compose.material3.Text(listOfNotNull(detail, if (restorable) "You can put it back from the recycle bin in Settings." else "This cannot be undone.").joinToString("\n\n")) },
+        text = { androidx.compose.material3.Text(listOfNotNull(detail?.takeIf { it.isNotBlank() }, when (restorable) { true -> "It goes to the recycle bin, and you can put it back from there."; false -> "This cannot be undone."; null -> null }).joinToString("\n\n")) },
         confirmButton = { androidx.compose.material3.TextButton(onClick = { onDismiss(); onConfirm() }) { androidx.compose.material3.Text("Delete") } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { androidx.compose.material3.Text("Cancel") } },
     )
+}
+
+/** A bin button that asks first. */
+@androidx.compose.runtime.Composable
+fun DeleteIcon(what: String, detail: String? = null, restorable: Boolean? = true, label: String = "Delete", onConfirm: () -> Unit) {
+    var ask by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.material3.IconButton(onClick = { ask = true }) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Delete, label) }
+    if (ask) ConfirmDelete(what, detail, restorable, { ask = false }, onConfirm)
+}
+
+/** The same as a text button, for dialogs. */
+@androidx.compose.runtime.Composable
+fun DeleteText(what: String, detail: String? = null, restorable: Boolean? = true, label: String = "Delete", onConfirm: () -> Unit) {
+    var ask by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.material3.TextButton(onClick = { ask = true }) { androidx.compose.material3.Text(label) }
+    if (ask) ConfirmDelete(what, detail, restorable, { ask = false }, onConfirm)
+}
+
+/**
+ * One piece of a card that is spread over several entries of a lazy list: only the first and the last piece have round
+ * corners, so together they look like one card, and only the pieces on the screen are made.
+ */
+@Composable
+fun CardPiece(modifier: Modifier = Modifier, first: Boolean = false, last: Boolean = false, color: Color = MaterialTheme.colorScheme.surfaceContainerHighest, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    val top = if (first) 12.dp else 0.dp; val end = if (last) 12.dp else 0.dp
+    androidx.compose.material3.Surface(modifier.fillMaxWidth(), androidx.compose.foundation.shape.RoundedCornerShape(top, top, end, end), color, MaterialTheme.colorScheme.onSurface) { Column(content = content) }
 }

@@ -94,7 +94,11 @@ enum class CardKind(val label: String, val instruction: String) {
 
 class CardWriter(private val settings: AiSettings) {
 
-    class Failed(message: String) : IOException(message)
+    /** Why the AI gave nothing, in words for the user. [code] is what the service answered with, -1 for an answer that made no sense. */
+    class Failed(message: String, val code: Int = 0) : IOException(message) {
+        /** The service or the model cannot do this, now or later. Being offline, slow or over a limit is not that. */
+        val no get() = code in setOf(-1, 400, 403, 404, 405, 410, 415, 422, 501)
+    }
 
     suspend fun write(speech: String, topic: String? = null): List<Draft> {
         val content = AiChat(settings).complete(systemPrompt(settings.template), userPrompt(speech, topic))

@@ -1,12 +1,13 @@
 package app.focusproject.ui
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import android.annotation.SuppressLint
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +18,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.webkit.WebViewAssetLoader
 import java.io.File
 
@@ -30,9 +39,18 @@ import java.io.File
 @Composable
 fun HtmlPreview(path: String, onOpen: () -> Unit, modifier: Modifier = Modifier, height: Dp = 220.dp) {
     val url = HtmlViewerActivity.urlFor(path) ?: return
+    var page by remember { mutableStateOf<WebView?>(null) }
+    var lost by remember(path) { mutableIntStateOf(0) }
+    // A page's scripts and animations stop with the app: Android would let them run on in the background.
+    val shown = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(shown, page) {
+        val watch = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) page?.onPause() else if (e == Lifecycle.Event.ON_START) page?.onResume() }
+        shown.addObserver(watch)
+        onDispose { shown.removeObserver(watch) }
+    }
     Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(8.dp))) {
-        AndroidView(
-            factory = { ctx ->
+        if (lost <= PAGE_TRIES) key(lost) { AndroidView(
+            factory = { c -> webOr(c) { ctx ->
                 val loader = HtmlViewerActivity.assetLoader(ctx)
                 WebView(ctx).apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -51,7 +69,7 @@ fun HtmlPreview(path: String, onOpen: () -> Unit, modifier: Modifier = Modifier,
                         mediaPlaybackRequiresUserGesture = true
                         mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     }
-                    webViewClient = object : WebViewClient() {
+                    webViewClient = object : SteadyClient({ lost++ }) {
                         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                             loader.shouldInterceptRequest(request.url)
                         // The preview stays on its page.
@@ -59,11 +77,12 @@ fun HtmlPreview(path: String, onOpen: () -> Unit, modifier: Modifier = Modifier,
                             request.isForMainFrame && request.url.host != HtmlViewerActivity.HOST
                     }
                     loadUrl(url)
+                    page = this
                 }
-            },
-            onRelease = { it.stopLoading(); it.destroy() },
+            } },
+            onRelease = { page = null; (it as? WebView)?.destroy() },
             modifier = Modifier.matchParentSize(),
-        )
+        ) }
         // Above the page: takes every touch, so the list scrolls and a tap opens the page.
         Box(Modifier.matchParentSize().clickable(onClick = onOpen))
     }

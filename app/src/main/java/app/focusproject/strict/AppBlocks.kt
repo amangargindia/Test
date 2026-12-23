@@ -37,8 +37,16 @@ class AppBlocks(private val prefs: SharedPreferences, private val clock: Clock) 
         return saved.mapValues { (it.value - passed).coerceAtLeast(0) }.filterValues { it > 0 }
     }
 
-    /** Saves the time left; call every few seconds while a block runs (and at boot). */
-    @Synchronized fun checkpoint() { if (load().isNotEmpty() || prefs.contains(MAP)) save(remaining()) }
+    /**
+     * Saves the time left (at boot, and now and then while a block runs). It may be called as often as wanted: with
+     * [every] it writes only when the last save is that old. Once no block is left there is nothing to save.
+     */
+    @Synchronized fun checkpoint(every: Long = 0) {
+        if (load().isEmpty()) { if (prefs.contains(MAP)) prefs.edit().remove(MAP).apply(); return }
+        val sameBoot = prefs.getInt(BOOT, -1) == clock.boot()
+        if (every > 0 && sameBoot && clock.elapsed() - prefs.getLong(ANCHOR, 0) in 0 until every && remaining().size == load().size) return
+        save(remaining())
+    }
 
     fun blocked(): Set<String> = remaining().keys
     val active: Boolean get() = remaining().isNotEmpty()
@@ -53,7 +61,7 @@ class AppBlocks(private val prefs: SharedPreferences, private val clock: Clock) 
         require(durationMs > 0) { "A block needs a length" }
         val now = remaining().toMutableMap()
         for (p in packages) now[p] = maxOf(now[p] ?: 0, durationMs.coerceAtMost(MAX_MS))
-        save(now)
+        save(now, changed = true)
     }
 
     /** Makes a running block longer; never shorter, at most [MAX_MS] in all from now. */
@@ -62,25 +70,28 @@ class AppBlocks(private val prefs: SharedPreferences, private val clock: Clock) 
         val now = remaining().toMutableMap()
         val left = now[pkg] ?: return
         now[pkg] = maxOf(left, (left + ms).coerceAtMost(MAX_MS))
-        save(now)
+        save(now, changed = true)
     }
 
     private fun load(): Map<String, Long> = prefs.getString(MAP, "")!!.lines().mapNotNull { l ->
         val i = l.lastIndexOf('\t'); if (i <= 0) null else l.substring(i + 1).toLongOrNull()?.let { l.substring(0, i) to it }
     }.toMap()
 
-    private fun save(m: Map<String, Long>) {
+    private fun save(m: Map<String, Long>, changed: Boolean = false) {
         prefs.edit().putString(MAP, m.entries.joinToString("\n") { "${it.key}\t${it.value}" })
             .putLong(ANCHOR, clock.elapsed()).putInt(BOOT, clock.boot()).putLong(WALL, clock.wall()).putBoolean(AUTO, clock.autoTime())
+            .apply { if (changed) putInt(REV, prefs.getInt(REV, 0) + 1) }
             .commit()
     }
 
-    fun listen(l: SharedPreferences.OnSharedPreferenceChangeListener) = prefs.registerOnSharedPreferenceChangeListener(l)
-    fun unlisten(l: SharedPreferences.OnSharedPreferenceChangeListener) = prefs.unregisterOnSharedPreferenceChangeListener(l)
+    /** Calls [l] when a block is made or made longer. Saving the time left never calls it (see [StrictLock.listen]). */
+    fun listen(l: () -> Unit) = signals.add(l)
+    fun unlisten(l: () -> Unit) = signals.remove(l)
+    private val signals = Signals(prefs) { it == null || it == REV }
 
     companion object {
         private const val MAP = "blocks"; private const val ANCHOR = "anchor"; private const val BOOT = "boot"
-        private const val WALL = "wall"; private const val AUTO = "autoTime"
+        private const val WALL = "wall"; private const val AUTO = "autoTime"; private const val REV = "rev"
         /** The longest a block can be from now. */
         const val MAX_MS = 60L * 24 * 3_600_000
 

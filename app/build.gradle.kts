@@ -14,8 +14,9 @@ android {
         applicationId = "app.focusproject"
         minSdk = 26
         targetSdk = 36
-        versionCode = 37
-        versionName = "1.29.0"
+        versionCode = 40
+        versionName = "1.34.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // Phones (64-bit ARM) and the 64-bit emulator.
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -50,7 +51,9 @@ android {
             signingConfig = signingConfigs.getByName("fixed")
         }
         release {
-            isMinifyEnabled = false
+            // See proguard-rules.pro. Check a release build on a phone or emulator after adding a library.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("fixed")
         }
     }
@@ -63,9 +66,18 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.maxHeapSize = "3g"
+            // -PtestForks=3 runs the test classes in that many processes at once; each has its own data.
+            it.maxParallelForks = (project.findProperty("testForks") ?: "1").toString().toInt()
+            // Optional: -PlifeShots=<folder> makes LifeFlowTest save a picture of every Life screen.
+            it.systemProperty("life.shots", (project.findProperty("lifeShots") ?: "").toString())
             // The Life screen walk-through shares the on-disk app data with AppFlowTest, so the two cannot run in one JVM.
-            // Run it on its own: ./gradlew testDebugUnitTest -PlifeFlow --tests app.focusproject.LifeFlowTest
-            if (!project.hasProperty("lifeFlow")) it.exclude("**/LifeFlowTest*")
+            // Run it on its own: ./gradlew testDebugUnitTest -PlifeFlow -PtestForks=3 --tests "app.focusproject.LifeFlow*"
+            // Each walk starts a fresh app, so each has a process of its own.
+            if (project.hasProperty("lifeFlow")) it.setForkEvery(1) else it.exclude("**/LifeFlow*")
+            // -PspeedTest fills a database with three years of made-up data and prints how long the heavy readers take (SpeedTest).
+            if (project.hasProperty("speedTest")) it.systemProperty("speedTest", "1")
+            if (project.hasProperty("seedTo")) it.systemProperty("seedTo", project.property("seedTo").toString())
+            if (project.hasProperty("speedPages")) it.systemProperty("speedPages", project.property("speedPages").toString())
             // Robolectric downloads Android jars; use Google's Maven Central mirror.
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
             // Optional real Whisper check: -PwhisperDir=<folder with a host libfocuswhisper.so, models and jfk.wav>
@@ -116,6 +128,9 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.9.5")
     implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("androidx.webkit:webkit:1.14.0")
+    // Makes attached videos smaller (notes/Shrink.kt).
+    implementation("androidx.media3:media3-transformer:1.8.0")
+    implementation("androidx.media3:media3-effect:1.8.0")
     implementation("ru.noties:jlatexmath-android:0.2.0")
     implementation("ru.noties:jlatexmath-android-font-greek:0.2.0")
     implementation("ru.noties:jlatexmath-android-font-cyrillic:0.2.0")
@@ -146,4 +161,9 @@ dependencies {
     testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("androidx.room:room-testing:2.8.3")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+
+    // DeviceTest: what only a real Android can do (codecs, the WebView's PDF writer). Not part of the app.
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test:core-ktx:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit-ktx:1.3.0")
 }

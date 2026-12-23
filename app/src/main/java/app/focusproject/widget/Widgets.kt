@@ -1,5 +1,13 @@
 package app.focusproject.widget
 
+import app.focusproject.life.LifeText
+import app.focusproject.life.LifePlan
+import app.focusproject.data.quietly
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -66,6 +74,9 @@ import androidx.glance.unit.ColorProvider
 import app.focusproject.FocusApp
 import app.focusproject.MainActivity
 import app.focusproject.R
+import app.focusproject.data.GoalOutcome
+import app.focusproject.data.LifeKind
+import app.focusproject.data.OffDays
 import app.focusproject.data.RewardTarget
 import app.focusproject.data.SegmentType
 import app.focusproject.data.SessionMode
@@ -73,7 +84,13 @@ import app.focusproject.data.SessionState
 import app.focusproject.data.TaskItem
 import app.focusproject.data.TaskStatus
 import app.focusproject.data.Unlocks
+import app.focusproject.life.LifeLogic
+import app.focusproject.life.TimeBlocks
+import app.focusproject.power.Awake
+import app.focusproject.power.Changes
+import app.focusproject.power.WorkLog
 import app.focusproject.reminders.DueReminders
+import app.focusproject.stats.FocusFacts
 import app.focusproject.stats.Period
 import app.focusproject.stats.Stats
 import app.focusproject.study.StudyQueue
@@ -83,6 +100,7 @@ import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamicColorScheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -95,19 +113,50 @@ import java.time.ZoneId
 
 private val VERSION = longPreferencesKey("version")
 
-/** Refreshes every widget shortly after data changes (several quick changes cause one refresh). */
+/**
+ * Keeps the home screen widgets up to date without ever waking the phone. A change refreshes only the widgets that are on
+ * the home screen and show that kind of data, several quick changes together; while Focus itself is open nobody sees the
+ * home screen, so that waits until it is left. A new day is noticed by an alarm that waits for the phone to be in use.
+ */
 object WidgetUpdater {
     private var job: Job? = null
-    private val all: List<GlanceAppWidget> get() = listOf(TimerWidget(), TodayWidget(), TasksWidget(), CardsWidget(), QuickWidget(), CalendarWidget())
+    private val waiting = mutableSetOf<String>()
 
-    fun request(app: FocusApp, delayMs: Long = 1200) {
-        synchronized(this) {
-            job?.cancel()
-            job = app.appScope.launch { delay(delayMs); refreshAll(app) }
-        }
+    private class Kind(val receiver: Class<out GlanceAppWidgetReceiver>, val shows: Set<String>, val widget: () -> GlanceAppWidget)
+    /** The project's colour, which every widget takes on, or a setting. */
+    const val LOOK = "look"
+    private val study = setOf(Changes.STUDY, Changes.NOTES, LOOK); private val life = setOf(Changes.LIFE, LOOK)
+    private val all = listOf(
+        Kind(TimerWidgetReceiver::class.java, study) { TimerWidget() }, Kind(TodayWidgetReceiver::class.java, study) { TodayWidget() },
+        Kind(TasksWidgetReceiver::class.java, study) { TasksWidget() }, Kind(CardsWidgetReceiver::class.java, study) { CardsWidget() },
+        Kind(CalendarWidgetReceiver::class.java, study) { CalendarWidget() }, Kind(QuickWidgetReceiver::class.java, setOf(LOOK)) { QuickWidget() },
+        Kind(WalletWidgetReceiver::class.java, life) { WalletWidget() }, Kind(QuoteWidgetReceiver::class.java, life) { QuoteWidget() },
+        Kind(LifeTodayWidgetReceiver::class.java, life) { LifeTodayWidget() }, Kind(NotesWidgetReceiver::class.java, life) { NotesWidget() },
+    )
+
+    private fun placed(context: Context, k: Kind) = runCatching { AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, k.receiver)).isNotEmpty() }.getOrDefault(false)
+
+    fun request(app: FocusApp, what: Set<String>, delayMs: Long = 1200) = synchronized(this) {
+        waiting += what
+        if (Awake.app.value) return@synchronized
+        job?.cancel()
+        job = app.appScope.launch { delay(delayMs); flush(app) }
     }
 
-    suspend fun refreshAll(context: Context) = all.forEach { runCatching { refresh(context, it) } }
+    /** Refreshes what has been waiting. */
+    suspend fun flush(app: FocusApp) {
+        val what = synchronized(this) { waiting.toSet().also { waiting.clear() } }
+        if (what.isNotEmpty()) refresh(app) { k -> k.shows.any { it in what } }
+    }
+
+    suspend fun refreshAll(context: Context) = refresh(context) { true }
+
+    private suspend fun refresh(context: Context, wanted: (Kind) -> Boolean) {
+        val todo = all.filter { wanted(it) && placed(context, it) }
+        if (todo.isEmpty()) return
+        app(context).workLog.time(WorkLog.WIDGETS) { todo.forEach { runCatching { refresh(context, it.widget()) } } }
+        app(context).prefs.widgetsAt = System.currentTimeMillis()
+    }
 
     suspend fun refresh(context: Context, widget: GlanceAppWidget) {
         GlanceAppWidgetManager(context).getGlanceIds(widget.javaClass).forEach { id -> refresh(context, widget, id) }
@@ -117,13 +166,40 @@ object WidgetUpdater {
         updateAppWidgetState(context, id) { it[VERSION] = (it[VERSION] ?: 0L) + 1 }
         widget.update(context, id)
     }
+
+    fun start(app: FocusApp) {
+        newDay(app)
+        // The phone is taken up again: a widget that is an hour old says "today" and "overdue" by what is true now.
+        app.appScope.launch { Awake.screen.drop(1).collect { on -> if (on && System.currentTimeMillis() - app.prefs.widgetsAt > 3_600_000L) { delay(800); if (!Awake.app.value) refreshAll(app) } } }
+    }
+
+    /** Midnight, when a widget is on the home screen: an alarm that does not wake the phone, but goes off when it is next in use. */
+    fun newDay(context: Context) {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        val pi = PendingIntent.getBroadcast(context, 4440, Intent(context, NewDayReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        if (all.none { placed(context, it) }) return am.cancel(pi)
+        am.set(AlarmManager.RTC, startOfDay(LocalDate.now().plusDays(1)) + 30_000, pi)
+    }
+}
+
+/** A new day began: the widgets say so, and the next midnight is set. */
+class NewDayReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync(); val a = app(context)
+        a.appScope.launch { try { runCatching { WidgetUpdater.refreshAll(a) } } finally { runCatching { WidgetUpdater.newDay(a) }; pending.finish() } }
+    }
+}
+
+/** Every Focus widget: once one is on the home screen, midnight matters. */
+abstract class FocusWidgetReceiver : GlanceAppWidgetReceiver() {
+    override fun onEnabled(context: Context) { super.onEnabled(context); runCatching { WidgetUpdater.newDay(context) } }
 }
 
 /** Loads data for a widget, again whenever the widget's version changes. Null while loading. */
 @Composable
 private fun <T> rememberWidgetData(load: suspend () -> T): T? {
     val version = currentState(VERSION) ?: 0L
-    val data by produceState<T?>(null, version) { value = runCatching { load() }.getOrNull() }
+    val data by produceState<T?>(null, version) { value = quietly("widget") { load() } }
     return data
 }
 
@@ -213,8 +289,7 @@ private data class Summary(
 
 private suspend fun todayFocus(a: FocusApp, now: Long): Long {
     val w = Stats.window(Period.DAY, LocalDate.now())
-    val pid = a.repo.dao.activeProject()?.id
-    val rows = a.repo.dao.observeSegmentRows(w.from, w.to).first().filter { it.projectId == pid }
+    val rows = a.repo.dao.activeProject()?.let { a.repo.dao.observeRowsOf(it.id, w.from, w.to).first() }.orEmpty()
     return rows.filter { it.type == SegmentType.FOCUS }.sumOf { minOf(it.endedAt ?: now, w.to) - maxOf(it.startedAt, w.from) }.coerceAtLeast(0)
 }
 
@@ -247,19 +322,16 @@ private suspend fun summary(a: FocusApp): Summary {
     val now = System.currentTimeMillis()
     val today = LocalDate.now()
     val dao = a.repo.dao
-    val w = app.focusproject.stats.Window(Stats.window(Period.DAY, today.minusDays(6)).from, Stats.window(Period.DAY, today).to, today.minusDays(6), today)
+    val w = FocusFacts.window(today, 7)
     val project = dao.activeProject()
     val pid = project?.id
-    val rows = dao.observeSegmentRows(w.from, w.to).first().filter { it.projectId == pid }
-    val allRows = dao.observeSegmentRows(0, Long.MAX_VALUE).first().filter { it.projectId == pid }
-    val sessions = dao.observeSessions().first().filter { it.projectId == pid }
-    val reviews = dao.observeReviews().first().associateBy { it.sessionId }
-    val week = Stats.compute(rows, sessions, reviews, w, now)
+    // The same numbers as on the Focus page, days off included, from this week's rows and no others.
+    val facts = if (pid == null) FocusFacts() else FocusFacts.once(dao, pid, today, OffDays.load(a.prefs).keys, 7, now)
+    val met = pid?.let { dao.reviewsOf(it, w.from, w.to) }.orEmpty().map { when (it.goalOutcome) { GoalOutcome.YES -> 1f; GoalOutcome.PARTLY -> 0.5f; else -> 0f } }
     val tasks = project?.let { dao.allTasksOfProject(it.id) }.orEmpty()
     val (due, overdue) = DueReminders.dueTasks(tasks, today, pid?.let { a.repo.currentLocks(it).keys }.orEmpty())
     return Summary(
-        week.byDay.lastOrNull()?.second ?: 0, Stats.streaks(allRows, today, now).first,
-        sessions.count { it.startedAt >= startOfDay(today) }, week.goalRate, week.byDay,
+        facts.todayMs, facts.streak, facts.sessionsToday, met.takeIf { it.isNotEmpty() }?.average()?.toFloat(), facts.days,
         due.size, overdue.size, studyQueue(a)?.remaining ?: 0, nextReward(a),
     )
 }
@@ -285,12 +357,12 @@ class TimerWidget : GlanceAppWidget() {
         val locks = Unlocks.locks(all, dao.dependencies(), dao.taskTimes().associateBy { it.taskId })
         val habits = all.map { it.habitId }.distinct().mapNotNull { dao.habit(it) }.associateBy { it.id }
         // Suggestions: the last task worked on, then overdue and due tasks, then the rest in plan order.
-        val lastId = dao.observeSessions().first().firstOrNull { it.projectId == project?.id }?.taskId
+        val lastId = project?.let { dao.lastTaskOf(it.id) }
         val today = startOfDay(LocalDate.now())
         val next = all.filter { it.status != TaskStatus.DONE && it.id !in locks && it.id != s?.taskId && it.phaseId == project?.selectedPhaseId }
             .sortedWith(compareBy({ it.id != lastId }, { it.dueDate ?: Long.MAX_VALUE }, { it.sortOrder }))
             .take(3).map { Next(it.id, it.title, habits[it.habitId]?.color?.let { c -> Color(c.toInt()) }) }
-        val streak = Stats.streaks(dao.observeSegmentRows(0, Long.MAX_VALUE).first().filter { it.projectId == project?.id }, LocalDate.now(), now).first
+        val streak = project?.let { Stats.streaksOf(dao.observeSpansOf(it.id).first(), LocalDate.now(), now, OffDays.load(a.prefs).keys).first } ?: 0
         if (s == null) return State(false, false, "", "", null, "", 0, false, todayFocus(a, now), streak, next)
         val task = dao.task(s.taskId)
         val habit = dao.habit(s.habitId)
@@ -389,7 +461,7 @@ class TimerWidget : GlanceAppWidget() {
     }
 }
 
-class TimerWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = TimerWidget() }
+class TimerWidgetReceiver : FocusWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = TimerWidget() }
 
 // =============================== Today ===============================
 
@@ -456,7 +528,7 @@ class TodayWidget : GlanceAppWidget() {
     }
 }
 
-class TodayWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = TodayWidget() }
+class TodayWidgetReceiver : FocusWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = TodayWidget() }
 
 // =============================== Tasks ===============================
 
@@ -478,7 +550,7 @@ class CompleteTaskAction : ActionCallback {
             earned.forEach { append(" You've earned your reward: $it.") }
         }
         a.speaker.say(say)
-        WidgetUpdater.refreshAll(context)
+        WidgetUpdater.flush(app(context))
     }
 }
 
@@ -565,7 +637,7 @@ class TasksWidget : GlanceAppWidget() {
     }
 }
 
-class TasksWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = TasksWidget() }
+class TasksWidgetReceiver : FocusWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = TasksWidget() }
 
 // =============================== Flashcards ===============================
 
@@ -587,7 +659,7 @@ class GradeCardAction : ActionCallback {
         val id = parameters[CARD_ID] ?: return
         runCatching { app(context).repo.reviewCard(id, parameters[GRADE] ?: 3) }
         updateAppWidgetState(context, glanceId) { it.remove(SHOWN) }
-        WidgetUpdater.refreshAll(context)
+        WidgetUpdater.flush(app(context))
     }
 }
 
@@ -654,7 +726,7 @@ class CardsWidget : GlanceAppWidget() {
     }
 }
 
-class CardsWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = CardsWidget() }
+class CardsWidgetReceiver : FocusWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = CardsWidget() }
 
 // =============================== Quick actions ===============================
 
@@ -696,7 +768,7 @@ class QuickWidget : GlanceAppWidget() {
     }
 }
 
-class QuickWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = QuickWidget() }
+class QuickWidgetReceiver : FocusWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = QuickWidget() }
 
 // =============================== Calendar ===============================
 
@@ -714,7 +786,7 @@ class CalendarWidget : GlanceAppWidget() {
         val month = java.time.YearMonth.now()
         val weeks = app.focusproject.stats.DayTotals.grid(month)
         val from = weeks.first().first(); val to = weeks.last().last()
-        val rows = dao.observeSegmentRows(startOfDay(from), startOfDay(to.plusDays(1))).first().filter { it.projectId == project?.id }
+        val rows = project?.let { dao.observeRowsOf(it.id, startOfDay(from), startOfDay(to.plusDays(1))).first() }.orEmpty()
         val focus = app.focusproject.stats.DayTotals.focusByDay(rows, from, to, System.currentTimeMillis())
         val tasks = project?.let { dao.allTasksOfProject(it.id) }.orEmpty().filter { it.status != TaskStatus.DONE }
         val due = app.focusproject.stats.DayTotals.dueByDay(tasks).keys
@@ -781,4 +853,150 @@ class CalendarWidget : GlanceAppWidget() {
     }
 }
 
-class CalendarWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = CalendarWidget() }
+class CalendarWidgetReceiver : FocusWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = CalendarWidget() }
+
+// =============================== Life ===============================
+
+/** Which wallet a balance widget shows; empty for all of them together. */
+internal val WALLET = stringPreferencesKey("wallet")
+private val QUOTE_STEP = longPreferencesKey("quoteStep")
+
+/** The balance of the wallet chosen when the widget was placed. The plus adds a transaction. */
+class WalletWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
+    private data class State(val name: String, val balance: String, val spent: String, val low: Boolean)
+
+    private suspend fun load(context: Context, id: String): State {
+        val dao = app(context).db.life(); val items = dao.liveItems(); val tx = dao.liveTx()
+        val w = items.firstOrNull { it.id == id && it.kind == LifeKind.WALLET }
+        val today = LifeLogic.today(); val (from, to) = LifeLogic.period("MONTH", LocalDate.now())
+        val own = if (w == null) tx else tx.filter { it.walletId == w.id }
+        val b = if (w == null) LifeLogic.total(items, tx) else LifeLogic.balance(w, tx)
+        return State(w?.title ?: "All wallets", LifeLogic.money(b) + (w?.extra?.takeIf { it.isNotBlank() }?.let { " $it" } ?: ""), "Today ${LifeLogic.money(LifeLogic.spent(own, null, today, today))}  ·  month ${LifeLogic.money(LifeLogic.spent(own, null, from, to))}", b < 0)
+    }
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val colors = colors(context)
+        provideContent { Themed(colors) {
+            val wallet = currentState(WALLET) ?: ""
+            val version = currentState(VERSION) ?: 0L
+            val s by produceState<State?>(null, version, wallet) { value = quietly("widget") { load(context, wallet) } }
+            val st = s ?: return@Themed Loading()
+            Panel(GlanceModifier.clickable(openApp(context, route = "life/money"))) { Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Column(GlanceModifier.defaultWeight()) {
+                    Label(st.name, 13.sp, GlanceTheme.colors.primary, bold = true)
+                    Label(st.balance, if (LocalSize.current.width > 200.dp) 26.sp else 20.sp, if (st.low) GlanceTheme.colors.error else GlanceTheme.colors.onSurface, bold = true)
+                    if (LocalSize.current.height > 80.dp) Label(st.spent + " spent", 12.sp)
+                }
+                Box(GlanceModifier.size(44.dp).cornerRadius(22.dp).background(GlanceTheme.colors.primary).clickable(openApp(context, route = "life/money?add=1")), contentAlignment = Alignment.Center) { Icon(R.drawable.ic_w_add, GlanceTheme.colors.onPrimary, 22, "Add a transaction") }
+            } }
+        } }
+    }
+}
+
+class WalletWidgetReceiver : FocusWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = WalletWidget() }
+
+/** A quote from the user's own list, another one each day and with every tap. */
+class QuoteWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val colors = colors(context)
+        provideContent { Themed(colors) {
+            val step = currentState(QUOTE_STEP) ?: 0L
+            val list = rememberWidgetData { app(context).db.life().liveItems().let { all -> val byId = all.associateBy { it.id }; all.filter { it.kind == LifeKind.QUOTE && it.body.isNotBlank() }.sortedBy { it.id }.map { LifeText.plain(it.body) to it.title.ifBlank { it.ref?.let { r -> byId[r]?.title }.orEmpty() } } } } ?: return@Themed Loading()
+            val tall = LocalSize.current.height
+            if (list.isEmpty()) Panel(GlanceModifier.clickable(openApp(context, route = "life/journal?tab=Quotes&add=1"))) { Label("Save a quote in Life and it shows here. Tap to add one.", 14.sp, GlanceTheme.colors.onSurface, lines = 3) }
+            else {
+                // A shuffled order that changes daily, walked through by taps, so none repeats until all were seen.
+                val (text, by) = list.shuffled(java.util.Random(LocalDate.now().toEpochDay()))[(step % list.size).toInt()]
+                Panel(GlanceModifier.clickable(actionRunCallback<NextQuoteAction>())) { Column(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    Label(text, if (text.length < 90 && tall > 110.dp) 18.sp else 14.sp, GlanceTheme.colors.onSurface, lines = ((tall.value - 50) / 19).toInt().coerceIn(2, 14))
+                    if (by.isNotBlank()) { Spacer(GlanceModifier.height(6.dp)); Label(by, 12.sp, GlanceTheme.colors.primary) }
+                } }
+            }
+        } }
+    }
+}
+
+class NextQuoteAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        updateAppWidgetState(context, glanceId) { it[QUOTE_STEP] = (it[QUOTE_STEP] ?: 0L) + 1 }
+        QuoteWidget().update(context, glanceId)
+    }
+}
+
+class QuoteWidgetReceiver : FocusWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = QuoteWidget() }
+
+/** Today in Life: birthdays, events, tasks and bills, with buttons to write, speak, add a payment and add a task. */
+class LifeTodayWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
+    internal suspend fun load(context: Context): Pair<String?, List<Pair<String, String>>> {
+        // Plans that repeat or last several days are laid out first, so today's turn of a weekly class is there too.
+        val a = app(context); val today = LifeLogic.today(); val items = LifePlan.expand(a.db.life().liveItems(), today, today)
+        val off = OffDays.load(a.prefs)[LocalDate.now()]
+        val birthdays = items.filter { it.kind == LifeKind.PERSON && LifeLogic.nextBirthday(it)?.first == LocalDate.now() }.map { "Birthday" to it.title }
+        val plans = items.filter { (it.kind == LifeKind.EVENT && it.day == today) || (it.kind == LifeKind.TASK && !it.flag && it.day != null && it.day <= today) }.sortedBy { it.at ?: 0L }
+            .map { (it.at?.takeIf { _ -> it.day == today }?.let { t -> TimeBlocks.at(t) } ?: if (it.day!! < today) "Late" else if (it.kind == LifeKind.EVENT) "Event" else "Task") to LifeText.plain(it.title) }
+        val dues = LifeLogic.dues(items).filter { it.day != null && it.day <= today }.map { "Due" to "${LifeText.plain(it.title)} ${LifeLogic.money(it.amount)}" }
+        return off to birthdays + plans + dues
+    }
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val colors = colors(context)
+        provideContent { Themed(colors) {
+            val (off, lines) = rememberWidgetData { load(context) } ?: return@Themed Loading()
+            val room = ((LocalSize.current.height.value - 100) / 20).toInt().coerceIn(1, 12)
+            Panel { Column(GlanceModifier.fillMaxSize()) {
+                Column(GlanceModifier.fillMaxWidth().defaultWeight().clickable(openApp(context, route = "life"))) {
+                    Title(off?.let { "Day off: $it" } ?: "Life today")
+                    if (lines.isEmpty()) Label("Nothing planned", 13.sp)
+                    lines.take(room).forEach { (t, n) -> Row(GlanceModifier.fillMaxWidth().padding(top = 2.dp)) { Label(t, 12.sp, GlanceTheme.colors.primary, modifier = GlanceModifier.width(54.dp)); Label(n, 13.sp, GlanceTheme.colors.onSurface, modifier = GlanceModifier.defaultWeight()) } }
+                    if (lines.size > room) Label("and ${lines.size - room} more", 11.sp)
+                }
+                Row(GlanceModifier.fillMaxWidth()) {
+                    listOf(Triple(R.drawable.ic_w_note, "Write in the journal", "life/entry/today"), Triple(R.drawable.ic_w_mic, "Speak a journal entry", "life/entry/today?voice=1"), Triple(R.drawable.ic_w_wallet, "Add a transaction", "life/money?add=1"), Triple(R.drawable.ic_w_check_circle, "Add a task", "life/calendar?add=1")).forEach { (icon, name, route) ->
+                        Box(GlanceModifier.defaultWeight(), contentAlignment = Alignment.Center) { Box(GlanceModifier.size(42.dp).cornerRadius(21.dp).background(GlanceTheme.colors.secondaryContainer).clickable(openApp(context, route = route)), contentAlignment = Alignment.Center) { Icon(icon, GlanceTheme.colors.onSecondaryContainer, 20, name) } }
+                    }
+                }
+            } }
+        } }
+    }
+}
+
+/** The notes of Life: the pinned ones and the last ones, each a tap from being open, with buttons to write and to speak. */
+class NotesWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
+    /** What a line needs: the address, the name and the notebook. */
+    internal suspend fun load(context: Context): List<Triple<String, String, String>> {
+        val items = app(context).db.life().liveItems(); val books = items.filter { it.kind == LifeKind.NOTEBOOK }.associateBy { it.id }
+        return items.filter { it.kind == LifeKind.NOTE }.sortedWith(compareByDescending<app.focusproject.data.LifeItem> { it.flag }.thenByDescending { it.updatedAt }).take(12).map { Triple(it.id, app.focusproject.life.LifeNotes.name(it), books[it.ref]?.let { b -> LifeText.plain(b.title) }.orEmpty()) }
+    }
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val colors = colors(context)
+        provideContent { Themed(colors) {
+            val notes = rememberWidgetData { load(context) } ?: return@Themed Loading()
+            val room = ((LocalSize.current.height.value - 62) / 27).toInt().coerceIn(1, 10)
+            Panel { Column(GlanceModifier.fillMaxSize()) {
+                Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(GlanceModifier.defaultWeight().clickable(openApp(context, route = "life/notes"))) { Title("Notes") }
+                    listOf(Triple(R.drawable.ic_w_mic, "Speak a note", "life/note/new?voice=1"), Triple(R.drawable.ic_w_add, "Write a note", "life/note/new")).forEach { (icon, say, route) ->
+                        Box(GlanceModifier.padding(start = 6.dp)) { Box(GlanceModifier.size(36.dp).cornerRadius(18.dp).background(GlanceTheme.colors.secondaryContainer).clickable(openApp(context, route = route)), contentAlignment = Alignment.Center) { Image(ImageProvider(icon), say, GlanceModifier.size(18.dp), colorFilter = ColorFilter.tint(GlanceTheme.colors.onSecondaryContainer)) } }
+                    }
+                }
+                Spacer(GlanceModifier.height(4.dp))
+                if (notes.isEmpty()) Label("Nothing here yet", 13.sp)
+                notes.take(room).forEach { (id, name, book) -> Row(GlanceModifier.fillMaxWidth().padding(vertical = 4.dp).clickable(openApp(context, route = "life/note/$id")), verticalAlignment = Alignment.CenterVertically) {
+                    Label(name, 13.sp, GlanceTheme.colors.onSurface, modifier = GlanceModifier.defaultWeight()); if (book.isNotBlank() && LocalSize.current.width.value > 200) Label(book.take(16), 11.sp, GlanceTheme.colors.primary, modifier = GlanceModifier.padding(start = 6.dp)) } }
+            } }
+        } }
+    }
+}
+
+class NotesWidgetReceiver : FocusWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = NotesWidget() }
+
+class LifeTodayWidgetReceiver : FocusWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = LifeTodayWidget() }

@@ -71,6 +71,17 @@ object PendingTranscripts {
         Target(o.getString("noteId"), o.getString("projectId"), opt("taskId"), opt("habitId"), opt("phaseId"))
     }.getOrNull()
 
+    private fun tries(app: FocusApp) = app.getSharedPreferences("transcript_tries", Context.MODE_PRIVATE)
+
+    /** Three tries a day for each recording, counted before it starts: one that always fails, or never gets to its end, must not keep the phone busy. */
+    private fun mayTry(app: FocusApp, f: File): Boolean {
+        val today = java.time.LocalDate.now().toEpochDay()
+        val (day, n) = tries(app).getString(f.name, "").orEmpty().split(',').let { (it.getOrNull(0)?.toLongOrNull() ?: 0L) to (it.getOrNull(1)?.toIntOrNull() ?: 0) }
+        if (day == today && n >= 3) return false
+        tries(app).edit().putString(f.name, "$today,${if (day == today) n + 1 else 1}").commit()
+        return true
+    }
+
     /**
      * Writes out every waiting recording that Whisper can handle now and adds the text to its note.
      * Safe to call often: runs once at a time, and recordings that fail stay waiting. Returns how many
@@ -83,6 +94,7 @@ object PendingTranscripts {
             var count = 0
             for (f in waiting(app)) {
                 val t = target(f) ?: run { done(f); null } ?: continue
+                if (!mayTry(app, f)) continue
                 val parts = StringBuilder()
                 val ok = runCatching { Recordings.transcribe(app, f, cfg = cfg) { parts.append(it.trim()).append(' ') } }.isSuccess
                 if (!ok) continue
@@ -91,6 +103,7 @@ object PendingTranscripts {
                 val text = parts.toString().trim()
                 if (text.isNotEmpty()) addToNote(app, t, f, text)
                 done(f)
+                tries(app).edit().remove(f.name).apply()
                 count++
             }
             return count

@@ -1,7 +1,16 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
+import app.focusproject.ui.calendar.TimePick
+import app.focusproject.ui.life.FormDialog
+import app.focusproject.ui.glide
+import app.focusproject.data.unlessCancelled
 import app.focusproject.ui.ConfirmDelete
-import android.app.TimePickerDialog
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -37,7 +46,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,7 +64,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
-import app.focusproject.data.BreakReason
 import app.focusproject.data.GoalOutcome
 import app.focusproject.data.Segment
 import app.focusproject.data.SegmentType
@@ -101,16 +108,14 @@ fun LogsScreen(vm: AppViewModel, nav: NavHostController) {
                 val csv = Exporter.csv(vm)
                 withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri)!!.use { it.write(csv.toByteArray()) } }
                 vm.toast("Exported")
-            }.onFailure { vm.toast("Export failed: ${it.message}") }
+            }.unlessCancelled().onFailure { vm.toast("Export failed: ${it.message}") }
         }
     }
 
-    val ended = sessions.filter { it.state == SessionState.ENDED }
-        .filter { !onlyProject || it.projectId == project?.id }
-        .filter { habitFilter == null || it.habitId == habitFilter }
-    val grouped = ended.groupBy { it.startedAt.toLocalDate() }
-    val projectHabits = habitById.values.filter { it.projectId == project?.id && it.deletedAt == null }
-        .distinctBy { it.name }
+    val grouped by app.focusproject.ui.rememberWorked<Map<java.time.LocalDate, List<app.focusproject.data.Session>>?>(null, sessions, onlyProject, project?.id, habitFilter) {
+        sessions.filter { it.state == SessionState.ENDED && (!onlyProject || it.projectId == project?.id) && (habitFilter == null || it.habitId == habitFilter) }.groupBy { it.startedAt.toLocalDate() }
+    }
+    val projectHabits = remember(habitById, project?.id) { habitById.values.filter { it.projectId == project?.id && it.deletedAt == null }.distinctBy { it.name } }
 
     Scaffold(topBar = {
         TopAppBar(title = { Text("Logs") },
@@ -134,10 +139,10 @@ fun LogsScreen(vm: AppViewModel, nav: NavHostController) {
                     }
                 }
             }
-            if (ended.isEmpty()) item { EmptyState(Icons.Outlined.History, "No sessions yet", "Every finished session appears here.") }
-            grouped.forEach { (day, list) ->
+            if (grouped?.isEmpty() == true) item { EmptyState(Icons.Outlined.History, "No sessions yet", "Every finished session appears here.") }
+            grouped.orEmpty().forEach { (day, list) ->
                 item(key = day.toString()) {
-                    Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 6.dp)) {
+                    Row(glide().fillMaxWidth().padding(top = 16.dp, bottom = 6.dp)) {
                         Text(formatDay(day), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
                         Text(formatDuration(list.sumOf { it.focusMs }), style = MaterialTheme.typography.labelLarge)
                     }
@@ -145,7 +150,7 @@ fun LogsScreen(vm: AppViewModel, nav: NavHostController) {
                 items(list, key = { it.id }) { s ->
                     val h = habitById[s.habitId]
                     val r = reviews[s.id]
-                    Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { nav.navigate(Routes.log(s.id)) },
+                    Card(glide().fillMaxWidth().padding(vertical = 3.dp).clickable { nav.navigate(Routes.log(s.id)) },
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             ColorDot(h?.color?.asColor() ?: MaterialTheme.colorScheme.outline)
@@ -201,9 +206,11 @@ fun LogDetailScreen(vm: AppViewModel, nav: NavHostController, sessionId: String)
             Text("${h?.name ?: ""} · ${(taskById[s.taskId]?.title ?: if (app.focusproject.data.Repository.isReviewTask(s.taskId)) "Flashcard study" else "")}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(formatDay(s.startedAt.toLocalDate()), style = MaterialTheme.typography.headlineSmall)
             Text("${formatDuration(s.focusMs)} focus · ${formatDuration(s.breakMs)} breaks", style = MaterialTheme.typography.bodyLarge)
-            Gap(12)
-            Text("Goal", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            Text(s.goal)
+            if (s.goal.isNotBlank()) {
+                Gap(12)
+                Text("Goal", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(s.goal)
+            }
             SectionTitle("Review")
             if (review != null) {
                 val r = review!!
@@ -229,7 +236,7 @@ fun LogDetailScreen(vm: AppViewModel, nav: NavHostController, sessionId: String)
                         if (seg.endedAt != null) {
                             var menu by remember { mutableStateOf(false) }
                             var confirmSeg by remember { mutableStateOf(false) }
-                            if (confirmSeg) ConfirmDelete("this part of the session", restorable = false, onDismiss = { confirmSeg = false }) { vm.run { vm.repo.deleteSegment(seg.id) } }
+                            if (confirmSeg) ConfirmDelete("this part of the session", onDismiss = { confirmSeg = false }) { vm.run { vm.repo.deleteSegment(seg.id) } }
                             Box {
                                 TextButton(onClick = { menu = true }) { Text("Edit") }
                                 DropdownMenu(menu, { menu = false }) {
@@ -248,7 +255,7 @@ fun LogDetailScreen(vm: AppViewModel, nav: NavHostController, sessionId: String)
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete this session?") },
-        text = { Text("It is removed from statistics and Google Calendar. A backup copy is kept.") },
+        text = { Text("It is removed from statistics and Google Calendar. You can put it back from the recycle bin.") },
         confirmButton = { TextButton(onClick = { confirmDelete = false; vm.run { vm.repo.deleteSession(sessionId); nav.backOrHome() } }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
     )
@@ -262,28 +269,17 @@ fun LogDetailScreen(vm: AppViewModel, nav: NavHostController, sessionId: String)
 
 @Composable
 private fun SegmentTimeDialog(seg: Segment, onDismiss: () -> Unit, onSave: (Long, Long) -> Unit) {
-    val ctx = LocalContext.current
-    var start by remember { mutableStateOf(seg.startedAt) }
-    var end by remember { mutableStateOf(seg.endedAt!!) }
-    fun pick(value: Long, set: (Long) -> Unit) {
-        val z = Instant.ofEpochMilli(value).atZone(ZoneId.systemDefault())
-        TimePickerDialog(ctx, { _, h, m -> set(z.withHour(h).withMinute(m).withSecond(0).toInstant().toEpochMilli()) }, z.hour, z.minute,
-            android.text.format.DateFormat.is24HourFormat(ctx)).show()
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Change times") },
-        text = {
-            Column {
-                OutlinedButton(onClick = { pick(start) { start = it } }, modifier = Modifier.fillMaxWidth()) { Text("Start ${formatTime(start)}") }
-                Gap()
-                OutlinedButton(onClick = { pick(end) { end = it } }, modifier = Modifier.fillMaxWidth()) { Text("End ${formatTime(end)}") }
-                if (end <= start) Text("End must be after start", color = MaterialTheme.colorScheme.error)
+    var start by rememberSaveable { mutableLongStateOf(seg.startedAt) }; var end by rememberSaveable { mutableLongStateOf(seg.endedAt!!) }; var pick by rememberSaveable { mutableStateOf("") }
+    fun at(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
+    FormDialog("Change times", canSave = end > start, writes = false, icon = Icons.Outlined.Schedule, onDismiss = onDismiss, onSave = { onSave(start, end) }) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { listOf(Triple("start", "From", start), Triple("end", "To", end)).forEach { (k, name, ms) ->
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.secondaryContainer).clickable { pick = k }.padding(16.dp)) {
+                Text(name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer); Text(formatTime(ms), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
             }
-        },
-        confirmButton = { TextButton(enabled = end > start, onClick = { onSave(start, end) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        } }
+        Text(if (end > start) formatDuration(end - start) else "The end must be after the start", style = MaterialTheme.typography.titleMedium, color = if (end > start) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+    }
+    if (pick.isNotEmpty()) TimePick(at(if (pick == "start") start else end).toLocalTime(), { pick = "" }, if (pick == "start") "Started at" else "Ended at") { t -> if (pick == "start") start = at(start).with(t).toInstant().toEpochMilli() else end = at(end).with(t).toInstant().toEpochMilli() }
 }
 
 object Exporter {

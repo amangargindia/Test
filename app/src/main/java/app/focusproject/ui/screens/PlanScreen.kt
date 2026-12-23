@@ -1,5 +1,16 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.ContentCopy
+import app.focusproject.ui.life.Editor
+import app.focusproject.ui.life.rememberOpenOf
+import androidx.compose.foundation.lazy.items
+import app.focusproject.ui.CardPiece
+import app.focusproject.ui.rememberTick
+import app.focusproject.ui.glide
+import app.focusproject.ui.LocalMotion
+import app.focusproject.data.unlessCancelled
 import app.focusproject.ui.ConfirmDelete
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -24,23 +35,14 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Event
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.RadioButton
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,7 +55,6 @@ import app.focusproject.data.TaskTime
 import app.focusproject.data.Unlocks
 import app.focusproject.ui.formatDuration
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -62,14 +63,12 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material3.Surface
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -91,12 +90,9 @@ import app.focusproject.data.PhaseUnlocks
 import app.focusproject.data.TaskItem
 import app.focusproject.data.TaskStatus
 import app.focusproject.ui.AppViewModel
-import app.focusproject.ui.ColorPicker
 import app.focusproject.ui.EmptyState
 import app.focusproject.ui.Gap
 import app.focusproject.ui.HGap
-import app.focusproject.ui.HabitPalette
-import app.focusproject.ui.IconPicker
 import app.focusproject.ui.NumberField
 import app.focusproject.ui.Routes
 import app.focusproject.ui.asColor
@@ -105,7 +101,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.filled.Star
 import app.focusproject.ui.TextField
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.InputChip
 import androidx.compose.material.icons.outlined.Check
@@ -132,16 +127,16 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
     val taskById by vm.taskById.collectAsStateWithLifecycle()
     val noteCounts by vm.noteCounts.collectAsStateWithLifecycle()
     val cardCounts by vm.cardCounts.collectAsStateWithLifecycle()
-    var seriesFor by remember { mutableStateOf<Habit?>(null) }
+    var seriesFor by rememberOpenOf<Habit>()
     var rewardSpot by remember { mutableStateOf<RewardSpot?>(null) }
 
-    var editHabit by remember { mutableStateOf<Habit?>(null) }
-    var exportHabit by remember { mutableStateOf<Habit?>(null) }
-    var newHabit by remember { mutableStateOf(false) }
-    var editTask by remember { mutableStateOf<TaskItem?>(null) }
-    var newTaskFor by remember { mutableStateOf<Habit?>(null) }
-    var editPhase by remember { mutableStateOf<Phase?>(null) }
-    var newPhase by remember { mutableStateOf(false) }
+    var editHabit by rememberOpenOf<Habit>()
+    var exportHabit by rememberOpenOf<Habit>()
+    var newHabit by rememberSaveable { mutableStateOf(false) }
+    var editTask by rememberOpenOf<TaskItem>()
+    var newTaskFor by rememberOpenOf<Habit>()
+    var editPhase by rememberOpenOf<Phase>()
+    var newPhase by rememberSaveable { mutableStateOf(false) }
     var phaseMenu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     val collapsed by vm.collapsedHabits.collectAsStateWithLifecycle()
@@ -150,6 +145,9 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
     var selected by remember { mutableStateOf(setOf<String>()) }
     var moving by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
+    val parts = remember(tasks, locks) { tasks.groupBy { it.habitId }.mapValues { HabitTasks(it.value, locks) } }
+    // Whose waiting and finished tasks are shown.
+    var openLocked by rememberSaveable { mutableStateOf(listOf<String>()) }; var openDone by rememberSaveable { mutableStateOf(listOf<String>()) }
     val select: (TaskItem) -> Unit = { t -> selected = if (t.id in selected) selected - t.id else selected + t.id }
 
     Scaffold(
@@ -235,38 +233,65 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
             if (habits.isEmpty()) item {
                 EmptyState(Icons.Outlined.Checklist, "No habits yet", "A habit is a category such as Mathematics. Tasks such as Class 6 go inside it.")
             }
+            // Every row is an entry of the list, so a habit with a hundred tasks costs no more than the rows on the screen.
             habits.forEachIndexed { idx, h ->
+                val p = parts[h.id] ?: HabitTasks.NONE; val shut = h.id in collapsed; val color = h.color.asColor()
+                val canStart = running == null && selected.isEmpty()
+                // The "Reviewing flashcards" habit has no tasks: its time is the flashcard study recorded on it.
+                val review = app.focusproject.data.Repository.isReviewHabit(h.id)
                 item(key = h.id) {
-                    HabitCard(
-                        h, tasks.filter { it.habitId == h.id }, times, locks, taskById, noteCounts, cardCounts,
-                        runningTaskId = running?.taskId, canStart = running == null && selected.isEmpty(),
-                        vm = vm, subtasks = subtasks, selected = selected, onSelect = select,
-                        collapsed = h.id in collapsed, onCollapse = { vm.toggleCollapsed(h.id) },
+                    HabitHead(glide(), h, p, times, review, vm, collapsed = shut, onCollapse = { vm.toggleCollapsed(h.id) }, isFirst = idx == 0, isLast = idx == habits.lastIndex,
                         onEdit = { editHabit = h },
                         onStar = { vm.run { vm.repo.setHabitStarred(h.id, !h.starred) } },
                         onReward = { rewardSpot = RewardSpot(app.focusproject.data.RewardTarget.HABIT, h.id, h.name) },
                         onMove = { up -> vm.run { vm.repo.moveHabit(h.id, up) } },
-                        isFirst = idx == 0, isLast = idx == habits.lastIndex,
                         onDelete = { confirmDelete = "Delete ${h.name} and its tasks? Logged sessions are kept." to { vm.run { vm.repo.deleteHabit(h.id) } } },
-                        onAddTask = { newTaskFor = h },
                         onAddSeries = { seriesFor = h },
-                        onToggle = { t -> vm.toggleTask(t) },
-                        onTask = { if (selected.isNotEmpty()) select(it) else editTask = it },
-                        onStart = { nav.navigate(Routes.start(it.id)) },
-                        onStartSub = { t, s -> nav.navigate(Routes.start(t.id, s.id)) },
                         onHabitBook = { nav.navigate(Routes.habit(h.id)) },
                         onExport = { exportHabit = h },
-                        onNotes = { nav.navigate(Routes.task(it.id, "notes")) },
-                        onCards = { nav.navigate(Routes.task(it.id, "cards")) },
                     )
                 }
+                if (shut) return@forEachIndexed
+                val row: @Composable (TaskItem, Boolean, Boolean) -> Unit = { t, line, start ->
+                    if (line) HorizontalDivider(Modifier.padding(start = 52.dp, end = 16.dp))
+                    TaskRow(t, times[t.id], noteCounts[t.id] ?: 0, cardCounts[t.id] ?: 0, color, running = t.id == running?.taskId, canStart = start,
+                        onToggle = { vm.toggleTask(t) }, onClick = { if (selected.isNotEmpty()) select(t) else editTask = t }, onStart = { nav.navigate(Routes.start(t.id)) },
+                        onNotes = { nav.navigate(Routes.task(t.id, "notes")) }, onCards = { nav.navigate(Routes.task(t.id, "cards")) },
+                        selected = t.id in selected, onLongClick = { select(t) })
+                }
+                items(p.open, key = { it.id }) { t -> CardPiece(glide()) {
+                    row(t, t !== p.open.first(), canStart)
+                    app.focusproject.ui.SubtaskChecklist(vm, subtasks[t.id].orEmpty(), onStart = if (canStart) { sub -> nav.navigate(Routes.start(t.id, sub.id)) } else null)
+                } }
+                if (p.open.isEmpty() && p.all.isNotEmpty() && p.locked.isEmpty()) item(key = h.id + "-clear") { CardPiece(glide()) {
+                    Text("Every task here is done.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp, 8.dp))
+                } }
+                if (p.locked.isNotEmpty()) {
+                    val open = h.id in openLocked
+                    item(key = h.id + "-locked") { CardPiece(glide()) { SectionToggle(Icons.Outlined.Lock, "Up next (${p.locked.size})", open) { openLocked = if (open) openLocked - h.id else openLocked + h.id } } }
+                    if (open) items(p.locked, key = { it.id }) { t -> CardPiece(glide()) {
+                        LockedRow(t, locks[t.id], taskById, noteCounts[t.id] ?: 0, cardCounts[t.id] ?: 0, { if (selected.isNotEmpty()) select(t) else editTask = t },
+                            { nav.navigate(Routes.task(t.id, "notes")) }, { nav.navigate(Routes.task(t.id, "cards")) })
+                    } }
+                }
+                if (p.done.isNotEmpty()) {
+                    val open = h.id in openDone
+                    item(key = h.id + "-done") { CardPiece(glide()) { SectionToggle(Icons.Outlined.TaskAlt, "Completed (${p.done.size})", open) { openDone = if (open) openDone - h.id else openDone + h.id } } }
+                    if (open) items(p.done, key = { it.id }) { t -> CardPiece(glide()) { row(t, t !== p.done.first(), false) } }
+                }
+                item(key = h.id + "-foot") { CardPiece(glide().padding(bottom = 6.dp), last = true) {
+                    if (review) Gap(8) else Row(Modifier.padding(start = 8.dp, bottom = 8.dp)) {
+                        TextButton(onClick = { newTaskFor = h }) { Icon(Icons.Outlined.Add, null); HGap(4); Text("Add task") }
+                        TextButton(onClick = { seriesFor = h }) { Icon(Icons.Outlined.PlaylistAdd, null); HGap(4); Text("Add series") }
+                    }
+                } }
             }
         }
     }
 
     if (moving) app.focusproject.ui.MoveTasksDialog(vm, selected, onDone = { moving = false; selected = emptySet() }, onDismiss = { moving = false })
     exportHabit?.let { h -> HabitExportDialog(vm, h, project?.name, phases.firstOrNull { it.id == h.phaseId }?.name) { exportHabit = null } }
-        if (newHabit || editHabit != null) HabitDialog(editHabit, onDismiss = { newHabit = false; editHabit = null }) { name, color, icon ->
+    if (newHabit || editHabit != null) HabitForm(editHabit, onDismiss = { newHabit = false; editHabit = null }) { name, color, icon ->
         val e = editHabit
         vm.run { if (e == null) vm.repo.createHabit(phase!!.id, name, color, icon) else vm.repo.updateHabit(e.id, name, color, icon) }
         newHabit = false; editHabit = null
@@ -276,7 +301,7 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
         TaskEditDialog(vm, project?.id, habits, editTask, newTaskFor) { newTaskFor = null; editTask = null }
     }
     seriesFor?.let { h ->
-        SeriesDialog(h, tasks.filter { it.habitId == h.id }.maxByOrNull { it.sortOrder }, onDismiss = { seriesFor = null }) { pattern, from, to, chain, criteria, minutes, est, after ->
+        SeriesForm(h, tasks.filter { it.habitId == h.id }.maxByOrNull { it.sortOrder }, onDismiss = { seriesFor = null }) { pattern, from, to, chain, criteria, minutes, est, after ->
             vm.run {
                 val made = vm.repo.createTaskSeries(h.id, pattern, from, to, chain, criteria, minutes, est, after)
                 vm.toast("Added ${made.size} tasks")
@@ -284,7 +309,7 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
             seriesFor = null
         }
     }
-    if (newPhase || editPhase != null) PhaseDialog(editPhase, phases, onDismiss = { newPhase = false; editPhase = null }) { name, goal, copyFrom, after ->
+    if (newPhase || editPhase != null) PhaseForm(editPhase, phases, onDismiss = { newPhase = false; editPhase = null }) { name, goal, copyFrom, after ->
         val e = editPhase
         vm.run {
             if (e == null) vm.repo.createPhase(project!!.id, name, goal, copyFrom, select = after.isEmpty(), unlockAfter = after)
@@ -303,116 +328,77 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
     }
 }
 
+/** A habit's tasks, sorted into what can be done now, what waits for another task and what is done. */
+internal class HabitTasks(val all: List<TaskItem>, locks: Map<String, Unlocks.Lock>) {
+    val done = all.filter { it.status == TaskStatus.DONE }.sortedByDescending { it.completedAt ?: 0 }
+    val locked = all.filter { it.status != TaskStatus.DONE && it.id in locks }
+    val open = all.filter { it.status != TaskStatus.DONE && it.id !in locks }
+    companion object { val NONE = HabitTasks(emptyList(), emptyMap()) }
+}
+
+/** The top of a habit's card: its name, its time, how much of it is done, and its menu. */
 @Composable
-private fun HabitCard(
-    h: Habit, tasks: List<TaskItem>, times: Map<String, TaskTime>, locks: Map<String, Unlocks.Lock>, taskById: Map<String, TaskItem>,
-    noteCounts: Map<String, Int>, cardCounts: Map<String, Int>, runningTaskId: String?, canStart: Boolean, isFirst: Boolean, isLast: Boolean,
-    onEdit: () -> Unit, onReward: () -> Unit, onMove: (Boolean) -> Unit, onDelete: () -> Unit, onAddTask: () -> Unit, onAddSeries: () -> Unit,
-    onToggle: (TaskItem) -> Unit, onTask: (TaskItem) -> Unit, onStart: (TaskItem) -> Unit, onNotes: (TaskItem) -> Unit, onCards: (TaskItem) -> Unit,
-    onStartSub: (TaskItem, app.focusproject.data.Subtask) -> Unit = { _, _ -> },
-    onHabitBook: () -> Unit = {},
-    onExport: () -> Unit = {},
-    vm: AppViewModel? = null, subtasks: Map<String, List<app.focusproject.data.Subtask>> = emptyMap(),
-    selected: Set<String> = emptySet(), onSelect: (TaskItem) -> Unit = {},
-    collapsed: Boolean = false, onCollapse: () -> Unit = {},
-    onStar: () -> Unit = {},
+private fun HabitHead(
+    modifier: Modifier, h: Habit, p: HabitTasks, times: Map<String, TaskTime>, review: Boolean, vm: AppViewModel, collapsed: Boolean, onCollapse: () -> Unit, isFirst: Boolean, isLast: Boolean,
+    onEdit: () -> Unit, onStar: () -> Unit, onReward: () -> Unit, onMove: (Boolean) -> Unit, onDelete: () -> Unit, onAddSeries: () -> Unit, onHabitBook: () -> Unit, onExport: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
-    var showLocked by rememberSaveable(h.id) { mutableStateOf(false) }
-    var showDone by rememberSaveable(h.id + "d") { mutableStateOf(false) }
-    val done = tasks.filter { it.status == TaskStatus.DONE }.sortedByDescending { it.completedAt ?: 0 }
-    val locked = tasks.filter { it.status != TaskStatus.DONE && it.id in locks }
-    val open = tasks.filter { it.status != TaskStatus.DONE && it.id !in locks }
-    // The "Reviewing flashcards" habit has no tasks: its time is the flashcard study recorded on it.
-    val reviewHabit = app.focusproject.data.Repository.isReviewHabit(h.id)
     val reviewTime = times[app.focusproject.data.Repository.reviewTaskId(h.id)]
-    val total = tasks.sumOf { times[it.id]?.focusMs ?: 0 } + (reviewTime?.focusMs ?: 0)
+    val total = p.all.sumOf { times[it.id]?.focusMs ?: 0 } + (reviewTime?.focusMs ?: 0)
     val color = h.color.asColor()
-
-    Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Column(Modifier.padding(vertical = 8.dp)) {
-            Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(habitIcon(h.icon), null, tint = color)
-                HGap(12)
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (h.starred) app.focusproject.ui.StarMark(18)
-                        Text(h.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
-                        vm?.let { HabitKpiButton(it, h.id, h.name) }
-                    }
-                    Text(if (reviewHabit) "${formatDuration(total)} total  ·  ${reviewTime?.sessions ?: 0} study sessions"
-                        else "${formatDuration(total)} total  ·  ${done.size} of ${tasks.size} done",
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    CardPiece(modifier.padding(top = 6.dp, bottom = if (collapsed) 6.dp else 0.dp), first = true, last = collapsed) {
+        Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = if (collapsed) 8.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(habitIcon(h.icon), null, tint = color)
+            HGap(12)
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (h.starred) app.focusproject.ui.StarMark(18)
+                    Text(h.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
+                    HabitKpiButton(vm, h.id, h.name)
                 }
-                IconButton(onClick = onHabitBook) { Icon(Icons.AutoMirrored.Outlined.MenuBook, "Notes and cards of ${h.name}") }
-                app.focusproject.ui.CollapseButton(collapsed, h.name, onCollapse)
-                Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Habit options") }
-                    DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem(text = { Text("Notes and flashcards") }, onClick = { menu = false; onHabitBook() })
-                        DropdownMenuItem(text = { Text("Export as text or PDF") }, onClick = { menu = false; onExport() })
-                        DropdownMenuItem(text = { Text(if (h.starred) "Remove star" else "Star, keep it at the top") }, onClick = { menu = false; onStar() })
-                        DropdownMenuItem(text = { Text("Edit habit") }, onClick = { menu = false; onEdit() })
-                        DropdownMenuItem(text = { Text("Reward for finishing it") }, onClick = { menu = false; onReward() })
-                        DropdownMenuItem(text = { Text("Add a numbered series") }, onClick = { menu = false; onAddSeries() })
-                        if (!isFirst) DropdownMenuItem(text = { Text("Move up") }, onClick = { menu = false; onMove(true) })
-                        if (!isLast) DropdownMenuItem(text = { Text("Move down") }, onClick = { menu = false; onMove(false) })
-                        // Every project keeps its flashcard review habit, so it cannot be deleted.
-                        if (!reviewHabit) DropdownMenuItem(text = { Text("Delete habit") }, onClick = { menu = false; onDelete() })
-                    }
+                Text(if (review) "${formatDuration(total)} total  ·  ${reviewTime?.sessions ?: 0} study sessions"
+                    else "${formatDuration(total)} total  ·  ${p.done.size} of ${p.all.size} done",
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = onHabitBook) { Icon(Icons.AutoMirrored.Outlined.MenuBook, "Notes and cards of ${h.name}") }
+            app.focusproject.ui.CollapseButton(collapsed, h.name, onCollapse)
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Habit options") }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem(text = { Text("Notes and flashcards") }, onClick = { menu = false; onHabitBook() })
+                    DropdownMenuItem(text = { Text("Export as text or PDF") }, onClick = { menu = false; onExport() })
+                    DropdownMenuItem(text = { Text(if (h.starred) "Remove star" else "Star, keep it at the top") }, onClick = { menu = false; onStar() })
+                    DropdownMenuItem(text = { Text("Edit habit") }, onClick = { menu = false; onEdit() })
+                    DropdownMenuItem(text = { Text("Reward for finishing it") }, onClick = { menu = false; onReward() })
+                    DropdownMenuItem(text = { Text("Add a numbered series") }, onClick = { menu = false; onAddSeries() })
+                    if (!isFirst) DropdownMenuItem(text = { Text("Move up") }, onClick = { menu = false; onMove(true) })
+                    if (!isLast) DropdownMenuItem(text = { Text("Move down") }, onClick = { menu = false; onMove(false) })
+                    // Every project keeps its flashcard review habit, so it cannot be deleted.
+                    if (!review) DropdownMenuItem(text = { Text("Delete habit") }, onClick = { menu = false; onDelete() })
                 }
-            }
-            if (collapsed) return@Column
-            if (tasks.isNotEmpty()) LinearProgressIndicator(
-                progress = { done.size / tasks.size.toFloat() }, color = color,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            open.forEachIndexed { i, t ->
-                if (i > 0) HorizontalDivider(Modifier.padding(start = 52.dp, end = 16.dp))
-                TaskRow(t, times[t.id], noteCounts[t.id] ?: 0, cardCounts[t.id] ?: 0, color, running = t.id == runningTaskId, canStart = canStart,
-                    onToggle = { onToggle(t) }, onClick = { onTask(t) }, onStart = { onStart(t) }, onNotes = { onNotes(t) }, onCards = { onCards(t) },
-                    selected = t.id in selected, onLongClick = { onSelect(t) })
-                if (vm != null) app.focusproject.ui.SubtaskChecklist(vm, subtasks[t.id].orEmpty(),
-                    onStart = if (canStart) { s -> onStartSub(t, s) } else null)
-            }
-            if (open.isEmpty() && tasks.isNotEmpty() && locked.isEmpty()) Text("Every task here is done.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp, 8.dp))
-
-            if (locked.isNotEmpty()) {
-                SectionToggle(Icons.Outlined.Lock, "Up next (${locked.size})", showLocked) { showLocked = !showLocked }
-                if (showLocked) locked.forEach { t ->
-                    val waiting = locks[t.id]!!.waitingOn.joinToString("; ") { d ->
-                        "${taskById[d.dependsOnTaskId]?.title ?: "a task"} ${DependencyCriteria.label(d.criteria, d.minutes)}"
-                    }
-                    Row(Modifier.fillMaxWidth().clickable { onTask(t) }.padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                        HGap(16)
-                        Column(Modifier.weight(1f)) {
-                            Text(t.title, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("Unlocks when $waiting", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        NotesButton(noteCounts[t.id] ?: 0) { onNotes(t) }
-                        CardsButton(cardCounts[t.id] ?: 0) { onCards(t) }
-                        Spacer(Modifier.size(48.dp))
-                    }
-                }
-            }
-            if (done.isNotEmpty()) {
-                SectionToggle(Icons.Outlined.TaskAlt, "Completed (${done.size})", showDone) { showDone = !showDone }
-                if (showDone) done.forEachIndexed { i, t ->
-                    if (i > 0) HorizontalDivider(Modifier.padding(start = 52.dp, end = 16.dp))
-                    TaskRow(t, times[t.id], noteCounts[t.id] ?: 0, cardCounts[t.id] ?: 0, color, running = false, canStart = false,
-                        onToggle = { onToggle(t) }, onClick = { onTask(t) }, onStart = {}, onNotes = { onNotes(t) }, onCards = { onCards(t) },
-                        selected = t.id in selected, onLongClick = { onSelect(t) })
-                }
-            }
-            // The flashcard review habit has no tasks of its own: its time is the study recorded on it.
-            if (!reviewHabit) Row(Modifier.padding(start = 8.dp)) {
-                TextButton(onClick = onAddTask) { Icon(Icons.Outlined.Add, null); HGap(4); Text("Add task") }
-                TextButton(onClick = onAddSeries) { Icon(Icons.Outlined.PlaylistAdd, null); HGap(4); Text("Add series") }
             }
         }
+        if (!collapsed && p.all.isNotEmpty()) {
+            val share by androidx.compose.animation.core.animateFloatAsState(p.done.size / p.all.size.toFloat(), androidx.compose.animation.core.tween((LocalMotion.current * 900).toInt()), label = "share")
+            LinearProgressIndicator(progress = { share }, color = color, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+        }
+    }
+}
+
+/** A task that waits for others, with what it waits for. */
+@Composable
+private fun LockedRow(t: TaskItem, lock: Unlocks.Lock?, taskById: Map<String, TaskItem>, notes: Int, cards: Int, onClick: () -> Unit, onNotes: () -> Unit, onCards: () -> Unit) {
+    val waiting = lock?.waitingOn.orEmpty().joinToString("; ") { d -> "${taskById[d.dependsOnTaskId]?.title ?: "a task"} ${DependencyCriteria.label(d.criteria, d.minutes)}" }
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        HGap(16)
+        Column(Modifier.weight(1f)) {
+            Text(t.title, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Unlocks when $waiting", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        NotesButton(notes, onNotes)
+        CardsButton(cards, onCards)
+        Spacer(Modifier.size(48.dp))
     }
 }
 
@@ -432,12 +418,12 @@ private fun TaskRow(
     onToggle: () -> Unit, onClick: () -> Unit, onStart: () -> Unit, onNotes: () -> Unit, onCards: () -> Unit,
     selected: Boolean = false, onLongClick: () -> Unit = {},
 ) {
-    val done = t.status == TaskStatus.DONE
+    var ticked by rememberTick(t.id); val done = (t.status == TaskStatus.DONE) != ticked
     Row(Modifier.fillMaxWidth()
         .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
         .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Select")
         .padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = done, onCheckedChange = { onToggle() })
+        Checkbox(checked = done, onCheckedChange = { ticked = true; onToggle() })
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (t.starred) app.focusproject.ui.StarMark()
@@ -469,31 +455,6 @@ private fun TaskRow(
     }
 }
 
-@Composable
-fun HabitDialog(existing: Habit?, onDismiss: () -> Unit, onSave: (String, Long, String) -> Unit) {
-    var name by remember { mutableStateOf(existing?.name ?: "") }
-    var color by remember { mutableStateOf(existing?.color ?: HabitPalette.random().second) }
-    var icon by remember { mutableStateOf(existing?.icon ?: "book") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "New habit" else "Edit habit") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(name, { name = it }, label = { Text("Name, for example Mathematics") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Gap(16)
-                Text("Colour (also used on Google Calendar)", style = MaterialTheme.typography.labelLarge)
-                Gap()
-                ColorPicker(color) { color = it }
-                Gap(16)
-                Text("Icon", style = MaterialTheme.typography.labelLarge)
-                IconPicker(icon, color.asColor()) { icon = it }
-            }
-        },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name, color, icon) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
 /**
  * Loads what a task dialog needs (dependencies, reward), shows it, and saves everything. Used by
  * Plan and Roadmap. [presetDeps] pre-fills dependencies of a new task.
@@ -510,12 +471,12 @@ fun TaskEditDialog(
         if (existing != null) loaded = vm.repo.dao.dependenciesOf(existing.id) to
             (vm.repo.dao.rewardFor(app.focusproject.data.RewardTarget.TASK, existing.id)?.text ?: "")
     }
-    val subs = remember(existing?.id) { androidx.compose.runtime.mutableStateListOf<SubDraft>() }
+    val subs = rememberSaveable(existing?.id, saver = SubDraft.kept) { androidx.compose.runtime.mutableStateListOf<SubDraft>() }; var filled by rememberSaveable(existing?.id) { mutableStateOf(existing == null) }
     var subs0 by remember(existing?.id) { mutableStateOf<List<app.focusproject.data.Subtask>?>(if (existing == null) emptyList() else null) }
     LaunchedEffect(existing?.id) {
-        if (existing != null) vm.repo.dao.subtasksOf(existing.id).also { l -> subs0 = l; subs.clear(); subs.addAll(l.map { SubDraft(it.id, it.title, it.done) }) }
+        if (existing != null) vm.repo.dao.subtasksOf(existing.id).also { l -> subs0 = l; if (!filled) { subs.clear(); subs.addAll(l.map { SubDraft(it.id, it.title, it.done) }); filled = true } }
     }
-    val star = remember(existing?.id) { mutableStateOf(existing?.starred ?: false) }
+    val star = rememberSaveable(existing?.id) { mutableStateOf(existing?.starred ?: false) }
     val (deps0, reward0) = loaded ?: return
     val before = subs0 ?: return
     TaskDialog(existing, habits, newFor ?: habits.firstOrNull { it.id == existing?.habitId },
@@ -538,7 +499,13 @@ fun TaskEditDialog(
 }
 
 /** A subtask as edited in the task dialog; [id] is null until it is saved. */
-data class SubDraft(val id: String?, val title: String, val done: Boolean = false)
+data class SubDraft(val id: String?, val title: String, val done: Boolean = false) {
+    companion object {
+        /** Keeps the list with the window: each as "id|done|title". */
+        val kept = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.snapshots.SnapshotStateList<SubDraft>, String>({ l -> l.map { "${it.id.orEmpty()}|${it.done}|${it.title}" } },
+            { l -> androidx.compose.runtime.mutableStateListOf<SubDraft>().apply { l.forEach { s -> val (id, done, title) = s.split("|", limit = 3); add(SubDraft(id.ifEmpty { null }, title, done == "true")) } } })
+    }
+}
 
 /** Writes the dialog's subtask list: new ones are added, changed ones updated, removed ones deleted, order kept. */
 suspend fun saveSubtasks(vm: app.focusproject.ui.AppViewModel, taskId: String, before: List<app.focusproject.data.Subtask>, after: List<SubDraft>) {
@@ -567,11 +534,13 @@ private fun SubtaskEditor(subs: androidx.compose.runtime.snapshots.SnapshotState
             if (i > 0) IconButton(onClick = { subs.removeAt(i); subs.add(i - 1, d) }, modifier = Modifier.size(32.dp)) {
                 Icon(Icons.Outlined.ExpandLess, "Move up", Modifier.size(18.dp))
             }
-            IconButton(onClick = { subs.removeAt(i) }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Close, "Remove subtask", Modifier.size(18.dp)) }
+            var ask by remember(d) { mutableStateOf(false) }
+            IconButton(onClick = { if (d.id == null) subs.remove(d) else ask = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Close, "Remove subtask", Modifier.size(18.dp)) }
+            if (ask) ConfirmDelete("this subtask", d.title, onDismiss = { ask = false }) { subs.remove(d) }
         }
     }
     if (adding || subs.isNotEmpty()) {
-        var draft by remember { mutableStateOf("") }
+        var draft by rememberSaveable { mutableStateOf("") }
         val focus = remember { androidx.compose.ui.focus.FocusRequester() }
         LaunchedEffect(adding) { if (adding) runCatching { focus.requestFocus() } }
         fun add() { if (draft.isNotBlank()) { subs.add(SubDraft(null, draft.trim())); draft = "" }; onAdded() }
@@ -584,6 +553,10 @@ private fun SubtaskEditor(subs: androidx.compose.runtime.snapshots.SnapshotState
         }
     }
 }
+
+/** The conditions of a task, kept with the window: each as "task|criteria|minutes"; none is kept as none. */
+private val depsKept = androidx.compose.runtime.saveable.Saver<List<Repository.DepSpec>, String>({ l -> l.joinToString("\n") { "${it.dependsOnTaskId}|${it.criteria}|${it.minutes ?: ""}" } },
+    { s -> s.split("\n").filter { it.isNotEmpty() }.map { d -> val (t, c, m) = d.split("|"); Repository.DepSpec(t, c, m.toIntOrNull()) } })
 
 @Composable
 private fun sheetFieldColors() = androidx.compose.material3.TextFieldDefaults.colors(
@@ -602,15 +575,10 @@ fun TaskDialog(
     starred: androidx.compose.runtime.MutableState<Boolean>? = null,
     onSave: (String, String, Int?, String, List<Repository.DepSpec>, Long?, String) -> Unit,
 ) {
-    var due by remember { mutableStateOf(existing?.dueDate) }
-    var reward by remember { mutableStateOf(existingReward) }
-    var pickDue by remember { mutableStateOf(false) }
-    var title by remember { mutableStateOf(existing?.title ?: initialTitle) }
-    var notes by remember { mutableStateOf(existing?.notes ?: initialNotes) }
-    var est by remember { mutableStateOf(existing?.estimateMinutes) }
-    var habitId by remember { mutableStateOf(initialHabit?.id ?: habits.firstOrNull()?.id) }
-    var deps by remember(existingDeps) { mutableStateOf(existingDeps.map { Repository.DepSpec(it.dependsOnTaskId, it.criteria, it.minutes) } + presetDeps) }
-    var picking by remember { mutableStateOf(false) }
+    var due by rememberSaveable { mutableStateOf(existing?.dueDate) }; var reward by rememberSaveable { mutableStateOf(existingReward) }; var pickDue by rememberSaveable { mutableStateOf(false) }
+    var title by rememberSaveable { mutableStateOf(existing?.title ?: initialTitle) }; var notes by rememberSaveable { mutableStateOf(existing?.notes ?: initialNotes) }; var est by rememberSaveable { mutableStateOf(existing?.estimateMinutes) }
+    var habitId by rememberSaveable { mutableStateOf(initialHabit?.id ?: habits.firstOrNull()?.id) }; var picking by rememberSaveable { mutableStateOf(false) }
+    var deps by rememberSaveable(stateSaver = depsKept) { mutableStateOf(existingDeps.map { Repository.DepSpec(it.dependsOnTaskId, it.criteria, it.minutes) } + presetDeps) }
     val others = candidates.filter { it.id != existing?.id }
     val byId = candidates.associateBy { it.id }
     // The usual case: the newest task of the habit, for example Chapter 1 when adding Chapter 2.
@@ -629,9 +597,8 @@ fun TaskDialog(
     val titleFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(Unit) { if (existing == null) runCatching { kotlinx.coroutines.delay(200); titleFocus.requestFocus() } }
     val habit = habits.firstOrNull { it.id == habitId }
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss,
-        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().imePadding().padding(bottom = 8.dp)) {
+    app.focusproject.ui.Sheet(onDismiss, writes = true) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
             // Where it goes, and the overflow menu.
             Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box {
@@ -711,13 +678,8 @@ fun TaskDialog(
         }
     }
     if (confirm && onDelete != null) ConfirmDelete("this task", existing?.title, onDismiss = { confirm = false }) { onDelete() }
-    if (pickDue) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = (due ?: System.currentTimeMillis()).let { localDayToUtc(it) })
-        DatePickerDialog(onDismissRequest = { pickDue = false },
-            confirmButton = { TextButton(onClick = { state.selectedDateMillis?.let { due = utcDayToLocal(it) }; pickDue = false }) { Text("Set") } },
-            dismissButton = { TextButton(onClick = { pickDue = false }) { Text("Cancel") } }) { DatePicker(state) }
-    }
-    if (picking) TaskPicker(others.filter { o -> deps.none { it.dependsOnTaskId == o.id } }, habits, onDismiss = { picking = false }) {
+    if (pickDue) app.focusproject.ui.calendar.DayPicker(java.time.Instant.ofEpochMilli(due ?: System.currentTimeMillis()).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay(), { pickDue = false }, clear = { due = null }, title = "Due date") { due = java.time.LocalDate.ofEpochDay(it).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }
+    if (picking) TaskSheet("Depends on which task?", others.filter { o -> deps.none { it.dependsOnTaskId == o.id } }, habits, onDismiss = { picking = false }) {
         deps = deps + Repository.DepSpec(it.id); picking = false
     }
 }
@@ -731,7 +693,7 @@ private fun DependencyEditor(taskTitle: String, d: Repository.DepSpec, onChange:
                 IconButton(onClick = onRemove) { Icon(Icons.Outlined.Close, "Remove dependency") }
             }
             Text("Unlocks when it is", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(DependencyCriteria.COMPLETED to "Completed", DependencyCriteria.STARTED to "Started", DependencyCriteria.TIME_SPENT to "Time spent").forEach { (c, l) ->
                     FilterChip(selected = d.criteria == c, onClick = { onChange(d.copy(criteria = c, minutes = if (c == DependencyCriteria.TIME_SPENT) d.minutes ?: 60 else null)) }, label = { Text(l) })
                 }
@@ -741,154 +703,6 @@ private fun DependencyEditor(taskTitle: String, d: Repository.DepSpec, onChange:
         }
     }
 }
-
-@Composable
-private fun TaskPicker(tasks: List<TaskItem>, habits: List<Habit>, onDismiss: () -> Unit, onPick: (TaskItem) -> Unit) {
-    var query by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Depends on which task?") },
-        text = {
-            Column {
-                OutlinedTextField(query, { query = it }, label = { Text("Search") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Gap()
-                LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    val shown = tasks.filter { query.isBlank() || it.title.contains(query, true) }
-                    habits.forEach { h ->
-                        val list = shown.filter { it.habitId == h.id }.sortedBy { it.sortOrder }
-                        if (list.isNotEmpty()) {
-                            item { Text(h.name, style = MaterialTheme.typography.labelLarge, color = h.color.asColor(), modifier = Modifier.padding(top = 8.dp)) }
-                            items(list.size) { i ->
-                                val t = list[i]
-                                Text(t.title + if (t.status == TaskStatus.DONE) " (done)" else "",
-                                    modifier = Modifier.fillMaxWidth().clickable { onPick(t) }.padding(vertical = 10.dp))
-                            }
-                        }
-                    }
-                    val orphan = shown.filter { t -> habits.none { it.id == t.habitId } }
-                    if (orphan.isNotEmpty()) {
-                        item { Text("Other phases", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp)) }
-                        items(orphan.size) { i -> Text(orphan[i].title, modifier = Modifier.fillMaxWidth().clickable { onPick(orphan[i]) }.padding(vertical = 10.dp)) }
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-/** Adds "Chapter 1" to "Chapter N" at once, each unlocking after the previous one. */
-@Composable
-fun SeriesDialog(habit: Habit, lastTask: TaskItem?, onDismiss: () -> Unit, onSave: (String, Int, Int, Boolean, String, Int?, Int?, String?) -> Unit) {
-    var pattern by remember { mutableStateOf("Chapter {n}") }
-    var from by remember { mutableStateOf<Int?>(1) }
-    var to by remember { mutableStateOf<Int?>(10) }
-    var chain by remember { mutableStateOf(true) }
-    var criteria by remember { mutableStateOf(DependencyCriteria.COMPLETED) }
-    var minutes by remember { mutableStateOf<Int?>(60) }
-    var est by remember { mutableStateOf<Int?>(null) }
-    var afterLast by remember { mutableStateOf(lastTask != null && lastTask.status != TaskStatus.DONE) }
-    val f = from ?: 0; val t = to ?: 0
-    val preview = if (f <= t && pattern.isNotBlank()) listOf(f, f + 1, t).distinct().filter { it <= t }.map {
-        if (pattern.contains("{n}")) pattern.replace("{n}", "$it") else "${pattern.trim()} $it"
-    } else emptyList()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add a series to ${habit.name}") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(pattern, { pattern = it }, label = { Text("Name, {n} is the number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Gap()
-                Row {
-                    NumberField("From", from, { from = it }, Modifier.weight(1f)); HGap()
-                    NumberField("To", to, { to = it }, Modifier.weight(1f))
-                }
-                if (preview.isNotEmpty()) Text(preview.joinToString(", ", postfix = if (t - f > 2) " ..." else ""),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-                Gap()
-                NumberField("Estimate per task in minutes (optional)", est, { est = it }, Modifier.fillMaxWidth())
-                Gap(12)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Unlock one after another")
-                        Text("Only the next one shows; the rest wait under Up next.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(chain, { chain = it })
-                }
-                if (chain) {
-                    Gap()
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(DependencyCriteria.COMPLETED to "When completed", DependencyCriteria.STARTED to "When started", DependencyCriteria.TIME_SPENT to "After time spent").forEach { (c, l) ->
-                            FilterChip(selected = criteria == c, onClick = { criteria = c }, label = { Text(l) })
-                        }
-                    }
-                    if (criteria == DependencyCriteria.TIME_SPENT) NumberField("Minutes of focus", minutes, { minutes = it }, Modifier.fillMaxWidth())
-                    if (lastTask != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(afterLast, { afterLast = it })
-                        Text("First one waits for ${lastTask.title}")
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = pattern.isNotBlank() && from != null && to != null && f <= t && t - f < 500 &&
-                (!chain || criteria != DependencyCriteria.TIME_SPENT || (minutes ?: 0) > 0),
-                onClick = { onSave(pattern, f, t, chain, criteria, minutes, est, if (chain && afterLast) lastTask?.id else null) }) { Text("Add ${if (t >= f) t - f + 1 else 0}") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-fun PhaseDialog(existing: Phase?, phases: List<Phase>, onDismiss: () -> Unit, onSave: (String, String, String?, List<String>) -> Unit) {
-    var name by remember { mutableStateOf(existing?.name ?: "Phase ${phases.size + 1}") }
-    var after by remember { mutableStateOf(existing?.let { PhaseUnlocks.prereqs(it) }.orEmpty().toSet()) }
-    val others = phases.filter { it.id != existing?.id && it.deletedAt == null }
-    var goal by remember { mutableStateOf(existing?.goal ?: "") }
-    val previous = phases.lastOrNull()
-    var copy by remember { mutableStateOf(existing == null && previous != null) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "New phase" else "Edit phase") },
-        text = {
-            Column {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Gap()
-                OutlinedTextField(goal, { goal = it }, label = { Text("Goal of this phase (optional)") }, modifier = Modifier.fillMaxWidth())
-                if (existing == null && previous != null) {
-                    Gap(12)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Copy habits from ${previous.name}", Modifier.weight(1f))
-                        Switch(copy, { copy = it })
-                    }
-                }
-                if (others.isNotEmpty()) {
-                    Gap(12)
-                    Text("Opens after", style = MaterialTheme.typography.labelLarge)
-                    Text("This phase stays locked until the phases you pick are done, then starts by itself.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        others.forEach { o ->
-                            val loop = existing != null && o.id !in after && PhaseUnlocks.wouldCycle(existing.id, after + o.id, phases)
-                            FilterChip(o.id in after, { after = if (o.id in after) after - o.id else after + o.id }, enabled = !loop,
-                                label = { Text(o.name + if (loop) " (would loop)" else "") })
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name, goal, if (copy) previous?.id else null, after.toList()) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-/** Due dates are stored as the start of the local day; the date picker works in UTC days. */
-fun localDayToUtc(ms: Long): Long = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-    .atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
-fun utcDayToLocal(ms: Long): Long = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneOffset.UTC).toLocalDate()
-    .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
 
 /** "today", "tomorrow", "Mon 22 Dec", with the year when it is not this year. */
 fun formatDueDate(ms: Long): String {
@@ -928,46 +742,25 @@ private fun HabitExportDialog(vm: AppViewModel, habit: Habit, project: String?, 
         full?.let { app.focusproject.export.HabitExport.filter(it, withDone, withDescriptions, withSubtasks) }
     }
     val text = remember(doc) { doc?.let { app.focusproject.export.HabitExport.text(it) }.orEmpty() }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Export ${habit.name}") },
-        text = {
-            Column {
-                @Composable fun option(label: String, on: Boolean, set: (Boolean) -> Unit) =
-                    Row(Modifier.fillMaxWidth().clickable { set(!on) }, verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(on, set); Text(label, style = MaterialTheme.typography.bodyMedium)
-                    }
-                option("Completed tasks", withDone) { withDone = it }
-                option("Descriptions", withDescriptions) { withDescriptions = it }
-                option("Subtasks", withSubtasks) { withSubtasks = it }
-                HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                androidx.compose.foundation.text.selection.SelectionContainer {
-                    Text(if (doc == null) "Loading..." else text, Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
-                        style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        },
-        confirmButton = {
-            Row {
-                TextButton(enabled = doc != null, onClick = {
-                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
-                    vm.toast("Copied ${doc?.items?.size ?: 0} tasks")
-                }) { Text("Copy text") }
-                TextButton(enabled = doc != null, onClick = {
-                    val d = doc ?: return@TextButton
-                    scope.launch {
-                        runCatching {
-                            val f = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.focusproject.export.HabitExport.pdf(context, d) }
-                            val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".exports", f)
-                            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/pdf")
-                                .putExtra(android.content.Intent.EXTRA_STREAM, uri).putExtra(android.content.Intent.EXTRA_SUBJECT, habit.name)
-                                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            context.startActivity(android.content.Intent.createChooser(send, "Share ${habit.name} as PDF"))
-                        }.onFailure { vm.toast("The PDF could not be made: ${it.message}") }
-                    }
-                }) { Text("Share PDF") }
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
+    fun share() { val d = doc ?: return; scope.launch {
+        runCatching {
+            val f = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.focusproject.export.HabitExport.pdf(context, d) }
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".exports", f)
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("application/pdf")
+                .putExtra(android.content.Intent.EXTRA_STREAM, uri).putExtra(android.content.Intent.EXTRA_SUBJECT, habit.name)
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(android.content.Intent.createChooser(send, "Share ${habit.name} as PDF"))
+        }.unlessCancelled().onFailure { vm.toast("The PDF could not be made: ${it.message}") }
+    } }
+    Editor("Export ${habit.name}", onDismiss, ::share, canSave = doc != null, confirm = "Share PDF", actions = {
+        IconButton(enabled = doc != null, onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(text)); vm.toast("Copied ${doc?.items?.size ?: 0} tasks") }) { Icon(Icons.Outlined.ContentCopy, "Copy text") }
+    }) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(withDone, { withDone = !withDone }, { Text("Completed tasks") }); FilterChip(withDescriptions, { withDescriptions = !withDescriptions }, { Text("Descriptions") }); FilterChip(withSubtasks, { withSubtasks = !withSubtasks }, { Text("Subtasks") })
+        }
+        // As it will stand on the page.
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            Text(if (doc == null) "Loading..." else text, Modifier.fillMaxWidth().padding(16.dp).background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(20.dp)).padding(18.dp), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
 }

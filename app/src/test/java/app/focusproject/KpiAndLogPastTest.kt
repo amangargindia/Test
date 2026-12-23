@@ -240,7 +240,8 @@ class KpiAndLogPastTest {
         val (_, _, tid) = runBlocking { seed() }
         runBlocking { repo.startSession(tid, app.focusproject.data.SessionMode.STOPWATCH, "Live", null, null) }
         val now = System.currentTimeMillis()
-        assertTrue(throws { repo.logPastSession(tid, now - 10 * 60_000, now, "During") }.contains("overlaps"))
+        // Half a minute into the session: one that began in this very millisecond would only touch the logged time, which is fine.
+        assertTrue(throws { repo.logPastSession(tid, now - 10 * 60_000, now + 30_000, "During") }.contains("overlaps"))
     }
 
     @Test fun subtaskMustBelongToTheTask() {

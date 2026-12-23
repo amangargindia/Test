@@ -21,13 +21,11 @@ import java.util.Locale
 import java.util.UUID
 
 /**
- * Pictures in notes. Each picture is copied into the app's own storage (shrunk to at most 1600 pixels)
- * and the note refers to it as `![picture](att:<name>.jpg)`, so notes stay plain Markdown.
+ * Pictures, videos and files in notes and in Life. Each is copied into the app's own storage (pictures in the size chosen
+ * in Settings) and the text refers to it as `![picture](att:<name>.jpg)`, so notes stay plain Markdown.
  */
 object Attachments {
     const val SCHEME = "att:"
-    private const val MAX_SIDE = 1600
-
     fun dir(context: Context) = File(context.filesDir, "attachments").apply { mkdirs() }
 
     /** The file an `att:` address points at, or null for anything else. */
@@ -36,12 +34,63 @@ object Attachments {
 
     /** Copies a picture the user chose; returns its `att:` address. */
     suspend fun importImage(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
-        val bitmap = decode(context, uri) ?: error("The picture could not be read")
+        val p = (context.applicationContext as? FocusApp)?.prefs
+        val side = p?.photoSide ?: 1600; val mime = context.contentResolver.getType(uri).orEmpty()
+        // Kept as it is: the very file, unless it is of a kind that older phones cannot show.
+        val kind = when (mime) { "image/jpeg" -> "jpg"; "image/png" -> "png"; "image/webp" -> "webp"; else -> null }
+        if (side <= 0 && kind != null) return@withContext SCHEME + copy(context, uri, kind)
+        val bitmap = decode(context, uri, if (side <= 0) 8000 else side) ?: error("The picture could not be read")
         val name = UUID.randomUUID().toString() + ".jpg"
-        File(dir(context), name).outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
-        bitmap.recycle()
+        try { whole(File(dir(context), name)) { bitmap.compress(Bitmap.CompressFormat.JPEG, if (side <= 0) 95 else p?.photoQuality ?: 82, it) } } finally { bitmap.recycle() }
         SCHEME + name
     }
+
+    /** A new file for a camera app to write to, never the last one again: that may still be being read. What is older than a day is cleared away. */
+    fun forCamera(context: Context, ext: String = "jpg"): File {
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }; val now = System.currentTimeMillis()
+        dir.listFiles()?.forEach { if (now - it.lastModified() > 86_400_000L) it.delete() }
+        return File(dir, "shot-$now.$ext")
+    }
+
+    private fun copy(context: Context, uri: Uri, ext: String): String {
+        val name = UUID.randomUUID().toString() + "." + ext
+        copy(context, uri, File(dir(context), name)); return name
+    }
+
+    /** Copies a file from another app in. */
+    internal fun copy(context: Context, uri: Uri, to: File) {
+        (context.contentResolver.openInputStream(uri) ?: error("The file could not be read")).use { input -> whole(to) { input.copyTo(it, 1 shl 16); true } }
+    }
+
+    /**
+     * Writes a new file in full or not at all. On a phone without room half a picture would otherwise stay, and look saved:
+     * Android says so only by [write] being false.
+     */
+    internal fun whole(f: File, write: (java.io.OutputStream) -> Boolean) {
+        var done = false
+        try { f.outputStream().use { done = write(it) }; check(done) { "There is not enough free space on this phone" } } catch (e: Throwable) { f.delete(); throw e }
+    }
+
+    /** A photo or video that was brought in: its address, and when it was taken if it says so. */
+    data class Taken(val src: String, val at: Long?)
+
+    /** Copies a photo or a video in. A video can be shown at once; if it is bigger than the size in Settings it is made smaller behind it. */
+    suspend fun importMedia(context: Context, uri: Uri): Taken = withContext(Dispatchers.IO) {
+        val mime = context.contentResolver.getType(uri).orEmpty()
+        if (!mime.startsWith("video/")) return@withContext Taken(importImage(context, uri), takenAt(context, uri))
+        val size = runCatching { context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull() ?: 0L
+        check(dir(context).usableSpace > size + 150_000_000L) { "There is not enough free space for this video" }
+        val src = SCHEME + copy(context, uri, when { "3gp" in mime -> "3gp"; "webm" in mime -> "webm"; "quicktime" in mime -> "mov"; "matroska" in mime -> "mkv"; else -> "mp4" })
+        val at = runCatching { val r = android.media.MediaMetadataRetriever(); try { r.setDataSource(file(context, src)!!.path); filmed(r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DATE)) } finally { r.release() } }.getOrNull()
+        (context.applicationContext as? FocusApp)?.let { Shrink.later(it, src) }
+        Taken(src, at)
+    }
+
+    private fun takenAt(context: Context, uri: Uri): Long? = runCatching { context.contentResolver.openInputStream(uri)?.use { i -> android.media.ExifInterface(i).let { it.getAttribute("DateTimeOriginal") ?: it.getAttribute("DateTime") } }?.let { shot(it) } }.getOrNull()
+    /** "2026:12:22 18:04:11", in the time of the phone that took it. */
+    internal fun shot(s: String): Long? = runCatching { java.time.LocalDateTime.parse(s.trim().take(19), java.time.format.DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")).takeIf { it.year in 1990..2100 }?.atZone(java.time.ZoneId.systemDefault())?.toInstant()?.toEpochMilli() }.getOrNull()
+    /** "20261222T180411.000Z", in world time. */
+    internal fun filmed(s: String?): Long? = runCatching { java.time.LocalDateTime.parse(s!!.trim().take(15), java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss")).takeIf { it.year in 1990..2100 }?.toInstant(java.time.ZoneOffset.UTC)?.toEpochMilli() }.getOrNull()
 
     /**
      * Copies an HTML page the user chose (a saved Claude artifact, for example); returns its `att:`
@@ -54,8 +103,7 @@ object Attachments {
         }.getOrNull() ?: "page.html"
         val mime = cr.getType(uri)
         require(app.focusproject.ui.HtmlViewerActivity.isHtml(display, mime)) { "Choose an .html file" }
-        val name = UUID.randomUUID().toString() + ".html"
-        cr.openInputStream(uri)!!.use { input -> File(dir(context), name).outputStream().use { input.copyTo(it) } }
+        val name = copy(context, uri, "html")
         SCHEME + name to display.substringBeforeLast('.').replace("[", "(").replace("]", ")").ifBlank { "Page" }
     }
 
@@ -72,13 +120,12 @@ object Attachments {
         val shown = display.substringBeforeLast('.').replace("[", "(").replace("]", ")").ifBlank { "File" }
         when {
             mime.startsWith("image/") && !mime.contains("svg") -> Imported(importImage(context, uri), shown, true)
+            mime.startsWith("video/") -> Imported(importMedia(context, uri).src, shown, false)
             app.focusproject.ui.HtmlViewerActivity.isHtml(display, mime) -> importPage(context, uri).let { Imported(it.first, it.second, false) }
             else -> {
                 val ext = display.substringAfterLast('.', "").take(8).filter { it.isLetterOrDigit() }.lowercase()
                     .ifBlank { android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin" }
-                val name = UUID.randomUUID().toString() + "." + ext
-                cr.openInputStream(uri)!!.use { input -> File(dir(context), name).outputStream().use { input.copyTo(it) } }
-                Imported(SCHEME + name, shown, false)
+                Imported(SCHEME + copy(context, uri, ext), shown, false)
             }
         }
     }
@@ -86,33 +133,41 @@ object Attachments {
     /** The Markdown line a note uses for an attached file. */
     fun markdown(i: Imported) = if (i.image) "![${i.name}](${i.src})" else "[${i.name}](${i.src})"
 
-    private fun decode(context: Context, uri: Uri): Bitmap? = if (Build.VERSION.SDK_INT >= 28) {
+    private fun decode(context: Context, uri: Uri, maxSide: Int): Bitmap? = if (Build.VERSION.SDK_INT >= 28) {
         // ImageDecoder turns the picture the right way up from its camera data, and can shrink while decoding.
         runCatching {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
                 val w = info.size.width; val h = info.size.height
-                val scale = minOf(1.0, MAX_SIDE.toDouble() / maxOf(w, h))
+                val scale = minOf(1.0, maxSide.toDouble() / maxOf(w, h))
                 d.setTargetSize((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
                 d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
         }.getOrNull()
     } else {
+        // Through a copy of its own, so its camera data can be read as well as its picture.
+        val f = File.createTempFile("pic", null, context.cacheDir)
+        try { context.contentResolver.openInputStream(uri)?.use { i -> f.outputStream().use { i.copyTo(it) } }; decode(f, maxSide, exact = true) } finally { f.delete() }
+    }
+
+    /** How far a picture has to be turned to stand upright, from what the camera wrote in it. */
+    fun turn(f: File): Int = if (f.extension.lowercase() !in setOf("jpg", "jpeg", "heic", "webp", "tmp")) 0 else
+        when (runCatching { android.media.ExifInterface(f.path).getAttributeInt("Orientation", 1) }.getOrDefault(1)) { 3 -> 180; 6 -> 90; 8 -> 270; else -> 0 }
+
+    /** A picture file upright, at most [maxSide] pixels ([exact]) or at least that and less than twice as much. */
+    fun decode(f: File, maxSide: Int, exact: Boolean = false): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        BitmapFactory.decodeFile(f.path, bounds)
+        val long = maxOf(bounds.outWidth, bounds.outHeight); if (long <= 0) return null
         var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
+        while (long / (sample * 2) >= maxSide) sample *= 2
+        val b = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        val turn = turn(f); val k = if (exact && maxOf(b.width, b.height) > maxSide) maxSide.toFloat() / maxOf(b.width, b.height) else 1f
+        if (turn == 0 && k == 1f) return b
+        return Bitmap.createBitmap(b, 0, 0, b.width, b.height, android.graphics.Matrix().apply { if (k != 1f) postScale(k, k); if (turn != 0) postRotate(turn.toFloat()) }, true).also { if (it != b) b.recycle() }
     }
 
     /** Loads a picture for showing, shrunk to about [maxSide] pixels. */
-    fun load(context: Context, src: String, maxSide: Int = 1200): Bitmap? {
-        val f = file(context, src) ?: return null
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(f.path, bounds)
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
-        return BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
-    }
+    fun load(context: Context, src: String, maxSide: Int = 1200): Bitmap? = file(context, src)?.let { decode(it, maxSide) }
 
     private val pictureLine = Regex("""^\s*!\[[^\]]*]\((att:[^)\s]+)\)\s*$""")
 
@@ -137,7 +192,8 @@ object Attachments {
 /**
  * Dictation keeps the sound as well as the text: every dictation in a note is also saved as a WAV
  * file, written as it goes, so if the phone stops, the app is closed or the text comes out wrong,
- * the recording is still there to play or to write out again.
+ * the recording is still there to play or to write out again. Later it is made smaller, as an M4A
+ * file of the same name (see [Shrink]).
  */
 object Recordings {
     fun dir(context: Context, noteId: String) = File(File(context.filesDir, "recordings"), noteId.replace(Regex("[^A-Za-z0-9_-]"), "_"))
@@ -147,14 +203,42 @@ object Recordings {
         return File(d, SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".wav")
     }
 
+    private val kinds = setOf("wav", "m4a")
+
     fun list(context: Context, noteId: String): List<File> =
-        dir(context, noteId).listFiles { f -> f.isFile && f.name.endsWith(".wav") && f.length() > 44 }.orEmpty().sortedByDescending { it.name }
+        dir(context, noteId).listFiles { f -> f.isFile && f.extension in kinds && f.length() > 44 }.orEmpty().sortedByDescending { it.name }
+
+    /** The recording called [name] of a note or a day, whether it is still a WAV file or already a smaller one. */
+    fun find(context: Context, noteId: String, name: String): File? {
+        val stem = name.substringAfterLast('/').substringBeforeLast('.')
+        return kinds.firstNotNullOfOrNull { File(dir(context, noteId), "$stem.$it").takeIf { f -> f.isFile } }
+    }
+
+    /** Moves the recordings of one day to another. Returns the names that had to change, without their endings. */
+    fun move(context: Context, from: String, to: String): Map<String, String> {
+        val files = list(context, from); if (files.isEmpty()) return emptyMap()
+        val d = dir(context, to).apply { mkdirs() }; val renamed = mutableMapOf<String, String>()
+        files.forEach { f ->
+            var stem = f.nameWithoutExtension; var n = 2
+            while (find(context, to, "$stem.x") != null) stem = "${f.nameWithoutExtension}-${n++}"
+            if (f.renameTo(File(d, "$stem.${f.extension}")) && stem != f.nameWithoutExtension) renamed[f.nameWithoutExtension] = stem
+        }
+        return renamed
+    }
+
+    private val lengths = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** Milliseconds of sound in a recording. */
+    fun length(f: File): Long = if (f.extension == "wav") ((f.length() - 44) / 32).coerceAtLeast(0) else lengths.getOrPut(f.path + f.length()) {
+        val r = android.media.MediaMetadataRetriever()
+        try { r.setDataSource(f.path); r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L } catch (_: Throwable) { 0L } finally { r.release() }
+    }
 
     /** Seconds of sound in a recording. */
-    fun seconds(f: File): Int = ((f.length() - 44) / (2 * 16_000)).toInt().coerceAtLeast(0)
+    fun seconds(f: File): Int = (length(f) / 1000).toInt()
 
-    /** Reads a recording (16 kHz mono 16-bit) as samples from -1 to 1. */
+    /** Reads a recording as 16 kHz mono samples from -1 to 1. */
     fun read(f: File): FloatArray {
+        if (f.extension != "wav") return Shrink.samples(f)
         val bytes = f.readBytes()
         val n = ((bytes.size - 44) / 2).coerceAtLeast(0)
         return FloatArray(n) { i ->

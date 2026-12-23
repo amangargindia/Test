@@ -1,5 +1,11 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.openFirst
+import app.focusproject.ui.life.bytes
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.produceState
+import androidx.compose.material3.AlertDialog
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
@@ -33,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import app.focusproject.data.unlessCancelled
 import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -199,7 +206,7 @@ private fun PermissionStep(restored: Boolean, onFinish: () -> Unit) {
     Gap()
     PermissionRow(Icons.Outlined.BatteryChargingFull, "Unrestricted battery use", batteryOk) {
         runCatching {
-            ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
+            ctx.openFirst(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")), Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
         batteryOk = pm.isIgnoringBatteryOptimizations(ctx.packageName)
     }
@@ -223,33 +230,39 @@ private fun PermissionRow(icon: ImageVector, label: String, granted: Boolean, on
     }
 }
 
-/** Shown when the startup integrity check fails. Offers restoring from any backup. */
+/** A damaged database file was put aside. The backup to go on with is chosen here, and Focus goes on with it at once. */
 @Composable
 fun RecoveryScreen(vm: AppViewModel, problem: String) {
     val backup = vm.app.backup
-    val entries = remember { backup.listAll() }
-    val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf<String?>(null) }
+    val entries by produceState<List<BackupManager.BackupEntry>?>(null) { value = withContext(Dispatchers.IO) { runCatching { backup.listAll() }.getOrDefault(emptyList()) } }
+    var status by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }; var without by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(24.dp).verticalScroll(rememberScrollState())) {
-        StepHeader(Icons.Outlined.Warning, "Data check failed",
-            "The database did not pass its health check ($problem). Nothing has been deleted. Restore one of your backups below; the current database is backed up first.")
-        status?.let { Text(it, color = MaterialTheme.colorScheme.primary); Gap() }
-        if (entries.isEmpty()) Text("No backups were found.")
-        entries.take(30).forEach { e ->
+        StepHeader(Icons.Outlined.Warning, "The data file was damaged",
+            "The file on this phone that holds your data can no longer be read as a whole ($problem). It has not been deleted: it was put aside in the app's storage. Choose the backup to go on with; the newest is at the top.")
+        if (busy) { Text("Putting your data back. Keep Focus open until it is done."); LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp)); Gap() }
+        status?.let { Text(it, color = MaterialTheme.colorScheme.error); Gap() }
+        val list = entries
+        if (list == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else if (list.isEmpty()) Text("No backups were found.")
+        list.orEmpty().take(30).forEach { e ->
             Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("${formatDate(e.time)} ${formatTime(e.time)}", style = MaterialTheme.typography.titleSmall)
-                        Text("${e.kind} · ${e.location}", style = MaterialTheme.typography.bodySmall)
+                        Text("${BackupManager.label(e.kind)} · ${e.location} · ${bytes(e.size)}", style = MaterialTheme.typography.bodySmall)
                     }
-                    OutlinedButton(onClick = {
-                        scope.launch {
-                            status = runCatching { backup.restore(backup.read(e)); "Restored. Close and reopen the app." }
-                                .getOrElse { "Restore failed: ${it.message}" }
+                    OutlinedButton(enabled = !busy, onClick = {
+                        busy = true; status = null
+                        // Not the page's own scope alone: the page is gone the moment this is done.
+                        vm.run {
+                            runCatching { backup.restore(backup.read(e)) }.unlessCancelled().onSuccess { vm.app.recovered() }.onFailure { status = "That backup could not be restored: ${it.message}" }
+                            busy = false
                         }
                     }) { Text("Restore") }
                 }
             }
         }
+        if (list != null) TextButton(enabled = !busy, onClick = { without = true }, modifier = Modifier.padding(top = 8.dp)) { Text("Go on without a backup") }
     }
+    if (without) AlertDialog(onDismissRequest = { without = false }, title = { Text("Start with an empty app?") }, text = { Text("Your backups stay where they are. One can still be restored later, in Settings, Data and backups.") },
+        confirmButton = { TextButton(onClick = { without = false; vm.app.recovered() }) { Text("Start empty") } }, dismissButton = { TextButton(onClick = { without = false }) { Text("Cancel") } })
 }

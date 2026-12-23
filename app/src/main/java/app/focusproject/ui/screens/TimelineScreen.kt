@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.many
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +27,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -42,7 +44,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import app.focusproject.data.SegmentRow
 import app.focusproject.data.SegmentType
+import app.focusproject.data.TaskItem
 import app.focusproject.data.TaskStatus
 import app.focusproject.ui.AppViewModel
 import app.focusproject.ui.ColorDot
@@ -52,6 +56,7 @@ import app.focusproject.ui.asColor
 import app.focusproject.ui.backOrHome
 import app.focusproject.ui.formatDuration
 import app.focusproject.ui.rememberNow
+import app.focusproject.ui.rememberWorked
 import app.focusproject.ui.toLocalDate
 import java.time.LocalDate
 import java.time.ZoneId
@@ -62,7 +67,27 @@ import java.time.temporal.ChronoUnit
 private data class Block(val start: Long, val end: Long, val focus: Boolean, val taskId: String, val habitId: String)
 
 /** A task's place on the timeline. */
-private data class TaskSpan(val taskId: String, val first: Long, val last: Long, val focusMs: Long, val sessions: Int, val days: Int)
+private data class TaskSpan(val taskId: String, val first: Long, val last: Long, val focusMs: Long, val worked: Set<LocalDate>)
+
+private class TimelinePage(val byDay: Map<LocalDate, List<Block>>, val spans: List<TaskSpan>)
+
+private fun timelinePage(rows: List<SegmentRow>, tasks: Map<String, TaskItem>, from: Long, now: Long, zone: ZoneId): TimelinePage {
+    val blocks = rows.mapNotNull { r -> val end = r.endedAt ?: now; if (end < from) null else Block(maxOf(r.startedAt, from), end, r.type == SegmentType.FOCUS, r.taskId, r.habitId) }
+    // A block over midnight is split so each day shows its own part.
+    val days = HashMap<LocalDate, MutableList<Block>>()
+    blocks.forEach { b ->
+        var start = b.start
+        while (start < b.end) {
+            val d = start.toLocalDate(); val dayEnd = d.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            days.getOrPut(d) { ArrayList() } += b.copy(start = start, end = minOf(b.end, dayEnd)); start = dayEnd
+        }
+    }
+    val spans = blocks.filter { it.focus }.groupBy { it.taskId }.map { (id, l) ->
+        val t = tasks[id]; val end = l.maxOf { it.end }
+        TaskSpan(id, l.minOf { it.start }, maxOf(t?.completedAt?.takeIf { t.status == TaskStatus.DONE } ?: end, end), l.sumOf { it.end - it.start }, l.mapTo(HashSet()) { it.start.toLocalDate() })
+    }.sortedBy { it.first }
+    return TimelinePage(days.toSortedMap(compareByDescending { it }), spans)
+}
 
 /**
  * When the work happened: each day as a 24-hour strip of focus coloured by habit, and each task as a
@@ -72,8 +97,6 @@ private data class TaskSpan(val taskId: String, val first: Long, val last: Long,
 @Composable
 fun TimelineScreen(vm: AppViewModel, nav: NavHostController) {
     val project by vm.activeProject.collectAsStateWithLifecycle()
-    val sessions by vm.sessions.collectAsStateWithLifecycle()
-    val segments by vm.segments.collectAsStateWithLifecycle()
     val habitById by vm.habitById.collectAsStateWithLifecycle()
     val taskById by vm.taskById.collectAsStateWithLifecycle()
     val now = rememberNow(60_000)
@@ -86,37 +109,11 @@ fun TimelineScreen(vm: AppViewModel, nav: NavHostController) {
         2 -> today.minusDays(29).atStartOfDay(zone).toInstant().toEpochMilli()
         else -> 0L
     }
-    val mine = sessions.filter { it.projectId == project?.id }
-    val sessionById = mine.associateBy { it.id }
-    val blocks = remember(segments, mine, from, now) {
-        segments.mapNotNull { sg ->
-            val s = sessionById[sg.sessionId] ?: return@mapNotNull null
-            val end = sg.endedAt ?: now
-            if (end < from) null else Block(maxOf(sg.startedAt, from), end, sg.type == SegmentType.FOCUS, s.taskId, s.habitId)
-        }
-    }
-    val byDay = remember(blocks) {
-        // A block over midnight is split so each day shows its own part.
-        blocks.flatMap { b ->
-            val out = mutableListOf<Pair<LocalDate, Block>>()
-            var start = b.start
-            while (start < b.end) {
-                val d = start.toLocalDate()
-                val dayEnd = d.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-                out += d to b.copy(start = start, end = minOf(b.end, dayEnd)); start = dayEnd
-            }
-            out
-        }.groupBy({ it.first }, { it.second }).toSortedMap(compareByDescending { it })
-    }
-    val spans = remember(blocks, taskById) {
-        blocks.filter { it.focus }.groupBy { it.taskId }.map { (id, l) ->
-            val t = taskById[id]
-            val last = t?.completedAt?.takeIf { t.status == TaskStatus.DONE } ?: l.maxOf { it.end }
-            TaskSpan(id, l.minOf { it.start }, maxOf(last, l.maxOf { it.end }), l.sumOf { it.end - it.start },
-                mine.count { it.taskId == id && (it.endedAt ?: now) >= from },
-                l.map { it.start.toLocalDate() }.distinct().size)
-        }.sortedBy { it.first }
-    }
+    val rows by remember(project?.id, from) { vm.repo.dao.observeRowsOf(project?.id ?: "", from, Long.MAX_VALUE) }.collectAsState(emptyList())
+    // Only a running session needs the clock.
+    val tick = if (rows.any { it.endedAt == null }) now else 0L
+    val page by rememberWorked(TimelinePage(emptyMap(), emptyList()), rows, taskById, from, tick) { timelinePage(rows, taskById, from, System.currentTimeMillis(), zone) }
+    val byDay = page.byDay; val spans = page.spans
     val axisStart = spans.minOfOrNull { it.first } ?: from
     val axisEnd = maxOf(now, spans.maxOfOrNull { it.last } ?: now)
     val track = MaterialTheme.colorScheme.surfaceVariant
@@ -133,7 +130,7 @@ fun TimelineScreen(vm: AppViewModel, nav: NavHostController) {
                     listOf("Today", "7 days", "30 days", "Whole project").forEachIndexed { i, l -> FilterChip(range == i, { range = i }, label = { Text(l) }) }
                 }
             }
-            if (blocks.isEmpty()) item { EmptyState(Icons.Outlined.ViewTimeline, "No sessions in this range", "Start a timer on a task and it appears here.") }
+            if (byDay.isEmpty()) item { EmptyState(Icons.Outlined.ViewTimeline, "No sessions in this range", "Start a timer on a task and it appears here.") }
             if (spans.isNotEmpty()) {
                 item { Text("Tasks", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
                 item {
@@ -145,8 +142,7 @@ fun TimelineScreen(vm: AppViewModel, nav: NavHostController) {
                     val h = t?.habitId?.let { habitById[it] }
                     val color = h?.color?.asColor() ?: MaterialTheme.colorScheme.primary
                     val calendarDays = ChronoUnit.DAYS.between(sp.first.toLocalDate(), sp.last.toLocalDate()) + 1
-                    val workedDays = blocks.filter { it.focus && it.taskId == sp.taskId }.map { it.start.toLocalDate() }.toSet()
-                    val desc = "${t?.title}: ${formatDuration(sp.focusMs)} of focus over ${sp.days} days, " +
+                    val desc = "${t?.title}: ${formatDuration(sp.focusMs)} of focus over ${many(sp.worked.size, "day")}, " +
                         "from ${sp.first.toLocalDate().format(dayFmt)} to ${sp.last.toLocalDate().format(dayFmt)}"
                     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = desc }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -160,13 +156,13 @@ fun TimelineScreen(vm: AppViewModel, nav: NavHostController) {
                             drawRoundRect(track, size = size, cornerRadius = CornerRadius(4f, 4f))
                             val x0 = x(sp.first); val x1 = maxOf(x(sp.last), x0 + 4f)
                             drawRoundRect(color.copy(alpha = 0.35f), Offset(x0, 0f), Size(x1 - x0, size.height), CornerRadius(4f, 4f))
-                            workedDays.forEach { d ->
+                            sp.worked.forEach { d ->
                                 val ds = d.atStartOfDay(zone).toInstant().toEpochMilli()
                                 val a = x(maxOf(ds, sp.first)); val b = maxOf(x(minOf(ds + 86_400_000L, sp.last)), a + 3f)
                                 drawRect(color, Offset(a, 0f), Size(b - a, size.height))
                             }
                         }
-                        Text("${sp.first.toLocalDate().format(dayFmt)} to ${sp.last.toLocalDate().format(dayFmt)}  ·  $calendarDays days, worked on ${sp.days}" +
+                        Text("${sp.first.toLocalDate().format(dayFmt)} to ${sp.last.toLocalDate().format(dayFmt)}  ·  ${many(calendarDays.toInt(), "day")}, worked on ${sp.worked.size}" +
                             if (t?.status == TaskStatus.DONE) "  ·  finished" else "",
                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

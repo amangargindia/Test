@@ -13,6 +13,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.focusproject.FocusApp
+import app.focusproject.power.WorkLog
 import app.focusproject.data.BreakReason
 import app.focusproject.data.GoalOutcome
 import app.focusproject.data.Prefs
@@ -202,7 +203,7 @@ class CalendarSync(private val context: Context, private val repo: Repository, p
 class CalendarWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as FocusApp
-        runCatching { app.calendar.syncNow() }
+        app.workLog.time(WorkLog.CALENDAR) { runCatching { app.calendar.syncNow() } }
         return Result.success()
     }
 }

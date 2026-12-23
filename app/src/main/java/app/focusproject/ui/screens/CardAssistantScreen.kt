@@ -1,5 +1,7 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.data.unlessCancelled
+import app.focusproject.ui.DeleteIcon
 import app.focusproject.ui.MarkdownView
 import app.focusproject.ui.ConfirmDelete
 import androidx.compose.foundation.layout.Spacer
@@ -166,7 +168,7 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
                 if (ai.ready) {
                     writing = true
                     scope.launch {
-                        runCatching { CardWriter(ai).write(e.text, task?.title) }
+                        runCatching { CardWriter(ai).write(e.text, task?.title) }.unlessCancelled()
                             .onSuccess { cards ->
                                 pending.addAll(cards)
                                 say("I wrote ${cards.size} card${if (cards.size == 1) "" else "s"}. Check them, then say save all.")
@@ -193,7 +195,7 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
         val all = pending.toList(); pending.clear()
         scope.launch {
             all.forEach { d ->
-                runCatching { vm.repo.createCard(null, d.front, d.back, taskId = taskId, reverse = d.reverse) }.getOrNull()?.let {
+                runCatching { vm.repo.createCard(null, d.front, d.back, taskId = taskId, reverse = d.reverse) }.unlessCancelled().getOrNull()?.let {
                     made.add(0, it.first()); if (it.size > 1) reverses.add(it.first().id)
                 }
             }
@@ -205,7 +207,7 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
         val d = draft
         writing = true
         scope.launch {
-            runCatching { CardWriter(ai).write("Question: ${d.front}\nAnswer: ${d.back}", task?.title) }
+            runCatching { CardWriter(ai).write("Question: ${d.front}\nAnswer: ${d.back}", task?.title) }.unlessCancelled()
                 .onSuccess { cards ->
                     val first = cards.first()
                     draft = first.copy(reverse = d.reverse || first.reverse); assistant.edit(draft)
@@ -351,7 +353,7 @@ fun CardAssistantScreen(vm: AppViewModel, nav: NavHostController, taskId: String
                                     if (!draft.empty) pending.add(draft)
                                     pending.removeAt(i); draft = d; assistant.edit(d)
                                 }) { Icon(Icons.Outlined.Edit, "Edit this card") }
-                                IconButton(onClick = { pending.removeAt(i) }) { Icon(Icons.Outlined.Delete, "Drop this card") }
+                                DeleteIcon("this suggested card", d.front.take(120), label = "Drop this card") { pending.remove(d); vm.run { vm.app.trashBox.draftCard(d.front, d.back, taskId) } }
                                 IconButton(onClick = {
                                     pending.removeAt(i)
                                     vm.run { vm.repo.createCard(null, d.front, d.back, taskId = taskId, reverse = d.reverse).let { made.add(0, it.first()); if (it.size > 1) reverses.add(it.first().id) } }

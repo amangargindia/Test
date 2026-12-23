@@ -82,6 +82,93 @@ class Prefs(context: Context) {
         get() = sp.getInt("lifeReminderHour", 8)
         set(v) { sp.edit { putInt("lifeReminderHour", v) }; bump() }
 
+    /** Keep the sound of what is dictated into the journal, to listen to again. */
+    var lifeKeepAudio: Boolean
+        get() = sp.getBoolean("lifeKeepAudio", true)
+        set(v) { sp.edit { putBoolean("lifeKeepAudio", v) }; bump() }
+
+    /** The round Life button that stays over every app, and where it was dragged to. */
+    var lifeBall: Boolean
+        get() = sp.getBoolean("lifeBall", false)
+        set(v) { sp.edit { putBoolean("lifeBall", v) }; bump() }
+    var lifeBallX: Int
+        get() = sp.getInt("lifeBallX", -1)
+        set(v) { sp.edit { putInt("lifeBallX", v) } }
+    var lifeBallY: Int
+        get() = sp.getInt("lifeBallY", 700)
+        set(v) { sp.edit { putInt("lifeBallY", v) } }
+
+    // ---- settings written the short way: a named value that tells the screens when it changes ----
+    private inner class Num(val key: String, val def: Int) { operator fun getValue(o: Any?, p: kotlin.reflect.KProperty<*>) = sp.getInt(key, def); operator fun setValue(o: Any?, p: kotlin.reflect.KProperty<*>, v: Int) { sp.edit { putInt(key, v) }; bump() } }
+    private inner class Yes(val key: String, val def: Boolean) { operator fun getValue(o: Any?, p: kotlin.reflect.KProperty<*>) = sp.getBoolean(key, def); operator fun setValue(o: Any?, p: kotlin.reflect.KProperty<*>, v: Boolean) { sp.edit { putBoolean(key, v) }; bump() } }
+    private inner class Str(val key: String, val def: String) { operator fun getValue(o: Any?, p: kotlin.reflect.KProperty<*>) = sp.getString(key, def) ?: def; operator fun setValue(o: Any?, p: kotlin.reflect.KProperty<*>, v: String) { sp.edit { putString(key, v) }; bump() } }
+
+    /** First day of the week in every calendar: 1 Monday to 7 Sunday. */
+    var weekStart by Num("weekStart", 1)
+    /** The open ball's big icons at the left edge; they are at the right one unless asked for. */
+    var ballLeft by Yes("ballLeft", false)
+    /** The cards left out of the front page of Life, by their names in HomeCard, with commas. */
+    var homeHidden by Str("lifeHomeHidden", "")
+    /** Longest side of an attached photo in pixels, 0 to keep it as it is; and the JPEG quality. */
+    var photoSide by Num("photoSide", 1600)
+    var photoQuality by Num("photoQuality", 82)
+    /** Shorter side of an attached video in pixels, 0 to keep it as it is. */
+    var videoSide by Num("videoSide", 720)
+    /** Kilobits a second for a kept recording, 0 to keep the full WAV file. */
+    var audioRate by Num("audioRate", 32)
+    /** Videos waiting to be made smaller; and recordings made after this moment are made smaller by themselves (older ones only when asked). */
+    var shrinkQueue: String
+        get() = sp.getString("shrinkQueue", "") ?: ""
+        set(v) { sp.edit { putString("shrinkQueue", v) } }
+    var shrinkFrom: Long
+        get() = sp.getLong("shrinkFrom", 0L)
+        set(v) { sp.edit { putLong("shrinkFrom", v) } }
+    /** A new event: its length and its reminder, in minutes (-1 for none). */
+    var eventMinutes by Num("eventMinutes", 60)
+    var eventRemind by Num("eventRemind", 10)
+    /** Which way the Life calendar opens: 0 day, 1 week, 2 month, 3 tasks. */
+    var calendarView by Num("calendarView", 0)
+    /** Calendar layers that are switched off, by name. */
+    var calendarHidden by Str("calendarHidden", "")
+    /** The wallet a new transaction starts with. */
+    var moneyWallet by Str("moneyWallet", "")
+    /** Written before every amount: "Rs ", a currency sign, or nothing. */
+    var moneySign by Str("moneySign", "")
+    /** Balances shown as dots until the eye is tapped. */
+    var moneyHidden by Yes("moneyHidden", false)
+    /** The balance kept in the notification shade: empty for off, "total", or a wallet's id. */
+    var walletNotice by Str("walletNotice", "")
+    /** Minutes the vault stays open once Focus is left; 0 locks it at once. */
+    var vaultMinutes by Num("vaultMinutes", 5)
+    /** The vault's key, wrapped for this phone's fingerprint sensor. Of no use on any other phone, so never backed up. */
+    var vaultFinger by Str("vaultFinger", "")
+    /** The offer to open the vault with a fingerprint was turned down. */
+    var lifeFingerAsked by Yes("vaultFingerAsked", false)
+    /** The report writes its review by itself when a finished week, month or year is opened. */
+    var reportAuto by Yes("reportAuto", true)
+    var reportPhotos by Yes("reportPhotos", true)
+    var reportMoney by Yes("reportMoney", true)
+    var reportJournal by Yes("reportJournal", true)
+    /** The mood row and the day's facts above the journal text. */
+    var journalMood by Yes("journalMood", true)
+    var journalFacts by Yes("journalFacts", true)
+    /** Notes: as cards or as a list, in which order, the order of the notebooks, where a new note goes (empty: in none, "LAST": the notebook used last), whether a tap opens it to read or to write, and whether dictation is kept as sound. */
+    var notesView by Str("notesView", "CARDS")
+    var notesSort by Str("notesSort", "CHANGED")
+    var notebookOrder by Str("notebookOrder", "USED")
+    var noteBook by Str("noteBook", "")
+    var noteOpens by Str("noteOpens", "READ")
+    var noteAudio by Yes("noteAudio", true)
+    /** When event reminders were last looked at. */
+    var planAlarmAt: Long
+        get() = sp.getLong("planAlarmAt", 0L)
+        set(v) { sp.edit { putLong("planAlarmAt", v) } }
+
+    /** "Ask your life" also looks in the study notes. */
+    var lifeAskNotes: Boolean
+        get() = sp.getBoolean("lifeAskNotes", true)
+        set(v) { sp.edit { putBoolean("lifeAskNotes", v) }; bump() }
+
     /** The evening check-in (journal and trackers not yet done), 0-23, or -1 for none. */
     var lifeEveningHour: Int
         get() = sp.getInt("lifeEveningHour", 21)
@@ -140,7 +227,33 @@ class Prefs(context: Context) {
         bump()
     }
 
-    private val deviceOnly = setOf("backupFolderUri", "calendarId", "lastVersionCode", "deviceId", "driveFolderId", "driveLastOk", "driveLastError", "driveApkName", "lastBackupAt", "lastBackupError", "cloudLastOk", "cloudLastError")
+    /** The heavy work in the background (backups, indexes, uploads) waits until the phone is charging. */
+    var workCharging: Boolean
+        get() = sp.getBoolean("workCharging", false)
+        set(v) { sp.edit { putBoolean("workCharging", v) }; bump() }
+    /** Which set of background jobs this phone has been given. */
+    var jobsVersion: Int
+        get() = sp.getInt("jobsVersion", 0)
+        set(v) { sp.edit { putInt("jobsVersion", v) } }
+    /** When the whole database file was last read through and found whole. */
+    var checkedAt: Long
+        get() = sp.getLong("checkedAt", 0)
+        set(v) { sp.edit { putLong("checkedAt", v) } }
+    /** How many syncs with the Kindle in a row found nothing new. */
+    var cloudQuiet: Int
+        get() = sp.getInt("cloudQuiet", 0)
+        set(v) { sp.edit { putInt("cloudQuiet", v) } }
+    /** The phone's restart count when the running session was last seen, to tell a restart from sleep. */
+    var timerBoot: Int
+        get() = sp.getInt("timerBoot", -1)
+        set(v) { sp.edit { putInt("timerBoot", v) } }
+
+    /** When the home screen widgets were last brought up to date. */
+    var widgetsAt: Long
+        get() = sp.getLong("widgetsAt", 0)
+        set(v) { sp.edit { putLong("widgetsAt", v) } }
+
+    private val deviceOnly = setOf("vaultFinger", "vaultFingerAsked", "widgetsAt", "jobsVersion", "checkedAt", "cloudQuiet", "timerBoot", "backupFolderUri", "calendarId", "lastVersionCode", "deviceId", "driveFolderId", "driveLastOk", "driveLastError", "driveApkName", "lastBackupAt", "lastBackupError", "cloudLastOk", "cloudLastError", "lifeBall", "lifeBallX", "lifeBallY", "walletNotice", "planAlarmAt")
 
     var lastBackupAt: Long
         get() = sp.getLong("lastBackupAt", 0)

@@ -1,10 +1,13 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.focusproject.ui.life.FormDialog
+import app.focusproject.ui.life.Writing
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,10 +33,8 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,14 +65,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import app.focusproject.MainActivity
-import app.focusproject.data.BreakReason
 import app.focusproject.data.GoalOutcome
 import app.focusproject.data.Habit
 import app.focusproject.data.SegmentType
@@ -82,7 +81,6 @@ import app.focusproject.ui.AppViewModel
 import app.focusproject.ui.FlowChips
 import app.focusproject.ui.Gap
 import app.focusproject.ui.HGap
-import app.focusproject.ui.NumberField
 import app.focusproject.ui.RatingRow
 import app.focusproject.ui.Routes
 import app.focusproject.ui.asColor
@@ -186,7 +184,6 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
     val s = session
     val habitById by vm.habitById.collectAsStateWithLifecycle()
     val taskById by vm.taskById.collectAsStateWithLifecycle()
-    val now = rememberNow(250)
     var askReason by remember { mutableStateOf(false) }
     var confirmEnd by remember { mutableStateOf(false) }
     var confirmAbandon by remember { mutableStateOf(false) }
@@ -204,6 +201,8 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
     if (s == null) {
         // The session ended (here or from the notification): go to its review, or home.
         LaunchedEffect(Unit) {
+            // Opened by a tap on the notification, this page can be there before the session has been read; it comes in a moment.
+            while (vm.repo.dao.runningSession() != null) kotlinx.coroutines.delay(200)
             val u = vm.repo.dao.observeUnreviewedSession().first()
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
                 if (u != null && vm.autoOpenedReviews.add(u.id)) nav.navigate(Routes.review(u.id)) { popUpTo(Routes.HOME) }
@@ -215,13 +214,16 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
     val segments by remember(s.id) { vm.repo.dao.observeSegments(s.id) }.collectAsState(emptyList())
     val open = segments.lastOrNull { it.endedAt == null }
     val onBreak = s.state == SessionState.BREAK
+    // One tick a second, just when the seconds shown change.
+    val now = rememberNow(1000, (open?.startedAt ?: 0L) - segments.filter { it.type == open?.type && it.endedAt != null }.sumOf { it.endedAt!! - it.startedAt })
     val focusMs = segments.filter { it.type == SegmentType.FOCUS }.sumOf { (it.endedAt ?: now) - it.startedAt }
     val breakMs = segments.filter { it.type == SegmentType.BREAK }.sumOf { (it.endedAt ?: now) - it.startedAt }
     val openMs = open?.let { now - it.startedAt } ?: 0L
     val limitMs: Long? = if (s.mode == SessionMode.POMODORO) ((if (onBreak) s.breakMinutes else s.focusMinutes) ?: 0) * 60_000L else null
     val habit = habitById[s.habitId]
     val task = taskById[s.taskId]
-    val accent = if (onBreak) MaterialTheme.colorScheme.secondary else (habit?.color?.asColor() ?: MaterialTheme.colorScheme.primary)
+    val accent by androidx.compose.animation.animateColorAsState(if (onBreak) MaterialTheme.colorScheme.secondary else (habit?.color?.asColor() ?: MaterialTheme.colorScheme.primary),
+        androidx.compose.animation.core.tween((app.focusproject.ui.LocalMotion.current * 1200).toInt()), label = "accent")
 
     val big: String
     val progress: Float
@@ -233,7 +235,10 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
         big = formatDuration(if (onBreak) openMs else focusMs, true)
         progress = ((if (onBreak) openMs else focusMs) % 3_600_000L) / 3_600_000f
     }
-    val animated by animateFloatAsState(progress, label = "progress")
+    // The ring glides when it has somewhere to go (a break begins, the page opens). A second's worth is set without an
+    // animation: it cannot be seen, and would keep the phone drawing the whole session long.
+    val ring = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(progress) { if (kotlin.math.abs(progress - ring.value) > 0.02f) ring.animateTo(progress, androidx.compose.animation.core.tween(600)) else ring.snapTo(progress) }
 
     Scaffold(topBar = {
         TopAppBar(title = { Text(if (onBreak) "Break" else "Focus") }, navigationIcon = {
@@ -262,7 +267,7 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
                     val inset = w / 2
                     val sz = Size(size.width - w, size.height - w)
                     drawArc(track, -90f, 360f, false, Offset(inset, inset), sz, style = Stroke(w))
-                    drawArc(accent, -90f, 360f * animated, false, Offset(inset, inset), sz, style = Stroke(w, cap = StrokeCap.Round))
+                    drawArc(accent, -90f, 360f * ring.value, false, Offset(inset, inset), sz, style = Stroke(w, cap = StrokeCap.Round))
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(big, fontSize = 56.sp, fontWeight = FontWeight.Light, style = MaterialTheme.typography.displayMedium.copy(fontFeatureSettings = "tnum"))
@@ -357,57 +362,35 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
         )
     }
     if (editGoal) {
-        var g by remember { mutableStateOf(s.goal) }
-        AlertDialog(
-            onDismissRequest = { editGoal = false },
-            title = { Text("Session goal") },
-            text = { OutlinedTextField(g, { g = it }, minLines = 3, modifier = Modifier.fillMaxWidth()) },
-            confirmButton = { TextButton(enabled = g.isNotBlank(), onClick = { editGoal = false; vm.run { vm.repo.updateSessionGoal(s.id, g) } }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { editGoal = false }) { Text("Cancel") } },
-        )
+        var g by rememberSaveable { mutableStateOf(s.goal) }
+        FormDialog("Session goal", canSave = g.isNotBlank(), icon = Icons.Outlined.Flag, onDismiss = { editGoal = false }, onSave = { editGoal = false; vm.run { vm.repo.updateSessionGoal(s.id, g) } }) {
+            Writing(g, { g = it }, "What do you want to have done when this session ends?", style = MaterialTheme.typography.titleLarge, minLines = 3)
+        }
     }
 }
 
-@Composable
 /**
  * Asks why a break happened. [initial] and the answer are reason keys: built-in names or the user's own
  * reasons from Settings. A new reason can be added right here and is kept for next time.
  */
-fun BreakReasonDialog(
-    title: String, initial: String?, confirm: String, onDismiss: () -> Unit, onConfirm: (String, String) -> Unit,
-) {
-    var reason by remember { mutableStateOf(initial) }
-    var text by remember { mutableStateOf("") }
-    var adding by remember { mutableStateOf(false) }
-    var newName by remember { mutableStateOf("") }
-    var tick by remember { mutableStateOf(0) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                // The reason the break already has (device off, or one taken off the list) stays offered.
-                val options = remember(tick) {
-                    val list = app.focusproject.data.BreakReasons.selectable()
-                    val extra = initial?.takeIf { k -> list.none { it.key == k } }?.let { k -> app.focusproject.data.BreakReasons.label(k)?.let { app.focusproject.data.BreakReasons.Option(k, it) } }
-                    listOfNotNull(extra) + list
-                }
-                FlowChips(options.map { it.label } + "New reason", options.indexOfFirst { it.key == reason }) { i ->
-                    if (i == options.size) adding = true else reason = options[i].key
-                }
-                if (adding) Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(newName, { newName = it }, label = { Text("New reason") }, singleLine = true, modifier = Modifier.weight(1f))
-                    TextButton(enabled = newName.isNotBlank(), onClick = {
-                        reason = app.focusproject.data.BreakReasons.add(newName); newName = ""; adding = false; tick++
-                    }) { Text("Add") }
-                }
-                Gap(12)
-                OutlinedTextField(text, { text = it }, label = { Text("Details (optional)") }, modifier = Modifier.fillMaxWidth())
-            }
-        },
-        confirmButton = { TextButton(enabled = reason != null, onClick = { onConfirm(reason!!, text) }) { Text(confirm) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+@Composable
+fun BreakReasonDialog(title: String, initial: String?, confirm: String, onDismiss: () -> Unit, onConfirm: (String, String) -> Unit) {
+    var reason by rememberSaveable { mutableStateOf(initial) }; var text by rememberSaveable { mutableStateOf("") }
+    var adding by rememberSaveable { mutableStateOf(false) }; var newName by rememberSaveable { mutableStateOf("") }; var tick by remember { mutableStateOf(0) }
+    FormDialog(title, canSave = reason != null, confirm = confirm, onDismiss = onDismiss, onSave = { onConfirm(reason!!, text) }, icon = Icons.Outlined.Coffee) {
+        // The reason the break already has (device off, or one taken off the list) stays offered.
+        val options = remember(tick) {
+            val list = app.focusproject.data.BreakReasons.selectable()
+            val extra = initial?.takeIf { k -> list.none { it.key == k } }?.let { k -> app.focusproject.data.BreakReasons.label(k)?.let { app.focusproject.data.BreakReasons.Option(k, it) } }
+            listOfNotNull(extra) + list
+        }
+        FlowChips(options.map { it.label } + "New reason", options.indexOfFirst { it.key == reason }) { i -> if (i == options.size) adding = true else reason = options[i].key }
+        if (adding) Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(newName, { newName = it }, label = { Text("New reason") }, singleLine = true, modifier = Modifier.weight(1f))
+            TextButton(enabled = newName.isNotBlank(), onClick = { reason = app.focusproject.data.BreakReasons.add(newName); newName = ""; adding = false; tick++ }) { Text("Add") }
+        }
+        OutlinedTextField(text, { text = it }, label = { Text("Details (optional)") }, modifier = Modifier.fillMaxWidth())
+    }
 }
 
 // ======================= Review =======================

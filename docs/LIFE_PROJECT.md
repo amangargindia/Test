@@ -1,7 +1,7 @@
-# The Life project (ideas, not started)
+# The Life project
 
-Everything discussed so far about the Life project lives here, so the ideas are in one place when work starts.
-Nothing on this page is built yet.
+Built since 1.28, reworked in 1.30 and 1.31, with notes since 1.34. **What is built, and how, is at the end of this page** (the Status
+sections). Everything before that is the plan as it was discussed, kept because it says why things are as they are.
 
 ## The idea
 
@@ -14,7 +14,7 @@ driven entirely through the AI.
 
 ## Added from the voice call of 21 Dec 2026
 
-These are the owner's own words, tidied. Still ideas; nothing is built.
+These are the owner's own words, tidied.
 
 ### Where things live (tabs)
 - **Journal tab** is the home base. Inside it, as mini tabs:
@@ -256,3 +256,71 @@ Journal, Money, Habits, Calendar and Vault are in the app (see `docs/RELEASE_1_2
 ### Column meanings per kind (`life_items`)
 
 The meanings are written next to each constant in `data/LifeData.kt` (`LifeKind`). In short: journal = day, title, body, amount = mood 0 to 5; person = title, extra = birthday, body = notes; book = title, extra = author, tag = TO_READ|READING|DONE, amount = rating; quote = body, title = source, ref = book; find = title, url, tag, body; list = LISTNAME rows and LISTITEM rows (tag = list name, flag = ticked); task/event = day, at, amount = minutes, tag = repeat; tracker/track; badhabit/slip; goal; wallet/category/budget/bill/debt; doc (file `life-docs/<id>.enc`); password (extra = encrypted JSON).
+
+## Status: rebuilt in 1.30.0
+
+See `docs/RELEASE_1_30.md`. Reminders and search by meaning are built. Not built: encryption of journal and money rows, Kindle highlight sync.
+
+### How it fits together
+- `ui/life/LifeLayer.kt`: Life has its own navigation, drawn over the app. Any `life/...` route opens the layer; the page below stays as it was.
+- `life/LifeFacts.kt`: everything about a day in one place (`DayFacts`). The overview, the report and the AI read this. A new kind of data goes here first.
+- `life/TimeBlocks.kt`: study, tracked and event blocks, and which of them really overlap.
+- `life/LifePeople.kt`: finds @names in text. Names are matched, not stored; when a person is renamed, `LifeStore.put` writes the new name wherever they were @mentioned.
+- `life/LifeIndex.kt`: the search index (table `life_chunks`), rebuilt for what changed.
+- `life/TrashBox.kt`: what was deleted outside Life's own tables, and how to put it back. A new Delete button must use `ConfirmDelete` and something the recycle bin can restore.
+- `bubble/LifeBallService.kt`: the round ball. Its pages come from `LifeArea.minis`.
+
+## Status: reworked in 1.31.0
+
+See `docs/RELEASE_1_31.md`. Still not built: encryption of journal and money rows, Kindle highlight sync.
+
+### Shared parts: use these, do not copy them
+| For | Use | Where |
+|---|---|---|
+| Any calendar | `MonthCalendar`, `WeekStrip`, `DayPicker`, `TimePick` | `ui/calendar/MonthCalendar.kt` |
+| A page or sheet to write in | `FullPage`, `Sheet`; never a small dialog with a text field | `ui/Overlay.kt` |
+| A Life page, a card, a number | `LifeScaffold`, `LifeCard`, `Stat`, `Segments`, `Idea`, `Hint` | `ui/life/LifeKit.kt`, `Editors.kt` |
+| Movement | `glide()`, `appear()`, `FoldingRows`, `rememberTick`, `counted`; all follow `LocalMotion` | `ui/Motion.kt` |
+| Text with names and links | `MentionText`, `LifeText.plain` for previews | `ui/life/LifeKit.kt`, `life/` |
+| A text field | `app.focusproject.ui.OutlinedTextField` and `TextField`, not Material's: they have the microphone, offer names on @, and keep links whole | `ui/VoiceFields.kt` |
+| A page to write on, with photos, recordings, @ and AI | `rememberPaper`, `PaperBody`, `PaperTools`, `PaperOverlays`: the journal and notes both use them | `ui/life/Paper.kt` |
+| Notes inside another page's card | `NoteLines`; a new one: `nav.newNote(...)` | `ui/life/NotesKit.kt` |
+| "Where else is this?" | `InLife`, `NextPlan`, `LifeLinks.around` | `ui/life/InLife.kt`, `life/` |
+| A web page | `SteadyClient`, `webOr` | `ui/WebPages.kt` |
+
+### Links between things
+Any text can hold `[name](focus:kind/id)`. Kinds: task, habit, project, note, event, todo, book, goal, tracker, find,
+list, person, day, lifenote, notebook. Writing @ offers them. `LifeLinks.route` turns one into a page, and a thing's page lists every text
+that links to it, so nothing about a link is stored twice.
+
+### Plans
+A plan is a `LifeItem` (event or task). What Google Calendar would keep beside it is JSON in `extra` (`LifePlan`): place,
+reminders, repeat rule, last day, days left out. `LifeWhen` reads dates, times, lengths, repeats and reminders from a
+sentence; `LifeQuick` reads one whole line of any kind. Both are tested word by word in `WordsTest`.
+
+### Reports
+`LifeReport` collects, `ReportArt` draws every chart as SVG, `ReportStyle` is the page. The AI's words are a REVIEW row
+(JSON) and are drawn like the rest. The PDF is made by Android's own print code through `android.print.PdfFile`.
+Old phones have old web views: the page must not depend on flex gaps, `inset` or `aspect-ratio`.
+
+### Search
+`LifeIndex` and `NoteIndex` share `Embeddings`. Words are looked for at once, meaning a moment later. When the service
+says it has no embeddings, that is remembered for a day; when the connection fails, or it is busy, it is not.
+Passwords and vault documents never reach the index.
+
+### Safe changes
+A change that first reads and then writes goes through `LifeStore`, inside a transaction or a lock (`setDone`,
+`payBill`, `skipDue`, `repay`), and looks at the row as it is stored now, not as the screen had it.
+
+## Status: notes added in 1.34.0
+
+See `docs/RELEASE_1_34.md`.
+
+- **Rows:** a note is a `LifeItem` of kind `lifenote` (title, body, `ref` = its notebook, `flag` = pinned), a notebook of
+  kind `notebook` (title, body = what it is for, `amount2` = colour, `extra` = cover, `url` = a link to what it belongs
+  to). No table was added, so search, links, backups and the recycle bin know them.
+- **A photo in a note** is a PHOTO row with `ref` = the note. Moving a journal day leaves it alone.
+- **What is worked out from a note's text** (name, preview, boxes, order, search) is in `life/LifeNotes.kt`, without Android, tested in `NotesTest`.
+- **Saving** goes through `LifeStore.editNote` and `saveNoteText`, one at a time: what the assistant or the quick box adds while a note is open stays.
+- **Not the same as study notes** (`notes` table, `ui/screens/NotesScreen.kt`): those belong to a project and go to the Kindle. "Copy to study notes" makes one from a Life note.
+- **Pages:** `NotesScreen.kt` (first page, notebooks), `NotePage.kt` (one note), `NotesHtml.kt` (the PDF). `NotesPagesTest` opens all of them in light, dark and on a small phone.

@@ -1,7 +1,6 @@
 package app.focusproject.strict
 
 import android.app.Notification
-import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import android.service.notification.NotificationListenerService
@@ -33,12 +32,13 @@ class NotificationBlocker : NotificationListenerService() {
 
     private val tick = object : Runnable {
         override fun run() {
-            lock.checkpoint()
+            lock.checkpoint(30_000)
             runCatching { apply() }
-            if (lock.notificationsBlocked) main.postDelayed(this, 5000)
+            // Only to put the sound mode back when the time is up; a lock that starts or changes says so itself.
+            if (lock.notificationsBlocked) main.postDelayed(this, minOf(60_000L, lock.remainingMs() + 60))
         }
     }
-    private val changed = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> main.post { main.removeCallbacks(tick); main.post(tick) } }
+    private val changed: () -> Unit = { main.post { main.removeCallbacks(tick); main.post(tick) } }
 
     override fun onListenerConnected() {
         connected = true

@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.calendar.TimePick
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,10 +16,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -26,13 +24,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,9 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import app.focusproject.data.Subtask
@@ -53,11 +44,9 @@ import app.focusproject.ui.HGap
 import app.focusproject.ui.Routes
 import app.focusproject.ui.backOrHome
 import app.focusproject.ui.formatDuration
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -147,40 +136,8 @@ fun LogPastScreen(vm: AppViewModel, nav: NavHostController, taskId: String, subt
     }
 
     when (picking) {
-        "date" -> {
-            val state = rememberDatePickerState(
-                initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-                selectableDates = object : SelectableDates {
-                    override fun isSelectableDate(utcTimeMillis: Long) =
-                        !Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate().isAfter(LocalDate.now())
-                },
-            )
-            DatePickerDialog(onDismissRequest = { picking = null },
-                confirmButton = {
-                    TextButton(onClick = {
-                        state.selectedDateMillis?.let { date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
-                        picking = null
-                    }) { Text("Set") }
-                },
-                dismissButton = { TextButton(onClick = { picking = null }) { Text("Cancel") } }) { DatePicker(state) }
-        }
-        "start", "end" -> {
-            val initial = if (picking == "start") start else end
-            val ctx = LocalContext.current
-            val state = rememberTimePickerState(initial.hour, initial.minute, android.text.format.DateFormat.is24HourFormat(ctx))
-            AlertDialog(
-                onDismissRequest = { picking = null },
-                title = { Text(if (picking == "start") "Started at" else "Ended at") },
-                text = { Column(horizontalAlignment = Alignment.CenterHorizontally) { TimePicker(state) } },
-                confirmButton = {
-                    TextButton(onClick = {
-                        val t = LocalTime.of(state.hour, state.minute)
-                        if (picking == "start") start = t else end = t
-                        picking = null
-                    }) { Text("Set") }
-                },
-                dismissButton = { TextButton(onClick = { picking = null }) { Text("Cancel") } },
-            )
-        }
+        "date" -> app.focusproject.ui.calendar.DayPicker(date.toEpochDay(), { picking = null }, latest = LocalDate.now().toEpochDay()) { date = LocalDate.ofEpochDay(it) }
+        "start" -> TimePick(start, { picking = null }, "Started at") { start = it }
+        "end" -> TimePick(end, { picking = null }, "Ended at") { end = it }
     }
 }

@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.many
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -75,7 +76,7 @@ fun RoadmapScreen(vm: AppViewModel, nav: NavHostController) {
     val times by vm.taskTimes.collectAsStateWithLifecycle()
     val rewards by vm.rewards.collectAsStateWithLifecycle()
     var phaseFilter by remember { mutableStateOf<String?>(null) }
-    var edit by remember { mutableStateOf<TaskItem?>(null) }
+    var edit by app.focusproject.ui.life.rememberOpenOf<TaskItem>()
     var adding by remember { mutableStateOf<Pair<Habit?, List<Repository.DepSpec>>?>(null) }
     var rewardSpot by remember { mutableStateOf<RewardSpot?>(null) }
 
@@ -119,7 +120,7 @@ fun RoadmapScreen(vm: AppViewModel, nav: NavHostController) {
             item {
                 val done = tasks.count { it.status == TaskStatus.DONE }
                 val est = tasks.filter { it.status != TaskStatus.DONE }.sumOf { it.estimateMinutes ?: 0 }
-                Text("${tasks.size} tasks in ${byStep.size} steps  ·  $done done" + if (est > 0) "  ·  about ${formatDuration(est * 60_000L)} planned left" else "",
+                Text("${many(tasks.size, "task")} in ${many(byStep.size, "step")}  ·  $done done" + if (est > 0) "  ·  about ${formatDuration(est * 60_000L)} planned left" else "",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Tap a task to edit it or what it waits on. Use the arrow on a task to plan what comes after it.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -11,7 +11,7 @@ import java.time.LocalDate
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-/** CSV files for Google Sheets (open the shared file with Sheets), and a zip of every module. */
+/** CSV files for Google Sheets (open the shared file with Sheets), notes as Markdown files, and a zip of everything. */
 object LifeExport {
     private fun csv(header: List<String>, rows: List<List<String>>) =
         (listOf(header) + rows).joinToString("\n") { r -> r.joinToString(",") { LifeLogic.csvEscape(it) } }
@@ -51,17 +51,28 @@ object LifeExport {
     fun all(items: List<LifeItem>, tx: List<MoneyTx>): Map<String, String> = mapOf(
         "money.csv" to moneyCsv(items, tx), "journal.csv" to journalCsv(items), "people.csv" to peopleCsv(items), "trackers.csv" to trackersCsv(items),
         "habits-to-break.csv" to habitsCsv(items), "collections.csv" to collectionsCsv(items), "tasks.csv" to tasksCsv(items),
-    )
+    ) + noteFiles(items)
 
-    private fun exports(context: Context) = File(context.cacheDir, "exports").apply { mkdirs() }
+    /** Every note as a Markdown file, in a folder for each notebook; or [only] these, without one. */
+    fun noteFiles(items: List<LifeItem>, only: List<LifeItem>? = null): Map<String, String> {
+        val books = LifeNotes.books(items).associateBy { it.id }; val out = LinkedHashMap<String, String>(); val taken = HashSet<String>()
+        (only ?: items.filter { it.kind == LifeKind.NOTE }).sortedBy { it.createdAt }.forEach { n ->
+            val folder = if (only != null) "" else "notes/" + (books[n.ref]?.let { LifeNotes.fileName(it.title) + "/" } ?: ""); val name = LifeNotes.fileName(LifeNotes.name(n))
+            var path = "$folder$name.md"; var i = 2; while (!taken.add(path.lowercase())) path = "$folder$name (${i++}).md"
+            out[path] = LifeNotes.markdown(n)
+        }
+        return out
+    }
+
+    fun exports(context: Context) = File(context.cacheDir, "exports").apply { mkdirs() }
 
     fun share(context: Context, name: String, text: String, mime: String = "text/csv") {
         val f = File(exports(context), name).also { it.writeText(text) }
         send(context, f, mime)
     }
 
-    fun shareZip(context: Context, files: Map<String, String>) {
-        val f = File(exports(context), "life-export-${LocalDate.now()}.zip")
+    fun shareZip(context: Context, files: Map<String, String>, name: String = "life-export-${LocalDate.now()}") {
+        val f = File(exports(context), "$name.zip")
         ZipOutputStream(f.outputStream().buffered()).use { z -> files.forEach { (n, t) -> z.putNextEntry(ZipEntry(n)); z.write(t.toByteArray()); z.closeEntry() } }
         send(context, f, "application/zip")
     }

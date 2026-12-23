@@ -1,8 +1,8 @@
 package app.focusproject.strict
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
-import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -22,10 +22,13 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.focusproject.R
+import app.focusproject.power.Awake
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
 /**
- * Enforces the app lock. It looks at every app window on screen whenever windows change, and once
- * a second while a lock runs:
+ * Enforces the app lock. While a lock or an app block runs it looks at the app windows on screen whenever they change,
+ * and every few seconds to be sure; with neither, or with the screen off, it asks Android for nothing and does nothing:
  *  - a blocked app filling the screen is covered at once and sent to the home screen;
  *  - a blocked app in split screen, a floating window or picture in picture is covered where it is, and its sound
  *    is paused (Focus takes the audio focus);
@@ -56,35 +59,65 @@ class AppLockService : AccessibilityService() {
     private var wasBlocking = false
     private val tick = object : Runnable {
         override fun run() {
-            lock.checkpoint()
-            blocks.checkpoint()
-            evaluate()
+            lock.checkpoint(SAVE_LOCK)
+            blocks.checkpoint(SAVE_BLOCKS)
             val locked = lock.appsLocked
             val blocking = blocks.active
+            watch(locked || blocking)
+            evaluate()
             // The lock or the last block just ended: lift the owner restrictions now, not only when the alarm fires.
             if ((wasLocked && !locked) || (wasBlocking && !blocking)) runCatching { LockControl.sync(this@AppLockService) }
             wasLocked = locked; wasBlocking = blocking
-            if (locked) main.postDelayed(this, 1000) else if (blocking) main.postDelayed(this, 3000)
+            if (!locked && !blocking || !Awake.screen.value) return
+            // Window changes are told at once; this only makes sure, and lifts the cover the moment the time is up.
+            val left = listOf(if (locked) lock.remainingMs() else Long.MAX_VALUE, blocks.remaining().values.minOrNull() ?: Long.MAX_VALUE).min()
+            main.postDelayed(this, minOf(if (locked) 5_000L else 20_000L, left + 60))
         }
     }
-    private val changed = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> main.post { restartTick() } }
+    private val changed: () -> Unit = { main.post { restartTick() } }
+
+    private var watching: Boolean? = null
+    /** Asks Android for window changes only while something is locked. Without it, Android does not even prepare them. */
+    private fun watch(on: Boolean) {
+        if (watching == on) return
+        val info = runCatching { serviceInfo }.getOrNull() ?: return
+        info.eventTypes = if (on) AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED else 0
+        info.flags = if (on) info.flags or WINDOWS else info.flags and WINDOWS.inv()
+        info.notificationTimeout = 150
+        // The cache makes every app report each change on its screens. The few looks taken here do without it.
+        if (Build.VERSION.SDK_INT >= 33) runCatching { setCacheEnabled(false) }
+        if (runCatching { serviceInfo = info }.isSuccess) watching = on
+    }
+
+    private var screen: kotlinx.coroutines.Job? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         alive = true
+        watching = null
         lock.listen(changed)
         blocks.listen(changed)
         runCatching { LockControl.sync(this) }
+        // Nobody can open an app with the screen off: the checks go on when it comes back.
+        screen?.cancel()
+        screen = (application as? app.focusproject.FocusApp)?.appScope?.launch { Awake.screen.drop(1).collect { on -> if (on) changed() else main.post { main.removeCallbacks(tick) } } }
         restartTick()
     }
 
     private fun restartTick() { main.removeCallbacks(tick); main.post(tick) }
 
+    private var lookedAt = 0L
+    private val look = Runnable { lookedAt = SystemClock.uptimeMillis(); evaluate() }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) event.packageName?.toString()?.let { lastEventPkg = it }
         // Also when covers are still up: the lock may just have ended.
-        if (lock.appsLocked || covers.isNotEmpty() || blocks.active) evaluate()
+        if (!lock.appsLocked && covers.isEmpty() && !blocks.active) return
+        // An app that comes to the front is looked at this instant. Windows that only move or resize do so in bursts of a
+        // dozen: the first is looked at now, the rest together.
+        main.removeCallbacks(look)
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || SystemClock.uptimeMillis() - lookedAt >= 250) look.run() else main.postDelayed(look, 250)
     }
 
     private var known: Pair<Set<String>, Set<String>>? = null
@@ -102,6 +135,7 @@ class AppLockService : AccessibilityService() {
 
     override fun onDestroy() {
         alive = false
+        screen?.cancel()
         lock.unlisten(changed)
         blocks.unlisten(changed)
         main.removeCallbacksAndMessages(null)
@@ -264,5 +298,8 @@ class AppLockService : AccessibilityService() {
     companion object {
         /** True while the system has the service running (the setup screen also checks the settings). */
         @Volatile var alive = false; private set
+        private const val WINDOWS = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        private const val SAVE_LOCK = 30_000L
+        private const val SAVE_BLOCKS = 5 * 60_000L
     }
 }

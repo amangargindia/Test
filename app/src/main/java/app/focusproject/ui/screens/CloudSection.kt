@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import app.focusproject.ui.DeleteText
 import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -80,7 +81,7 @@ fun CloudSection(vm: AppViewModel) {
                 busy = true
                 scope.launch { val err = app.cloud.syncNow(); busy = false; vm.toast(err ?: "Synced with the Kindle cloud") }
             }) { Text(if (busy) "Working..." else "Sync now") }
-            TextButton(onClick = { app.cloud.token = ""; prefs.cloudEnabled = false; app.cloud.schedule() }) { Text("Remove key") }
+            DeleteText("the sync key", "Kindle sync stops until you enter a key again.", restorable = null, label = "Remove key") { app.cloud.token = ""; prefs.cloudEnabled = false; app.cloud.schedule() }
         }
     }
     prefs.cloudLastError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }

@@ -16,6 +16,7 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.focusproject.FocusApp
+import app.focusproject.power.WorkLog
 import app.focusproject.MainActivity
 import app.focusproject.R
 import app.focusproject.data.AiRepeat
@@ -185,8 +186,9 @@ class AiAlarmReceiver : BroadcastReceiver() {
 }
 
 class AiScheduleWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
-    override suspend fun doWork(): Result {
-        val app = applicationContext as FocusApp
+    override suspend fun doWork(): Result { val app = applicationContext as FocusApp; return app.workLog.time(WorkLog.AI) { run(app) } }
+
+    private suspend fun run(app: FocusApp): Result {
         val dao = app.repo.dao
         val now = System.currentTimeMillis()
         val assistant = Assistant(app)

@@ -1,5 +1,9 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.calendar.DayLook
+import app.focusproject.ui.calendar.DayMark
+import app.focusproject.ui.calendar.MonthCalendar
+import app.focusproject.ui.calendar.monthDays
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -77,6 +81,7 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalendarScreen(vm: AppViewModel, nav: NavHostController, start: String? = null) {
+    val off = app.focusproject.ui.rememberOffDays(vm.app.prefs)
     val project by vm.activeProject.collectAsStateWithLifecycle()
     val taskById by vm.taskById.collectAsStateWithLifecycle()
     val habitById by vm.habitById.collectAsStateWithLifecycle()
@@ -84,9 +89,9 @@ fun CalendarScreen(vm: AppViewModel, nav: NavHostController, start: String? = nu
     var selected by rememberSaveable { mutableStateOf(start?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: today) }
     var month by remember { mutableStateOf(YearMonth.from(selected)) }
     val zone = ZoneId.systemDefault()
-    val weeks = remember(month) { DayTotals.grid(month) }
-    val from = weeks.first().first()
-    val to = weeks.last().last()
+    // The neighbours too, so a month being swiped in is already filled.
+    val from = remember(month) { monthDays(month.minusMonths(1)).first() }
+    val to = remember(month) { monthDays(month.plusMonths(1)).last() }
     val rows by remember(from, to) {
         vm.repo.dao.observeSegmentRows(from.atStartOfDay(zone).toInstant().toEpochMilli(), to.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
     }.collectAsState(emptyList())
@@ -104,38 +109,19 @@ fun CalendarScreen(vm: AppViewModel, nav: NavHostController, start: String? = nu
     }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 48.dp)) {
             item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { month = month.minusMonths(1) }) { Icon(Icons.Outlined.ChevronLeft, "Previous month") }
-                    Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")), Modifier.weight(1f), textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.titleMedium)
-                    IconButton(onClick = { month = month.plusMonths(1) }) { Icon(Icons.Outlined.ChevronRight, "Next month") }
-                }
-                Row(Modifier.fillMaxWidth()) {
-                    java.time.DayOfWeek.entries.forEach { d ->
-                        Text(d.getDisplayName(TextStyle.NARROW, Locale.getDefault()), Modifier.weight(1f), textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Gap(4)
-            }
-            items(weeks, key = { it.first().toString() }) { week ->
-                Row(Modifier.fillMaxWidth()) {
-                    week.forEach { d ->
-                        DayCell(d, inMonth = d.month == month.month, isToday = d == today, isSelected = d == selected,
-                            level = DayTotals.level(focus[d] ?: 0L),
-                            dueOpen = due[d].orEmpty().count { it.status != TaskStatus.DONE },
-                            overdue = d.isBefore(today) && due[d].orEmpty().any { it.status != TaskStatus.DONE },
-                            modifier = Modifier.weight(1f)) {
-                            selected = d
-                            if (d.month != month.month) month = YearMonth.from(d)
-                        }
-                    }
-                }
+                val scheme = MaterialTheme.colorScheme; val shades = (0..4).map { heatColor(it) }
+                MonthCalendar(month, { month = it }, look = DayLook.SQUARE, selected = selected, mark = { d ->
+                    val level = DayTotals.level(focus[d] ?: 0L); val open = due[d].orEmpty().count { it.status != TaskStatus.DONE }
+                    DayMark(fill = if (level > 0) shades[level] else if (d in off) app.focusproject.ui.OffColor.copy(alpha = 0.35f) else null, dots = List(minOf(open, 3)) { if (d.isBefore(today)) scheme.error else scheme.tertiary },
+                        note = if (d in off) "Off" else "", ring = if (d in off) app.focusproject.ui.OffColor else null,
+                        said = listOfNotNull(off[d]?.let { "day off" }, focus[d]?.takeIf { it > 0 }?.let { "focused ${formatDuration(it)}" }, if (open > 0) "$open due" else null).joinToString(", "))
+                }) { d -> selected = d; if (YearMonth.from(d) != month) month = YearMonth.from(d) }
             }
             item { Legend() }
             item {
                 val ms = focus[selected] ?: 0L
                 SectionTitle(selected.format(DateTimeFormatter.ofPattern("EEEE d MMMM")))
+                off[selected]?.let { app.focusproject.ui.OffDayBanner(it, Modifier.padding(bottom = 8.dp)) }
                 Text(if (ms > 0) "Focused ${formatDuration(ms)}" else if (selected.isAfter(today)) "Not yet" else "No focus time",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -167,31 +153,6 @@ fun heatColor(level: Int): Color {
 }
 
 @Composable
-private fun DayCell(d: LocalDate, inMonth: Boolean, isToday: Boolean, isSelected: Boolean, level: Int, dueOpen: Int, overdue: Boolean,
-                    modifier: Modifier, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(8.dp)
-    var m = modifier.padding(2.dp).aspectRatio(1f).clip(shape).background(heatColor(level)).clickable(onClick = onClick)
-    if (isSelected) m = m.border(2.dp, scheme.tertiary, shape) else if (isToday) m = m.border(1.5.dp, scheme.primary, shape)
-    Box(m, contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("${d.dayOfMonth}", style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                color = when {
-                    level >= 3 -> scheme.onPrimary
-                    !inMonth -> scheme.onSurfaceVariant.copy(alpha = 0.45f)
-                    else -> scheme.onSurface
-                })
-            if (dueOpen > 0) Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                repeat(minOf(dueOpen, 3)) {
-                    Box(Modifier.size(5.dp).clip(CircleShape).background(if (overdue) scheme.error else if (level >= 3) scheme.onPrimary else scheme.tertiary))
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun Legend() {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
         Text("Less", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -203,6 +164,10 @@ private fun Legend() {
         Box(Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiary))
         HGap(4)
         Text("Due", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        HGap(12)
+        Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(app.focusproject.ui.OffColor.copy(alpha = 0.35f)).border(1.5.dp, app.focusproject.ui.OffColor, RoundedCornerShape(3.dp)))
+        HGap(4)
+        Text("Day off", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

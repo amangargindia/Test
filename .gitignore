@@ -6,3 +6,4 @@ build/
 .kotlin/
 captures/
 app/.cxx/
+__pycache__/

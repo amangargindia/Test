@@ -141,11 +141,11 @@ fun CinematicScreen(vm: AppViewModel, nav: NavHostController, projectId: String)
     }
 }
 
-private suspend fun load(vm: AppViewModel, projectId: String): Film? {
+private suspend fun load(vm: AppViewModel, projectId: String): Film? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
     val dao = vm.repo.dao
-    val project = dao.project(projectId) ?: return null
+    val project = dao.project(projectId) ?: return@withContext null
     val phases = dao.phases(projectId)
-    val rows: List<SegmentRow> = dao.observeSegmentRows(0, Long.MAX_VALUE).first().filter { it.projectId == projectId }
+    val rows: List<SegmentRow> = dao.observeRowsOf(projectId, 0, Long.MAX_VALUE).first()
     val sessions = dao.sessionsOfProject(projectId)
     val reviews = dao.allReviews().associateBy { it.sessionId }
     val window = Stats.spanOf(rows, System.currentTimeMillis())
@@ -163,8 +163,8 @@ private suspend fun load(vm: AppViewModel, projectId: String): Film? {
     val taskTime = total.byTask.toMap()
     val credits = dao.allTasksOfProject(projectId).filter { it.deletedAt == null && it.status == TaskStatus.DONE }
         .map { it to (taskTime[it.id] ?: 0L) }.sortedBy { it.first.completedAt ?: 0 }
-    return Film(
-        project, phaseStats, habitTotals, total, Stats.streaks(rows).second, weeks, credits,
+    Film(
+        project, phaseStats, habitTotals, total, Stats.streaks(rows, off = app.focusproject.data.OffDays.load(vm.app.prefs).keys).second, weeks, credits,
         start = rows.minOfOrNull { it.startedAt } ?: project.createdAt,
         end = project.completedAt ?: System.currentTimeMillis(),
     )

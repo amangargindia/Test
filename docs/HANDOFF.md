@@ -16,7 +16,8 @@ names. Everything needed to keep working is here or in the repo.
   ```
   Commit and push only to that branch: `git push -u origin claude/vibrant-newton-eni1lp`. On a network error,
   retry up to 4 times with backoff.
-- **Pull request:** #1 (that branch into `main`) is the running release log. Never merge or approve it.
+- **Pull requests:** #1 (that branch into `main`) is the running release log. Newer work may have its own (section 7).
+  Never merge or approve one.
 - **First message idea:** "Read docs/HANDOFF.md and CLAUDE.md, then <the task>." The chat needs nothing else.
 
 ## 2. The toolchain (why new chats "cannot do Android")
@@ -51,7 +52,8 @@ If a session has no setup script:
 
 Other facts:
 - `local.properties` is git-ignored and must contain `sdk.dir=/opt/android-sdk`.
-- There is no emulator and no phone attached. UI and logic are tested with **Robolectric** (sdk 34) in unit tests.
+- No phone is attached. Screens and logic are tested with **Robolectric** (sdk 34) in unit tests. What a simulator
+  cannot do (PDF, video, the optimised release build, memory) runs on an **emulator**, which works here: section 3.
 - Gradle needs internet the first time. The default environment's network is unrestricted.
 
 ## 3. Build, test, ship
@@ -70,17 +72,57 @@ Other facts:
    m=re.search(r'tests=\"(\d+)\".*?failures=\"(\d+)\".*?errors=\"(\d+)\"',open(x).read());t+=int(m[1]);f+=int(m[2]);e+=int(m[3])
   print(t,f,e)"
   ```
-  At 1.26.0 the counts were 173 tests, 0 failures, 0 errors.
+  At 1.34.0 the counts were 349 tests, 0 failures, 0 errors.
 - **APK:** `app/build/outputs/apk/release/app-release.apk`. It is signed with the fixed key in `app/signing/`, so
   updates install over older versions.
 - **CI:** `.github/workflows/android.yml` runs the tests and the release build on every push.
+- **Pictures of every Life page** (light and dark; look at them after changing one):
+  ```
+  ./gradlew testDebugUnitTest -PlifeFlow -PtestForks=3 -PlifeShots=/tmp/shots --tests "app.focusproject.LifeFlow*"
+  ```
+- **Pictures of every page and sheet that is written in**, in light, dark and on a small phone:
+  ```
+  ./gradlew testDebugUnitTest -PlifeShots=/tmp/shots --tests "app.focusproject.StudyFormsTest" --tests "app.focusproject.LifeFormsTest"
+  ```
+- **Speed**, with three years of made-up data; the table is written to `app/build/speed.txt`:
+  ```
+  ./gradlew testDebugUnitTest -PspeedTest --tests "app.focusproject.SpeedTest"
+  ```
+  Adding `-PseedTo=/tmp/seed.db` only writes that database to a file, to load into an emulator.
+  `--tests "app.focusproject.PageSpeedTest"` opens every page twice to warm up, and the third time prints what it cost
+  the main thread and which functions took it (`-PspeedPages=life/journal,life/money` for a few pages only).
+  `--tests "app.focusproject.TypingSpeedTest"` types into every text field and prints what a letter cost the main thread
+  (`app/build/typing-pages.txt`, `typing-forms.txt`); 3 to 10 ms is usual, more means a letter looks through a whole list.
+
+### On an emulator
+
+The container has no hardware acceleration, so an emulator is slow (about 4 minutes to start, pages take seconds), but
+it is a real Android 11. `tools/emulator.sh` downloads, starts and calms one. Then:
+
+- **Walk the release build before it ships.** R8 shrinks it (`app/proguard-rules.pro`), and what it takes away shows only
+  when a page opens. The walk also tells a leak from a cache: after the second round Views, Activities, WebViews and
+  the Java heap must be where they were after the first.
+  ```
+  ./gradlew testDebugUnitTest -PspeedTest -PseedTo=/tmp/seed.db --tests "app.focusproject.SpeedTest"
+  tools/walk_pages.py --apk app/build/outputs/apk/release/app-release.apk --seed /tmp/seed.db --shots /tmp/pages --rounds 2
+  tools/walk_pages.py --calm 30            # which pages never come to rest: they drain the battery
+  tools/page_time.py 'life/journal?tab=People'   # what a page is busy with
+  ```
+- **Device tests** (`app/src/androidTest`: the report's PDF, smaller photo, recording and video):
+  ```
+  ./gradlew assembleDebug assembleDebugAndroidTest
+  adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+  adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+  adb shell am instrument -w app.focusproject.test/androidx.test.runner.AndroidJUnitRunner
+  ```
+- **One page by hand:** `adb shell am start -n app.focusproject/.MainActivity --es route "life/money"`.
 
 ### Release flow, one version per batch of user requests
 
 1. Bump `versionCode` and `versionName` in `app/build.gradle.kts`.
 2. Add tests: usually a `V<version>Test.kt` in `app/src/test/java/app/focusproject/`.
 3. Update the matching doc in `docs/`.
-4. Build and test as above. Fix until there are 0 failures.
+4. Build and test as above. Fix until there are 0 failures. Walk the release build on an emulator.
 5. Commit, ending the message with the session's attribution trailer. Push.
 6. Update the PR #1 body: put a new version section on top of the old body.
    ```
@@ -113,15 +155,53 @@ Other facts:
 | App | `app/`, package `app.focusproject`, Kotlin 2.2, Compose Material3, Room, WorkManager, minSdk 26 |
 | Hierarchy | Project > Phase > Habit > Task > Subtask |
 | Data | `data/`: `Entities.kt`, `EntitiesV2.kt`, the DAO, `Repository.kt` (every change goes through `command(...)`, which writes the event log) |
-| Database | Room, currently version 13. Add columns with an `AutoMigration` and commit the generated schema JSON in `app/schemas/` |
+| Database | Room, currently version 17. Add columns with an `AutoMigration` and commit the generated schema JSON in `app/schemas/` |
 | AI actions | `ai/`: the action registry the in-app assistant and the local REST/MCP API use. New features get actions too |
 | AI writer | `study/CardWriter.kt` (OpenAI-compatible; each user enters their own key in Settings) |
 | Screens | `ui/screens/*.kt`. Navigation is in `ui/AppRoot.kt` (`Routes`) |
-| Shared UI | `ui/Common.kt`, `ui/Linked.kt` (Linked tabs and link dots), `ui/ToLearn.kt`, `ui/HtmlPreview.kt` |
+| Shared UI | `ui/Common.kt`, `ui/Linked.kt` (Linked tabs and link dots), `ui/ToLearn.kt`, `ui/HtmlPreview.kt`; the table in `LIFE_PROJECT.md` (Status 1.31) lists the parts to reuse |
+| Life | `ui/life/`, `life/`; see the end of `LIFE_PROJECT.md` |
+| Background work | `power/`: `Housekeeping.kt` (the one job; it steps aside while Focus is on the screen), `Changes.kt` (what changed since), `Awake.kt` (screen on or off, and `calm()`: the first page is drawn), `WorkLog.kt` (what the Battery page shows) |
+| Backups | `backup/BackupManager.kt`: `focus-<time>-<kind>.json.gz`, in the app and in the user's folder (before 1.31 plain `.json`; both are read). `backup/DriveSync.kt`: Google Drive |
+| A damaged database | `data/Damage.kt`: the file is kept in `files/damaged/`, Focus starts again with the recovery page. Never let Android delete it (its default) |
+| Opening a page | `NavHostController.openPage(address)` for anything that comes from outside; `vm.openLife(...)` for Life. An address that begins something, or a page about a day, belongs in `remade` (`AppRoot.kt`), or a tap finds the old page again; a page with an open form always stays underneath (`OutsideTest`) |
 | Timer | `timer/` and the floating bubble in `bubble/` |
 | Kindle sync | `cloud/` (`StackDoc.kt`, `CloudSync.kt`), rules in `docs/SYNC.md` |
 | Tests | `app/src/test/java/app/focusproject/`, Robolectric |
 | Docs | `docs/`: one file per feature, plus `IDEAS.md` for saved ideas and `LIFE_PROJECT.md` for the next big project |
+
+### Rules that keep it fast and calm
+
+- **Lists:** data that can grow is read with `liveRows` (only the rows that changed are read again) and shown in lazy
+  lists with keys, one entry per row. Never one tall card with all rows in it.
+- **Statistics:** pages ask `StatsPage` and `FocusFacts`, which add up in SQL or once per change, not per frame.
+- **Who is named where:** ask `LifePeople.names(people)` and go through the texts once (`seen`, `albums`, `inPayment`). Never
+  build `LifePeople.page` for each person, and never look through a whole list inside a loop over another (`PeopleTest`).
+- What is worked out from typed text runs at every letter: away from the main thread when it reads a list (`QuickAdd`, `TxDialog`),
+  with patterns from `Patterns`, which builds each once. What is saved is read from the whole text again (`QuickBoxTest`).
+- To empty a field and leave it: `focus.clearFocus()` first. A field that is left hands back what it holds.
+- **Nothing ticks unseen:** clocks use `rememberNow`; services stop when the screen is off. Never listen to your own
+  saved state and write into it from the same loop: that was the battery bug of 1.30 (`BatteryTest`).
+- **Cancelling is not failing:** use `quietly(...)` or `unlessCancelled()` where a coroutine catches everything.
+- **Opening:** nothing that can wait runs before `Awake.calm()`, and nothing reads whole tables on the main thread.
+- **Where things are written:** never in an `AlertDialog`. A thing with several fields gets a page on `Editor` (`ui/life/Editors.kt`;
+  the study side's are in `ui/screens/StudyForms.kt`), a short question is a `FormDialog` (a sheet from the bottom), one of a few
+  is a `ChoiceSheet`, one of many a `FindSheet` (`ui/screens/Pickers.kt`). Give `Editor` everything that can be changed as `state`,
+  so that leaving asks; a `Sheet` with text in it takes `writes = true` for the same. `AlertDialog` is for yes or no only.
+- **Text being written survives:** an editor keeps its fields with `rememberSaveable` (`LifeFlowKeptTest` closes and rebuilds
+  each one). The vault is left out on purpose: its secrets must never be written to the saved state.
+- **Today:** the app stays in memory overnight. `LocalDay` draws every page again when the date changes, so asking
+  `LocalDate.now()` while drawing is fine. What is *remembered* and depends on today takes `LocalDay.current` (or the day) as
+  a key, and a page that keeps a chosen day or month calls `FollowToday` (`NextDayTest`).
+- **Data a form begins with** may still be loading when it opens (`vm.…` flows stop five seconds after the last page that shows
+  them). A form that saves a whole list reads it first, and changes only what was changed in it (`SourceForm`).
+- **Files:** a file is written whole or not at all (`Attachments.whole`, a `.tmp` or `.part` name until it is done). A full
+  phone does not always throw: `Bitmap.compress` only answers false.
+- **Reports on paper:** the style is in `ReportStyle.kt`. The last lines, under `@supports not (aspect-ratio:1)`, are for web
+  engines before 2021 (the emulator has one from 2020). They never split a line of boxes, so two boxes side by side stay whole.
+  After a change, look at both: `ReportTest` with `-PlifeShots` writes pages to print with a current browser, `DeviceTest` makes the
+  PDF on Android.
+- **Colours:** containers can be dark in the light theme. Put `on...` ink on them, or use `colorScheme.marker`.
 
 ### Compiler gotchas seen before
 
@@ -131,6 +211,8 @@ Other facts:
 - **Icons:** some icons, like `Icons.Outlined.Close`, need an explicit import. If one won't resolve, use
   `Icons.Outlined.Clear`.
 - **Pager:** use `androidx.compose.foundation.pager.HorizontalPager` with `rememberPagerState { 2 }`.
+- **`return@key`** inside `key(...) { }` compiles but leaves an illegal call that fails on a phone. `CompiledCodeTest`
+  looks for it.
 - **Old tests:** when behaviour changes on purpose, update the old tests that encoded the old behaviour.
 
 ## 6. Tools and services
@@ -152,13 +234,16 @@ Other facts:
   and screenshots with `SendUserFile`.
 - **Long commands:** run builds in the background, or with a timeout up to 10 minutes.
 
-## 7. Where things stand (end of the first long chat)
+## 7. Where things stand
 
-- **Latest release:** 1.26.0 (versionCode 33).
-  - Notes, mistakes and sources link in every direction.
-  - Each has a "Linked" swipe page, plus a new source page.
-  - Link dots on cards.
-  - "Add a picture" in notes can use the camera.
-- **CI:** green on PR #1.
-- **Next big piece:** the Life project, in `docs/LIFE_PROJECT.md`. Not started. Its open questions are listed there.
-- **Other saved ideas:** `docs/IDEAS.md`.
+- **Latest release:** 1.34.0 (versionCode 40), notes and notebooks in Life. See `docs/RELEASE_1_34.md` and the end of `docs/LIFE_PROJECT.md`.
+  The file given to the user is this branch joined with `claude/vigilant-mendel-halswb` (#7, Focus 1.33.0 with the Russian project).
+- **Branch:** the sessions that made 1.30, 1.31 and 1.34 could push only to `claude/busy-ride-gyfs9w`. Its pull request (#5)
+  goes into `claude/vibrant-newton-eni1lp`. If it is not merged yet, start from `claude/busy-ride-gyfs9w`.
+- **Simulator limits:** at phone sizes Robolectric never settles on a Material dialog that holds a text field, even
+  an empty one outside this app (the app's own pages and sheets are fine), nor on a bar that moves without end. While a test waits
+  for the database, it must also call `rule.waitForIdle()`, or what follows on the main thread never runs.
+- **A first start** shows the "Connect an AI" page over Home. A test that opens `MainActivity` taps "Later", or sets
+  `AssistantPrefs(app).keyPromptDismissedAt` first.
+- **Not built yet:** encryption of journal and money rows, Kindle highlight sync, the Russian project.
+- **Saved ideas:** `docs/IDEAS.md`.

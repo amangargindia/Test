@@ -1,8 +1,10 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.glide
+import app.focusproject.ui.theme.marker
+import app.focusproject.data.unlessCancelled
 import app.focusproject.data.SourceTarget
 import app.focusproject.ui.ConfirmDelete
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Style
@@ -16,80 +18,55 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.FormatBold
-import androidx.compose.material.icons.outlined.FormatItalic
-import androidx.compose.material.icons.outlined.FormatQuote
-import androidx.compose.material.icons.outlined.InsertLink
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.ReportProblem
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StickyNote2
-import androidx.compose.material.icons.outlined.Title
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import app.focusproject.ui.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import app.focusproject.data.Note
-import app.focusproject.data.newId
-import app.focusproject.notes.DictationState
 import app.focusproject.notes.Markdown
-import app.focusproject.notes.MicButton
-import app.focusproject.notes.insertPhrase
 import app.focusproject.ui.AppViewModel
 import app.focusproject.ui.ColorDot
 import app.focusproject.ui.EmptyState
@@ -116,7 +93,7 @@ private enum class NoteFilter(val label: String) { ALL("All"), PINNED("Pinned"),
 @Composable
 fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
     val project by vm.activeProject.collectAsStateWithLifecycle()
-    val all by remember { vm.repo.dao.observeAllNotes() }.collectAsState(emptyList())
+    val all by remember { vm.repo.dao.observeAllNotes() }.collectAsState(null)
     val habitById by vm.habitById.collectAsStateWithLifecycle()
     val taskById by vm.taskById.collectAsStateWithLifecycle()
     val query by vm.noteSearch.collectAsStateWithLifecycle()
@@ -131,8 +108,8 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
         noteMistakeLinks.filter { it.mistakeId in live }.groupingBy { it.noteId }.eachCount()
     }
     var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
-    var addingSource by remember { mutableStateOf(false) }
-    var addingMistake by remember { mutableStateOf(false) }
+    var addingSource by rememberSaveable { mutableStateOf(false) }
+    var addingMistake by rememberSaveable { mutableStateOf(false) }
     var pickMistake by remember { mutableStateOf(false) }
     // AI search: ranks notes by meaning (embeddings) mixed with words; "Ask" answers from the notes.
     var aiSearch by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -144,9 +121,13 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
     androidx.compose.runtime.LaunchedEffect(query, aiSearch) {
         answer = null
         if (!aiSearch || query.isBlank() || query.startsWith("#")) { aiHits = null; return@LaunchedEffect }
-        kotlinx.coroutines.delay(500)
+        kotlinx.coroutines.delay(150)
         aiBusy = true
-        aiHits = runCatching { app.focusproject.ai.NoteIndex(vm.app).search(query, 40) }.getOrNull()
+        // By words at once, by meaning when the typing rests.
+        val index = app.focusproject.ai.NoteIndex(vm.app)
+        app.focusproject.data.quietly("Notes") { index.search(query, 40, meaning = false) }?.let { aiHits = it }
+        kotlinx.coroutines.delay(400)
+        app.focusproject.data.quietly("Notes") { index.search(query, 40) }?.let { aiHits = it }
         aiBusy = false
     }
     // Long press a note to select it; then taps add or remove notes until the bar is closed.
@@ -176,10 +157,10 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
         }
     }
 
-    // Searching looks through every project; browsing shows the active one.
-    val scoped = if (query.isNotBlank()) all else all.filter { it.projectId == project?.id }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val matches = remember(scoped, query) { NoteSearch.rank(scoped, query) }
+    // Searching looks through every project; browsing shows the active one. Both away from the typing.
+    val list by app.focusproject.ui.rememberWorked<NoteList?>(null, all, query, project?.id) { all?.let { l -> NoteList.of(if (query.isNotBlank()) l else l.filter { it.projectId == project?.id }, query) } }
+    val scoped = list?.notes.orEmpty(); val matches = list?.found.orEmpty(); val tags = list?.tags.orEmpty()
     // Pages a note holds: HTML files attached in its text, then page sources attached to it.
     val pageSources by vm.sources.collectAsStateWithLifecycle()
     val pageLinks by vm.sourceLinks.collectAsStateWithLifecycle()
@@ -189,7 +170,6 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
             .groupBy({ it.first }, { it.second })
     }
     val pagesOf: (Note) -> List<Pair<String, String>> = { n -> app.focusproject.ui.notePages(n.body) + notePageSources[n.id].orEmpty() }
-    val tags = remember(scoped) { scoped.flatMap { Markdown.tags(it.body) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(12).map { it.key } }
 
     Scaffold(
         topBar = {
@@ -265,7 +245,7 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
                         androidx.compose.material3.FilledTonalButton(enabled = !asking, onClick = {
                             asking = true; answer = null
                             scope.launch {
-                                answer = runCatching { app.focusproject.ai.NoteIndex(vm.app).ask(query, project?.id) }
+                                answer = runCatching { app.focusproject.ai.NoteIndex(vm.app).ask(query, project?.id) }.unlessCancelled()
                                     .getOrElse { app.focusproject.ai.NoteIndex.Answer("Could not answer: ${it.message ?: "no AI key?"}", emptyList()) }
                                 asking = false
                             }
@@ -290,14 +270,14 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
                     }
                 }
             }
-            if (tab != 0) return@LazyColumn
+            if (tab != 0 || list == null) return@LazyColumn
             if (filter == NoteFilter.NOTEBOOKS) {
                 val books = matches.filter { it.taskId != null }.groupBy { it.taskId!! }.entries.sortedByDescending { e -> e.value.maxOf { it.updatedAt } }
                 if (books.isEmpty()) item { EmptyState(Icons.AutoMirrored.Outlined.MenuBook, "No task notebooks yet", "Tap the notebook icon beside a task in Plan to start one.") }
                 items(books, key = { it.key }) { (taskId, notes) ->
                     val task = taskById[taskId]
                     val habit = task?.habitId?.let { habitById[it] }
-                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { nav.navigate(Routes.task(taskId)) }) {
+                    Card(glide().fillMaxWidth().padding(vertical = 4.dp).clickable { nav.navigate(Routes.task(taskId)) }) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(habit?.let { habitIcon(it.icon) } ?: Icons.AutoMirrored.Outlined.MenuBook, null, tint = habit?.color?.asColor() ?: MaterialTheme.colorScheme.primary)
                             HGap(12)
@@ -329,22 +309,22 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
                 }
                 items(shown, key = { it.id }) { n ->
                     val open = { if (selected.isNotEmpty()) toggle(n.id) else nav.navigate(Routes.note(n.id)) }
-                    NoteCard(n, query, place(n), n.habitId?.let { habitById[it] }?.color, selected = n.id in selected,
+                    Box(glide()) { NoteCard(n, query, place(n), n.habitId?.let { habitById[it] }?.color, selected = n.id in selected,
                         onLongClick = { toggle(n.id) }, sources = sourcesPerNote[n.id] ?: 0, mistakes = mistakesPerNote[n.id] ?: 0, pages = if (filter == NoteFilter.PAGES) pagesOf(n) else emptyList(),
-                        onPage = { (title, path) -> if (!app.focusproject.ui.HtmlViewerActivity.open(context, path, title)) vm.toast("Could not open the page") }) { open() }
+                        onPage = { (title, path) -> if (!app.focusproject.ui.HtmlViewerActivity.open(context, path, title)) vm.toast("Could not open the page") }) { open() } }
                 }
             }
         }
     }
-    if (pickTask) TaskPickerDialog(vm, "Attach ${selected.size} note${if (selected.size == 1) "" else "s"} to", onDismiss = { pickTask = false }) { t ->
+    if (pickTask) TaskPicker(vm, "Attach ${selected.size} note${if (selected.size == 1) "" else "s"} to", onDismiss = { pickTask = false }) { t ->
         pickTask = false; refile(t.id, t.habitId)
     }
-    if (pickMistake) MistakePickerDialog(vm, "Attach ${selected.size} note${if (selected.size == 1) "" else "s"} to a mistake", onDismiss = { pickMistake = false }) { m ->
+    if (pickMistake) MistakePicker(vm, "Attach ${selected.size} note${if (selected.size == 1) "" else "s"} to a mistake", onDismiss = { pickMistake = false }) { m ->
         pickMistake = false
         val ids = selected.toList(); selected = emptySet()
         vm.run { ids.forEach { vm.repo.attachNoteToMistake(m.id, it) }; vm.toast("Attached to ${m.title}") }
     }
-    if (pickHabit) HabitPickerDialog(vm, "Attach to a habit", onDismiss = { pickHabit = false }) { h -> pickHabit = false; refile(null, h.id) }
+    if (pickHabit) HabitPicker(vm, "Attach to a habit", onDismiss = { pickHabit = false }) { h -> pickHabit = false; refile(null, h.id) }
     if (confirmDelete) app.focusproject.ui.ConfirmDelete("${selected.size} note" + if (selected.size == 1) "" else "s", null, onDismiss = { confirmDelete = false }) {
         val ids = selected.toList(); selected = emptySet(); confirmDelete = false
         vm.run { ids.forEach { vm.repo.deleteNote(it) } }
@@ -357,7 +337,7 @@ internal fun NoteCard(n: Note, query: String, taskTitle: String?, color: Long?, 
                       onClick: () -> Unit) {
     val plain = remember(n.body) { Markdown.plainText(n.body) }
     // Show the part of the note around the search match, with the matching words marked.
-    val mark = MaterialTheme.colorScheme.tertiaryContainer
+    val mark = MaterialTheme.colorScheme.marker
     val snippet = remember(plain, query, mark) { NoteSearch.highlight(NoteSearch.snippet(plain, query), query, mark) }
     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).combinedClickable(onClick = onClick, onLongClick = onLongClick),
         colors = if (selected) androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
@@ -433,7 +413,7 @@ fun NotebookScreen(vm: AppViewModel, nav: NavHostController, taskId: String) {
                 EmptyState(Icons.AutoMirrored.Outlined.MenuBook, "This notebook is empty",
                     "Notes here belong to ${task?.title ?: "this task"} only. Write in Markdown or dictate with the microphone.")
             }
-            items(notes, key = { it.id }) { n -> NoteCard(n, "", null, null) { nav.navigate(Routes.note(n.id)) } }
+            items(notes, key = { it.id }) { n -> Box(glide()) { NoteCard(n, "", null, null) { nav.navigate(Routes.note(n.id)) } } }
         }
     }
 }
@@ -449,6 +429,13 @@ internal fun linePrefix(v: TextFieldValue, prefix: String): TextFieldValue {
     val start = v.text.lastIndexOf('\n', (v.selection.min - 1).coerceAtLeast(0)).let { if (it < 0 || v.selection.min == 0) 0 else it + 1 }
     val text = v.text.substring(0, start) + prefix + v.text.substring(start)
     return TextFieldValue(text, TextRange(v.selection.start + prefix.length, v.selection.end + prefix.length))
+}
+
+/** The notes a page looks at, those found in them, and their most used tags. */
+private class NoteList(val notes: List<Note>, val found: List<Note>, val tags: List<String>) {
+    companion object {
+        fun of(notes: List<Note>, query: String) = NoteList(notes, NoteSearch.rank(notes, query), notes.flatMap { Markdown.tags(it.body) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(12).map { it.key })
+    }
 }
 
 /** Searching notes: every word must appear, title matches come first. */

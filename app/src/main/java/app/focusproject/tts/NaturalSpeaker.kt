@@ -78,9 +78,22 @@ class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () 
         worker = Thread({ loop() }, "natural-voice").apply { isDaemon = true; priority = Thread.NORM_PRIORITY + 1; start() }
     }
 
+    /** Set when the voice should be let go as soon as nothing is being said. */
+    @Volatile private var resting = false
+
+    /** Lets the voice go (it holds hundreds of megabytes) once nothing is being said; the next sentence loads it again. */
+    fun rest() { if (worker?.isAlive == true) resting = true }
+
     private fun loop() {
+        var idle = 0
         while (true) {
-            val job = queue.poll(30, java.util.concurrent.TimeUnit.SECONDS) ?: break
+            val job = queue.poll(10, java.util.concurrent.TimeUnit.SECONDS)
+            if (job == null) {
+                // Only this thread uses the engine, so it is this thread that lets it go: when asked to, or by itself after five minutes.
+                if (resting || ++idle >= 30) synchronized(this) { if (queue.isEmpty()) { tts?.release(); tts = null; loadedKey = null; worker = null; resting = false; return } }
+                continue
+            }
+            idle = 0; resting = false
             if (job.generation != generation.get()) continue
             busy = job.text.isNotEmpty()
             try {
@@ -102,7 +115,6 @@ class NaturalSpeaker(private val attrs: AudioAttributes, private val onIdle: () 
                 if (queue.isEmpty() && clips.isEmpty() && !playing) onIdle()
             }
         }
-        synchronized(this) { worker = null }
     }
 
     private fun playLoop() {

@@ -1,10 +1,13 @@
 package app.focusproject.share
 
+import app.focusproject.ui.life.usualBook
+import app.focusproject.data.newId
+import app.focusproject.life.LifeNotes
+import app.focusproject.ui.SteadyActivity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -48,10 +51,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.lifecycle.lifecycleScope
+import app.focusproject.data.unlessCancelled
 import app.focusproject.FocusApp
 import app.focusproject.MainActivity
+import app.focusproject.data.LifeItem
+import app.focusproject.data.LifeKind
 import app.focusproject.data.Note
+import app.focusproject.life.LifeLogic
+import app.focusproject.life.LifeText
+import app.focusproject.ui.life.LifeArea
 import app.focusproject.data.Source
 import app.focusproject.data.SourceKind
 import app.focusproject.notes.Attachments
@@ -59,15 +67,13 @@ import app.focusproject.ui.HtmlViewerActivity
 import app.focusproject.ui.Routes
 import app.focusproject.ui.screens.SourceFiles
 import app.focusproject.ui.theme.FocusTheme
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * "Add to Focus" in the phone's share menu: text, links, pictures, PDFs, HTML pages or any other
  * file become a new note, go at the end of an existing note, or become sources.
  */
-class ShareActivity : ComponentActivity() {
+class ShareActivity : SteadyActivity() {
 
     private lateinit var shared: Shared
 
@@ -126,7 +132,7 @@ class ShareActivity : ComponentActivity() {
         val scope = rememberCoroutineScope()
         fun run(work: suspend () -> Step) {
             step = Step.Working
-            scope.launch { step = runCatching { work() }.getOrElse { Step.Failed(it.message ?: "It could not be added") } }
+            scope.launch { step = runCatching { work() }.unlessCancelled().getOrElse { Step.Failed(it.message ?: "It could not be added") } }
         }
         Dialog(onDismissRequest = { finish() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(shape = RoundedCornerShape(24.dp), tonalElevation = 6.dp, modifier = Modifier.fillMaxWidth(0.92f).heightIn(max = 620.dp)) {
@@ -136,7 +142,7 @@ class ShareActivity : ComponentActivity() {
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
                     when (val s = step) {
                         Step.Choose -> {
-                            Option(Icons.AutoMirrored.Outlined.NoteAdd, "New note", "Everything shared goes into a new note") {
+                            Option(Icons.AutoMirrored.Outlined.NoteAdd, "New study note", "Everything shared goes into a new note") {
                                 run { val n = newNote(app); Step.Done("Saved as the note \"${n.title}\"") { openNote(n.id) } }
                             }
                             Option(Icons.Outlined.PostAdd, "Add to a note", "Goes at the end of a note you choose") { step = Step.PickNote }
@@ -145,6 +151,17 @@ class ShareActivity : ComponentActivity() {
                                 enabled = canSource) {
                                 run { val list = newSources(app); Step.Done(if (list.size == 1) "Added the source \"${list[0].title}\"" else "Added ${list.size} sources",
                                     list.singleOrNull()?.let { s -> { SourceFiles.open(this@ShareActivity, s); Unit } }) }
+                            }
+                            Option(LifeArea.NOTES.icon, "New note in Life", "Apart from your studies: ideas, plans, things to keep") {
+                                run { val n = lifeNote(app); Step.Done("Saved as \"${LifeNotes.name(n)}\"") { openRoute("life/note/${n.id}") } }
+                            }
+                            Option(LifeArea.JOURNAL.icon, "Today's journal entry", if (images.isEmpty()) "Life: goes at the end of today's page" else "Life: pictures and text go to today's page") {
+                                run { toJournal(app); Step.Done("Added to today's entry") { openRoute("life/entry/today") } }
+                            }
+                            if (shared.text.isNotBlank()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(onClick = { run { toLife(app, LifeKind.FIND); Step.Done("Saved to your collections") { openRoute("life/journal?tab=Collections") } } }) { Text("Save to Life") }
+                                TextButton(onClick = { run { toLife(app, LifeKind.QUOTE); Step.Done("Saved as a quote") { openRoute("life/journal?tab=Quotes") } } }) { Text("Quote") }
+                                TextButton(onClick = { run { toLife(app, LifeKind.TASK); Step.Done("Added to today's tasks") { openRoute("life/calendar?tab=Tasks") } } }) { Text("Task") }
                             }
                             if (shared.pages.isNotEmpty()) Option(Icons.Outlined.Code, "Run the page now", "Opens the HTML page in Focus without saving it") {
                                 startActivity(Intent(this@ShareActivity, HtmlViewerActivity::class.java).setAction(Intent.ACTION_VIEW)
@@ -245,7 +262,7 @@ class ShareActivity : ComponentActivity() {
             out += app.repo.saveSource(s, emptySet(), emptySet())
         } else shared.files.forEachIndexed { i, uri ->
             val base = Source(projectId = pid, title = "", kind = SourceKind.OTHER)
-            val (file, display, mime) = withContext(Dispatchers.IO) { SourceFiles.copyIn(this@ShareActivity, uri, base.id) }
+            val (file, display, mime) = SourceFiles.copyIn(this@ShareActivity, uri, base.id)
             val title = if (shared.files.size == 1 && shared.subject.isNotBlank()) shared.subject else display.substringBeforeLast('.').ifBlank { "Shared file ${i + 1}" }
             out += app.repo.saveSource(base.copy(title = title, file = file, mime = mime, kind = ShareText.kindFor(display, mime),
                 url = if (i == 0) shared.url.orEmpty() else "", description = if (i == 0) ShareText.withoutUrl(shared.text, shared.url).take(2000) else ""),
@@ -254,8 +271,37 @@ class ShareActivity : ComponentActivity() {
         return out
     }
 
-    private fun openNote(id: String) {
-        startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, Routes.note(id))
+    private val images get() = shared.files.indices.filter { shared.mimes[it].startsWith("image/") }
+
+    private suspend fun toJournal(app: FocusApp) { val today = LifeLogic.today(); val text = placed(app, today, null); if (text.isNotBlank()) app.life.addToJournal(today, text) }
+
+    private suspend fun lifeNote(app: FocusApp): LifeItem {
+        val id = newId(); val text = placed(app, LifeLogic.today(), id); val book = usualBook(app.prefs, app.db.life().liveItems())
+        return app.life.editNote(id, book) { it.copy(title = ShareText.noteTitle(shared.subject, shared.text, null).takeIf { t -> shared.subject.isNotBlank() || t != "Shared" && !shared.text.startsWith(t.removeSuffix("...")) }.orEmpty(), body = text) }
+    }
+
+    /** What was shared as text for a page of Life. The photos are kept as photos of day [today], or of the note [note]. */
+    private suspend fun placed(app: FocusApp, today: Long, note: String?): String {
+        // Photos and videos stand under the shared words, as one set to swipe through; other files are links.
+        val (media, other) = shared.files.indices.partition { shared.mimes[it].startsWith("image/") || shared.mimes[it].startsWith("video/") }
+        val shown = media.map { val got = Attachments.importMedia(this, shared.files[it]); app.life.put(LifeItem(kind = LifeKind.PHOTO, url = got.src, day = today, at = got.at, ref = note)); LifeText.pictureLine(got.src) }
+        val links = other.map { Attachments.markdown(Attachments.importAny(this, shared.files[it])) }
+        return ShareText.noteBody(listOfNotNull(shared.subject.takeIf { note == null && it.isNotBlank() && it !in shared.text }, shared.text).joinToString("\n"), listOfNotNull(shown.joinToString("\n").ifBlank { null }) + links)
+    }
+
+    private suspend fun toLife(app: FocusApp, kind: String) {
+        val title = ShareText.noteTitle(shared.subject, shared.text, null); val url = shared.url.orEmpty()
+        app.life.put(when (kind) {
+            LifeKind.QUOTE -> LifeItem(kind = kind, title = shared.subject, body = ShareText.withoutUrl(shared.text, shared.url).trim('"', '\u201C', '\u201D').ifBlank { shared.text }, url = url)
+            LifeKind.TASK -> LifeItem(kind = kind, title = title, body = shared.text, day = LifeLogic.today(), tag = "NONE")
+            else -> LifeItem(kind = kind, title = title, body = ShareText.withoutUrl(shared.text, shared.url), url = url)
+        })
+    }
+
+    private fun openNote(id: String) = openRoute(Routes.note(id))
+
+    private fun openRoute(route: String) {
+        startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, route)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
     }
 }

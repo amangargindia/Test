@@ -28,6 +28,8 @@ import app.focusproject.kpi.KpiStats
 import app.focusproject.stats.Insights
 import app.focusproject.stats.Period
 import app.focusproject.stats.Stats
+import app.focusproject.stats.StatsPage
+import app.focusproject.data.OffDays
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -130,7 +132,7 @@ class Actions(private val app: FocusApp) {
         val times = dao.taskTimes().associateBy { it.taskId }
         val locks = Unlocks.locks(tasks, dao.dependencies(), times)
         val deps = dao.dependencies().groupBy { it.taskId }
-        val notes = dao.allNotes().filter { it.deletedAt == null && it.taskId != null }.groupingBy { it.taskId!! }.eachCount()
+        val notes = dao.noteCounts().associate { it.taskId to it.n }
         return buildJsonArray {
             tasks.sortedWith(compareBy({ it.habitId }, { it.sortOrder })).forEach { t ->
                 add(buildJsonObject {
@@ -171,19 +173,13 @@ class Actions(private val app: FocusApp) {
 
     private suspend fun statsJson(period: Period, anchor: LocalDate): JsonObject {
         val project = dao.activeProject()
-        // Every period covers the active project only, as on the Stats screen.
-        val all = dao.observeSegmentRows(0, Long.MAX_VALUE).first().filter { it.projectId == project?.id }
-        val rows = if (period == Period.PHASE) all.filter { it.phaseId == project?.selectedPhaseId } else all
-        val now = System.currentTimeMillis()
-        val window = if (period == Period.PHASE || period == Period.PROJECT) Stats.spanOf(rows, now) else Stats.window(period, anchor)
-        val sessions = dao.observeSessions().first().filter { it.projectId == project?.id }
-        val reviews = dao.observeReviews().first().associateBy { it.sessionId }
-        val r = Stats.compute(rows, sessions, reviews, window, now)
-        val prev = Insights.previousWindow(period, anchor)?.let { Stats.compute(rows, sessions, reviews, it, now) }
-        val habits = dao.allHabits().associateBy { it.id }
-        val tasks = dao.observeAllTasks().first().filter { it.projectId == project?.id }
-        val cardIds = project?.let { dao.cardsOfProject(it.id) }.orEmpty().map { it.id }.toHashSet()
-        val d = Insights.compute(r, window, sessions, reviews, tasks, dao.observeCardReviews().first().filter { it.cardId in cardIds }, prev, habits.mapValues { it.value.name }, now)
+        // Every period covers the active project only, and is worked out as on the Statistics page, so both say the same.
+        val id = project?.id ?: ""; val whole = period == Period.PHASE || period == Period.PROJECT
+        val span = if (whole) 0L to Long.MAX_VALUE else (Insights.previousWindow(period, anchor)?.from ?: 0L) to Stats.window(period, anchor).to
+        val habits = dao.allHabits().associateBy { it.id }; val tasks = dao.allTasksOfProject(id)
+        val source = StatsPage.Source(id, span, dao.observeRowsOf(id, span.first, span.second).first(), dao.observeAnswersOf(id, span.first, span.second).first(), dao.observeSpansOf(id).first())
+        val page = StatsPage.of(source, period, anchor, project?.selectedPhaseId, dao.sessionsOf(id, 0, Long.MAX_VALUE), dao.reviewsOf(id, span.first, span.second).associateBy { it.sessionId }, tasks, habits.mapValues { it.value.name }, OffDays.load(app.prefs).keys)
+        val r = page.result; val prev = page.previous; val d = page.deep; val window = page.window
         val byTaskName = tasks.associateBy { it.id }
         return buildJsonObject {
             put("period", period.name); put("from", window.startDate.toString()); put("to", window.endDate.toString())
@@ -191,8 +187,8 @@ class Actions(private val app: FocusApp) {
             put("focus_ratio", r.focusRatio); put("avg_session_minutes", r.avgSessionMs / 60_000); put("longest_session_minutes", r.longestSessionMs / 60_000)
             r.goalRate?.let { put("goal_rate", it) }
             r.avgFocus?.let { put("avg_focus_rating", it) }; r.avgEnergy?.let { put("avg_energy_rating", it) }; r.avgSatisfaction?.let { put("avg_satisfaction_rating", it) }
-            put("active_days", r.activeDays)
-            prev?.let { put("previous_period_focus_minutes", it.focusMs / 60_000) }
+            put("active_days", r.activeDays); put("streak_days", page.streaks.first); put("best_streak_days", page.streaks.second)
+            prev?.let { put("previous_period_focus_minutes_at_the_same_point", it.focusMs / 60_000) }
             putJsonArray("by_day") { r.byDay.forEach { (day, ms) -> add(buildJsonObject { put("date", day.toString()); put("focus_minutes", ms / 60_000) }) } }
             putJsonArray("by_habit") { r.byHabit.forEach { (id, ms) -> add(buildJsonObject { put("habit_id", id); put("habit", habits[id]?.name ?: ""); put("focus_minutes", ms / 60_000) }) } }
             putJsonArray("by_task") { r.byTask.take(30).forEach { (id, ms) -> add(buildJsonObject { put("task_id", id); put("task", byTaskName[id]?.title ?: ""); put("focus_minutes", ms / 60_000) }) } }
