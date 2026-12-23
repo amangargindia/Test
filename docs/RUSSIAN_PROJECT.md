@@ -25,6 +25,13 @@ More than the Kindle:
 - Progress: days in a row, two weeks, month by month, milestones. A daily reminder if you want one.
 - Works offline. Answers wait and are sent later.
 
+In the rest of the phone (since 1.32.1):
+
+- The project switcher and the project list say what waits: "15 cards due, 2 stories to read".
+- **Share** a Russian text to Focus: "Read it in Russian" puts it into Add a text, a single word is looked up.
+- **Select** a Russian word or text in any app: "Russian" in the menu over the selection does the same.
+- Hold Focus's icon for "Russian cards" and "Read Russian".
+
 Newsletters, My Clippings and the note browser stay on the Kindle; notes and cards from there already reach Focus
 through the Kindle sync (`SYNC.md`).
 
@@ -38,11 +45,19 @@ through the Kindle sync (`SYNC.md`).
 | Screens | `russian/.../ui/` |
 | What Focus knows about add-ons | `app/.../addons/AddOns.kt` |
 | The only file that knows both | `app/.../addons/RussianAddOn.kt` |
+| "Russian" in the selection menu | `russian/.../data/LookUpActivity.kt` and the module's own manifest |
 
 **Sync.** No format was changed. The phone reads the cloud documents `data` (word list) and `reader` (stories) and never
 writes them. What you do goes as events into `kobox`, exactly as from the Kindle, and the website applies them. Until
 that has happened the phone shows its own changes on top. Kindle and phone share `kobox`: each adds its events and
 leaves the other's alone. The phone never calls an AI service for Russian.
+
+**Undo** of a card or status works until the change may have been sent. If a sync breaks off, nobody knows whether it
+arrived, so undo is off until the next good one.
+
+**Ten places.** A Known word you forget becomes Learning again only if one of the ten places is free; otherwise it stays
+Known and comes back tomorrow. The website decides this, so the phone does the same (`Core(places = true)`). The Kindle
+shows it as Learning until the next sync.
 
 **Key.** If Focus's Kindle sync has a key, it is used. Otherwise the PIN of the website unlocks it once. The key is in a
 folder Android and Focus leave out of backups, and never in a log.
@@ -66,7 +81,12 @@ The fonts and their licence are in `assets/russian/FONTS-OFL.txt`.
   page, in light and dark, on a tablet, sideways and with very large letters.
 - `LuaParityTest` replays 2,400 card answers and changes recorded from the Kindle plugin's own code
   (`src/test/lua/make_scenarios.lua`) and compares every result. Record them again when the plugin's rules change.
-- `V132Test` in the app checks the connection: switcher, Back, notifications, timer, backup.
+- `PolishTest`, `SizeTest` (10,000 words, 400 stories, a text of 336,000 letters, with time limits) and `RandomUseTest`,
+  which taps anything in any order; `-PrussianSteps=6000` makes it long.
+- `RUSREADER=<clone> tools/live/run.sh 1 2 3` is the deepest one: weeks of use on the phone, the real website in a browser
+  and the real Kindle code at once, against the real sync function on a database of its own. Each number is another
+  course of events. Nothing leaves the computer. Run it after any change to words, cards or sync, on any of the three.
+- `V132Test` in the app checks the connection: switcher, Back, notifications, timer, backup, sharing, shortcuts.
 - On an emulator (`HANDOFF.md`, section 3) the optimised release build was walked through with invented words and stories.
 - The test data is invented. Never put real words or stories in this repository.
 
@@ -76,9 +96,9 @@ The fonts and their licence are in `assets/russian/FONTS-OFL.txt`.
 2. In `AddOns.kt` make the list empty: `val all: List<AddOn> = emptyList()`.
 3. Delete the line `include(":russian")` in `settings.gradle.kts` and `implementation(project(":russian"))` in
    `app/build.gradle.kts`.
-4. Delete `V132Test.kt`.
+4. Delete `V132Test.kt` and the folder `tools/live/`.
 
-Nothing else mentions it. The words, stories and answers are in the cloud, the Kindle and the website go on as before,
+Nothing else mentions it; the selection menu, the share choice and the shortcuts go with it. The words, stories and answers are in the cloud, the Kindle and the website go on as before,
 and `files/russian/` stays on the phone, so putting the code back brings everything back. Sync once before taking it
 out, so that no answer is left waiting. The rest of `AddOns` can stay; with an empty list it does nothing.
 

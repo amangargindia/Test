@@ -1,5 +1,10 @@
 package app.rusreader.ui
 
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -73,7 +78,9 @@ private fun Hero(next: ShelfItem?) {
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(t.tile).clipToBounds().press(label = if (next != null) "Read" else "Make a story") {
         if (next != null) nav.go("read/${next.id}") else if (locked) nav.go("unlock") else if (making == null) rus.makeStory() else nav.go("making")
     }) {
-        Sprig(Modifier.align(Alignment.TopEnd).offset(x = 54.dp, y = (-46).dp).size(210.dp), seed = next?.id.hashCode(), onTile = true)
+        Sprig(Modifier.align(Alignment.TopEnd).offset(x = 54.dp, y = (-46).dp).size(210.dp).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            // Lighter where a long title runs over it.
+            .drawWithContent { drawContent(); drawRect(Brush.verticalGradient(0.5f to Color.Black, 0.72f to Color.Black.copy(alpha = 0.28f)), blendMode = BlendMode.DstIn) }, seed = next?.id.hashCode(), onTile = true)
         Column(Modifier.fillMaxWidth().padding(22.dp)) {
             T(when { next == null -> "Nothing left to read"; next.pos > 0 -> "Continue reading"; else -> "Next story" }, style = Letters.small.copy(fontWeight = FontWeight.Bold), color = pale)
             Spacer(Modifier.height(46.dp))

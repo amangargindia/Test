@@ -213,9 +213,9 @@ it is a real Android 11. `tools/emulator.sh` downloads, starts and calms one. Th
 
 ## 7. Where things stand
 
-- **1.32.0, the Russian project:** Rus Reader in a module of its own, on branch `claude/vigilant-mendel-halswb`, built on
+- **1.32.1, the Russian project:** Rus Reader in a module of its own, on branch `claude/vigilant-mendel-halswb`, built on
   1.31.0 of `claude/busy-ride-gyfs9w`. Read `docs/RUSSIAN_PROJECT.md` and `docs/RELEASE_1_32.md`. Its versionCode is
-  still **39**, so 1.31.0 and 1.32.0 can be put over each other. Another build called 1.31.0 (pull request #6, from
+  still **39**, so 1.31.0 and 1.32.1 can be put over each other. Another build called 1.31.0 (pull request #6, from
   `claude/inspiring-galileo-0iz6b1`) has database 18, which this line (17) cannot open: do not install over it.
 - **Latest release:** 1.31.0 (versionCode 39). See `docs/RELEASE_1_31.md` and the end of `docs/LIFE_PROJECT.md`.
 - **Branch:** the sessions that made 1.30 and 1.31 could push only to `claude/busy-ride-gyfs9w`. Its pull request (#5)

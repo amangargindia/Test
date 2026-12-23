@@ -88,6 +88,13 @@ class PolishTest : Walk() {
         } finally { World.now -= 26 * 3_600_000L }
     }
 
+    @Test fun theConnectionComesBack() {
+        start(); cloud.offline = true; rule.runOnUiThread { rus.makeStory() }; until("the failure") { rus.making.value?.error != null }; assertEquals("RR-NET-01", rus.making.value!!.error!!.code); see("No connection.")
+        cloud.offline = false; rule.runOnUiThread { rus.syncByHand() }; until("sync") { !rus.sync.value.busy && rus.making.value == null }; rule.onAllNodesWithText("No connection.").assertCountEquals(0)
+        cloud.asked = Cloud.Asked(false, false, 401, "no"); rule.runOnUiThread { rus.makeStory() }; until("another failure") { rus.making.value?.error != null }
+        rule.runOnUiThread { rus.syncByHand() }; until("sync") { !rus.sync.value.busy }; assertNotNull("this one is not about the network", rus.making.value?.error)
+    }
+
     @Test fun longSpeechIsCut() {
         val s = "Он шёл домой. ".repeat(700).trim(); val p = RussianVoice.cut(s, 3999)
         assertTrue(p.all { it.length <= 3999 }); assertEquals(s, p.joinToString("")); assertTrue(p.dropLast(1).all { it.trimEnd().endsWith('.') })

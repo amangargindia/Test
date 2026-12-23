@@ -319,6 +319,8 @@ class Rus(
             moved()
             look.lastSync = nowMs(); look.lastProblem = ""
             _sync.value = SyncState(false, look.lastSync)
+            // The connection is back: a story that could not be asked for no longer says otherwise, and one being made is found again.
+            if (_making.value?.error?.code?.startsWith("RR-NET") == true) { _making.value = null; scope.launch { look() } }
             log.add("synced: ${sent.new} sent, ${core.pending} waiting for the word list, ${core.unread().size} stories ready" + (if (wordsDoc != null) ", new word list" else "") + (if (fresh.isNotEmpty()) ", ${fresh.size} new stories" else ""))
             Result(sent.new, core.pending, core.unread().size, fresh)
         } catch (t: Exception) {
