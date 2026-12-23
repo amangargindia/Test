@@ -194,7 +194,7 @@ internal fun PersonEditor(vm: AppViewModel, p: LifeItem, items: List<LifeItem>, 
         EditRow(Icons.Outlined.People, "Who they are", value = who.ifBlank { "add" }, onClick = { pick = "who" }); EditLine()
         EditRow(Icons.Outlined.Cake, "Birthday", value = birthday?.let { it.format(java.time.format.DateTimeFormatter.ofPattern(if (noYear) "d MMMM" else "d MMMM yyyy")) } ?: "add", onClick = { pick = "birthday" })
         if (birthday != null) EditRow(null, "I do not know the year", onClick = { noYear = !noYear }) { Switch(noYear, { noYear = it }) }
-        EditLine(); Writing(phone, { v -> phone = v.filter { it.isDigit() || it in "+ -()#*" } }, "Phone number", Modifier.padding(start = 4.dp), singleLine = true, voice = false, keyboard = KeyboardOptions(keyboardType = KeyboardType.Phone), icon = Icons.Outlined.Call); EditLine()
+        EditLine(); Writing(phone, { v -> phone = v.filter { it.isDigit() || it in "+ -()#*" } }, "Phone number", singleLine = true, voice = false, keyboard = KeyboardOptions(keyboardType = KeyboardType.Phone), icon = Icons.Outlined.Call); EditLine()
         EditRow(Icons.Outlined.WavingHand, "Keep in touch", value = touch.firstOrNull { it.first == every }?.second ?: "every $every days", onClick = { pick = "touch" }); EditLine()
         Noting(body, { body = it }, "How you know them, what they like, gift ideas, anything to remember", people, items, Modifier.padding(horizontal = 4.dp), minLines = 5)
     }

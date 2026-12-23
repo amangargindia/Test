@@ -142,7 +142,7 @@ fun HabitsScreen(vm: AppViewModel, nav: NavHostController, startTab: String = ""
             }
         }
     }
-    editing?.let { HabitDialog(vm, it, items) { editing = null } }
+    editing?.let { TrackerEditor(vm, it, items) { editing = null } }
     logging?.let { (t, d) -> TrackDialog(vm, t, day = d) { logging = null } }
     warlog?.let { (h, k) -> WarLogDialog(vm, h, kind = k) { warlog = null } }
     slipping?.let { SlipDialog(vm, it) { slipping = null } }
@@ -284,7 +284,7 @@ fun TrackerScreen(vm: AppViewModel, nav: NavHostController, id: String) {
                 item { Gap(96) }
             }
         }
-        if (edit) HabitDialog(vm, t, items) { edit = false }
+        if (edit) TrackerEditor(vm, t, items) { edit = false }
         add?.let { TrackDialog(vm, t, day = it) { add = null } }
         log?.let { TrackDialog(vm, t, it) { log = null } }
     }
@@ -325,7 +325,7 @@ fun WarScreen(vm: AppViewModel, nav: NavHostController, id: String) {
             item(key = "end") { TextButton(onClick = { vm.run { life.put(if (h.tag == "ACTIVE") h.copy(tag = "WON", amount = LifeLogic.best(h).toDouble()) else h.copy(tag = "ACTIVE", day = LifeLogic.today())) } }, Modifier.padding(12.dp)) { Icon(if (h.tag == "ACTIVE") Icons.Outlined.EmojiEvents else Icons.Outlined.Replay, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(if (h.tag == "ACTIVE") "Mark the war as won" else "Take it up again") } }
             item { Gap(60) }
         }
-        if (edit) HabitDialog(vm, h, items) { edit = false }
+        if (edit) TrackerEditor(vm, h, items) { edit = false }
         add?.let { WarLogDialog(vm, h, kind = it) { add = null } }
         if (slip) SlipDialog(vm, h) { slip = false }
         log?.let { l -> if (l.kind == LifeKind.WARLOG) WarLogDialog(vm, h, l) { log = null } else SlipDialog(vm, h, l) { log = null } }
@@ -360,15 +360,16 @@ internal fun ColorPick(selected: Int, onPick: (Int) -> Unit) {
 
 /** A number in the middle of a sheet, typed or changed with the buttons beside it. */
 @Composable
-private fun BigNumber(value: String, onChange: (String) -> Unit, unit: String, step: Double, tint: Color) = Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-    fun by(d: Double) = onChange(LifeLogic.money(((LifeLogic.parseAmount(value) ?: 0.0) + d).coerceAtLeast(0.0)).replace(",", ""))
+internal fun BigNumber(value: String, onChange: (String) -> Unit, unit: String, step: Double, tint: Color) = Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+    val note = app.focusproject.ui.notes(value); fun set(s: String) { note(s); onChange(s) }
+    fun by(d: Double) = set(LifeLogic.money(((LifeLogic.parseAmount(value) ?: 0.0) + d).coerceAtLeast(0.0)).replace(",", ""))
     FilledTonalIconButton(onClick = { by(-step) }, Modifier.size(52.dp)) { Icon(Icons.Outlined.Remove, "Less") }
     Column(Modifier.widthIn(min = 120.dp).padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        BasicTextField(value, { onChange(it.take(12)) }, Modifier.width(150.dp).semantics { contentDescription = "Amount" }, textStyle = MaterialTheme.typography.displayMedium.copy(textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface), singleLine = true, cursorBrush = SolidColor(tint), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        BasicTextField(value, { set(it.take(12)) }, Modifier.width(150.dp).semantics { contentDescription = "Amount" }, textStyle = MaterialTheme.typography.displayMedium.copy(textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface), singleLine = true, cursorBrush = SolidColor(tint), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             decorationBox = { inner -> Box(contentAlignment = Alignment.Center) { if (value.isEmpty()) Text("0", style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)); inner() } })
         if (unit.isNotBlank()) Text(unit, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    FilledIconButton(onClick = { by(step) }, Modifier.size(52.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = tint, contentColor = Color.White)) { Icon(Icons.Outlined.Add, "More") }
+    FilledIconButton(onClick = { by(step) }, Modifier.size(52.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = tint, contentColor = inkOn(tint))) { Icon(Icons.Outlined.Add, "More") }
 }
 
 /** Logs a value of a tracker, each kind in its own way: yes or no, a scale to tap, a number, or minutes with the usual lengths at hand. */
@@ -381,7 +382,7 @@ internal fun TrackDialog(vm: AppViewModel, t: LifeItem, existing: LifeItem? = nu
     val often = remember { val l = items.filter { it.kind == LifeKind.TRACK && it.ref == t.id && !it.flag && it.amount > 0 }.groupingBy { it.amount }.eachCount().entries.sortedByDescending { it.value }.map { it.key }; (if (minutes) (l.take(2) + listOf(15.0, 30.0, 45.0, 60.0, 90.0)) else l).distinct().take(5).sorted() }
     fun save(value: Double) { val at = if (timed) LifeLogic.date(on).atTime(from ?: LocalTime.NOON).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() else existing?.at
         vm.run { vm.app.life.put((existing ?: LifeItem(kind = LifeKind.TRACK, ref = t.id)).copy(title = t.title, day = on, amount = value, body = note.trim(), at = at, flag = false)) }; onDone() }
-    Tinted(tint) { Sheet(onDone) { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
+    Tinted(tint) { Sheet(onDone, writes = true) { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { AreaDot(habitIcon(t.title, t.tag), tint.readableOn(MaterialTheme.colorScheme.surface), 40); Text(t.title, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis); if (existing != null) DeleteButton("this log of ${t.title}") { vm.run { vm.app.life.delete(existing.id) }; onDone() } }
         Gap(10)
         when (t.tag) {
@@ -411,7 +412,7 @@ internal fun WarLogDialog(vm: AppViewModel, h: LifeItem, existing: LifeItem? = n
     val items by vm.app.life.items.collectAsState(); var k by rememberSaveable { mutableStateOf(existing?.tag ?: kind) }; var strong by rememberSaveable { mutableIntStateOf(existing?.amount?.toInt()?.takeIf { it > 0 } ?: 3) }; var text by rememberSaveable { mutableStateOf(existing?.body ?: "") }
     val known = remember { triggers(items.filter { (it.kind == LifeKind.WARLOG || it.kind == LifeKind.SLIP) && it.ref == h.id }).map { it.first }.take(4) }; val kinds = listOf("WIN" to "I resisted", "URGE" to "Urge", "NOTE" to "Note")
     val tint = when (k) { "WIN" -> LifeArea.MONEY.color; "URGE" -> LifeArea.HABITS.color; else -> LifeArea.VAULT.color }
-    Tinted(tint) { Sheet(onDone) { Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+    Tinted(tint) { Sheet(onDone, writes = true) { Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) { Text(h.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge); if (existing != null) DeleteButton("this log") { vm.run { vm.app.life.delete(existing.id) }; onDone() } }
         Segments(kinds.map { it.second }, kinds.indexOfFirst { it.first == k }.coerceAtLeast(0)) { k = kinds[it].first }
         Column(Modifier.padding(horizontal = 20.dp)) {
@@ -430,7 +431,7 @@ internal fun WarLogDialog(vm: AppViewModel, h: LifeItem, existing: LifeItem? = n
 internal fun SlipDialog(vm: AppViewModel, h: LifeItem, existing: LifeItem? = null, onDone: () -> Unit) {
     val life = vm.app.life; val items by life.items.collectAsState(); var why by rememberSaveable { mutableStateOf(existing?.body ?: "") }; var day by rememberSaveable { mutableLongStateOf(existing?.day ?: LifeLogic.today()) }; var pick by rememberSaveable { mutableStateOf(false) }
     val known = remember { triggers(items.filter { (it.kind == LifeKind.WARLOG || it.kind == LifeKind.SLIP) && it.ref == h.id }).map { it.first }.take(4) }; val run = LifeLogic.runDays(h)
-    Sheet(onDone) { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
+    Sheet(onDone, writes = true) { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Text(if (existing == null) "A slip is data, not failure" else "Slip on ${LifeLogic.dayWords(existing.day)}", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge); if (existing != null) DeleteButton("this slip", "The day count is not changed; edit \"Clean since\" for that.") { vm.run { life.delete(existing.id) }; onDone() } }
         if (existing == null) Text(if (run > 0) "Your run of $run day${if (run == 1L) "" else "s"} ${if (run >= LifeLogic.best(h)) "is your best and stays on record." else "ends; your best is ${LifeLogic.best(h)}."}" else "The count starts again.", Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Gap(10); AssistChip(onClick = { pick = true }, label = { Text(LifeLogic.dayLabel(day)) }, leadingIcon = { Icon(Icons.Outlined.Event, null, Modifier.size(18.dp)) })
@@ -450,7 +451,7 @@ internal fun SlipDialog(vm: AppViewModel, h: LifeItem, existing: LifeItem? = nul
 @Composable
 private fun ProgressSheet(vm: AppViewModel, g: LifeItem, onDone: () -> Unit) {
     var v by remember { mutableStateOf("") }; val add = LifeLogic.parseAmount(v) ?: 0.0; val now = g.amount2 + add; val step = listOf(1.0, 5.0, 10.0, 50.0, 100.0, 500.0, 1000.0, 5000.0).last { it <= maxOf(1.0, g.amount / 40) }
-    Sheet(onDone) { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Sheet(onDone, writes = true) { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(g.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center); Gap(12)
         Ring((now / g.amount).toFloat(), LifeArea.HABITS.color, 120.dp, 10.dp) { Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("${(now * 100 / g.amount).toInt().coerceIn(0, 100)}%", style = MaterialTheme.typography.headlineSmall); Text(LifeLogic.money(now), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
         BigNumber(v, { v = it }, g.extra.ifBlank { "more" }, step, LifeArea.HABITS.color)
@@ -463,7 +464,7 @@ private val types = listOf(TrackType("COUNT", "Count", "Glasses, pages, push-ups
 
 /** The page to make or change a tracker, a habit to break or a goal. */
 @Composable
-internal fun HabitDialog(vm: AppViewModel, item: LifeItem, all: List<LifeItem>, onDone: () -> Unit) {
+internal fun TrackerEditor(vm: AppViewModel, item: LifeItem, all: List<LifeItem>, onDone: () -> Unit) {
     val life = vm.app.life; val people = remember(all) { LifePeople.people(all) }; val exists = all.any { it.id == item.id }
     var title by rememberSaveable { mutableStateOf(item.title) }; var tag by rememberSaveable { mutableStateOf(item.tag) }; var extra by rememberSaveable { mutableStateOf(item.extra) }; var body by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(item.body, TextRange(item.body.length))) }; var hue by rememberSaveable { mutableIntStateOf(item.amount2.toInt()) }
     var target by rememberSaveable { mutableStateOf(if (item.amount > 0 && item.kind != LifeKind.BADHABIT) LifeLogic.money(item.amount).replace(",", "") else "") }; var day by rememberSaveable { mutableStateOf(item.day) }; var ref by rememberSaveable { mutableStateOf(item.ref) }; var pick by rememberSaveable { mutableStateOf("") }; var delete by rememberSaveable { mutableStateOf(false) }
@@ -475,8 +476,7 @@ internal fun HabitDialog(vm: AppViewModel, item: LifeItem, all: List<LifeItem>, 
         when (item.kind) {
             LifeKind.TRACKER -> {
                 Text("How it is logged", Modifier.padding(start = 20.dp, top = 10.dp, bottom = 6.dp), style = MaterialTheme.typography.titleSmall)
-                types.chunked(2).forEach { pair -> Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) { pair.forEach { x -> val on = tag == x.tag
-                    Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(if (on) tint.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceContainerLow).border(if (on) 2.dp else 0.dp, if (on) tint else Color.Transparent, RoundedCornerShape(18.dp)).clickable { tag = x.tag }.padding(14.dp)) { Row(verticalAlignment = Alignment.CenterVertically) { Icon(x.icon, null, Modifier.size(20.dp), tint = tint.readableOn(MaterialTheme.colorScheme.surface)); Text(x.name, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleSmall) }; Text(x.what, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } } } }
+                OptionCards(types.map { Choice(it.tag, it.name, it.what, it.icon) }, tag, tint) { tag = it }
                 Gap(8)
                 if (tag == "COUNT" || tag == "AMOUNT") { Writing(extra, { extra = it }, "Unit: glasses, km, kg", singleLine = true, icon = Icons.Outlined.Straighten); EditLine() }
                 if (tag != "YESNO" && tag != "SCALE") { Writing(target, { target = it }, if (tag == "TIME" || tag == "DURATION") "Goal for a day in minutes, if any" else "Goal for a day, if any", singleLine = true, keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal), icon = Icons.Outlined.Flag); EditLine() }

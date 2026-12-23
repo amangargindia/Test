@@ -169,7 +169,7 @@ internal fun TxDialog(vm: AppViewModel, existing: MoneyTx?, wallets: List<LifeIt
         EditLine()
         EditRow(Icons.Outlined.CalendarToday, "Date", value = LifeLogic.dayLabel(day), onClick = { focus.clearFocus(); open = "day" })
         EditLine()
-        Writing(note, { note = it }, "Note, @ for people", Modifier.padding(start = 4.dp).onFocusChanged { if (it.isFocused) keys = false }, icon = Icons.Outlined.Notes)
+        Writing(note, { note = it }, "Note, @ for people", Modifier.onFocusChanged { if (it.isFocused) keys = false }, icon = Icons.Outlined.Notes)
         if (sum == null) remember(note) { Regex("(?<![\\p{L}\\p{N}])\\d[\\d,]*(?:\\.\\d{1,2})?(?![\\p{L}\\p{N}])").find(note)?.value?.replace(",", "") }?.let { n -> AssistChip(onClick = { amount = n; note = note.replace(Regex("\\s*" + Regex.escape(n) + "\\s*"), " ").trim() }, label = { Text("Use $n as the amount") }, modifier = Modifier.padding(start = 60.dp)) }
         if (existing == null && note.isBlank() && kind != Tx.TRANSFER) {
             // What is paid again and again, one tap each.
@@ -195,7 +195,7 @@ internal fun TxDialog(vm: AppViewModel, existing: MoneyTx?, wallets: List<LifeIt
         EditLine()
         EditRow(if (more) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, if (more) "Less" else "Event, reports", onClick = { more = !more })
         if (more) {
-            Writing(event, { event = it.replace("\n", "") }, "Event or trip, to see what it cost in all", Modifier.padding(start = 4.dp).onFocusChanged { if (it.isFocused) keys = false }, singleLine = true, icon = Icons.Outlined.Luggage)
+            Writing(event, { event = it.replace("\n", "") }, "Event or trip, to see what it cost in all", Modifier.onFocusChanged { if (it.isFocused) keys = false }, singleLine = true, icon = Icons.Outlined.Luggage)
             val tags = remember { all.sortedByDescending { it.day }.map { it.eventTag }.filter { it.isNotBlank() }.distinct().take(5) }
             if (event.isBlank() && tags.isNotEmpty()) FlowRow(Modifier.padding(start = 60.dp, end = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { tags.forEach { t -> AssistChip(onClick = { event = t }, label = { Text(t) }) } }
             EditRow(Icons.Outlined.PieChartOutline, "Leave out of reports", onClick = { excluded = !excluded }) { androidx.compose.material3.Switch(excluded, { excluded = it }) }
@@ -260,7 +260,7 @@ fun CategorySheet(vm: AppViewModel, cats: List<LifeItem>, kind: String, selected
     Sheet(onDismiss) {
         Column {
             Text(title, Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
-            Writing(find, { find = it }, "Find, or name a new one", Modifier.padding(horizontal = 6.dp), singleLine = true, icon = Icons.Outlined.Search)
+            Writing(find, { find = it }, "Find, or name a new one", Modifier.padding(horizontal = 4.dp), singleLine = true, icon = Icons.Outlined.Search)
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
                 val q = find.trim()
                 val top = own.filter { it.ref == null }
@@ -333,7 +333,7 @@ fun PeopleSheet(vm: AppViewModel, chosen: List<String>, onDismiss: () -> Unit, o
     Sheet(onDismiss) {
         Column(Modifier.padding(bottom = 12.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) { Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge); TextButton(onClick = onDismiss) { Text("Done") } }
-            Writing(find, { find = it.replace("\n", "") }, "Find, or type a new name", Modifier.padding(horizontal = 6.dp), singleLine = true, icon = Icons.Outlined.Search)
+            Writing(find, { find = it.replace("\n", "") }, "Find, or type a new name", Modifier.padding(horizontal = 4.dp), singleLine = true, icon = Icons.Outlined.Search)
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 val q = find.trim().removePrefix("@")
                 if (q.length > 1 && people.none { it.title.equals(q, true) }) MoneyRow("Add $q", "New in People", onClick = { val n = q.replaceFirstChar { it.uppercase() }; find = ""; set(if (one) listOf(n) else names + n); vm.run { life.personNamed(n) } }) { AreaDot(Icons.Outlined.PersonAdd, MaterialTheme.colorScheme.primary, 40) }

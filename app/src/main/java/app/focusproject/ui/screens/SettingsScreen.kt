@@ -1,5 +1,12 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.foundation.layout.size
+import app.focusproject.ui.life.Choice
+import app.focusproject.ui.life.ChoiceSheet
+import app.focusproject.ui.life.EditRow
+import app.focusproject.ui.life.FindSheet
+import app.focusproject.ui.life.FoundRow
+import app.focusproject.ui.life.NothingFound
 import app.focusproject.ui.openFirst
 import app.focusproject.ui.life.bytes
 import app.focusproject.data.unlessCancelled
@@ -23,9 +30,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -51,7 +56,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -213,21 +217,10 @@ private fun BackupPart(vm: AppViewModel) {
         }
     }
 
-    if (showRestore) AlertDialog(
-        onDismissRequest = { showRestore = false },
-        title = { Text("Restore a backup") },
-        text = {
-            if (backupsLoading && backups.isEmpty()) Text("Loading backups...") else if (backups.isEmpty()) Text("No backups yet.") else LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                items(backups) { e ->
-                    Column(Modifier.fillMaxWidth().clickable { showRestore = false; pendingRestore = { app.backup.read(e) } }.padding(vertical = 10.dp)) {
-                        Text("${formatDate(e.time)} ${formatTime(e.time)}", style = MaterialTheme.typography.titleSmall)
-                        Text("${BackupManager.label(e.kind)} · ${e.location} · ${bytes(e.size)}", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { showRestore = false }) { Text("Close") } },
-    )
+    if (showRestore) FindSheet("Restore a backup", null, { showRestore = false }) {
+        items(backups) { e -> FoundRow(Icons.Outlined.SettingsBackupRestore, "${formatDate(e.time)} ${formatTime(e.time)}", MaterialTheme.colorScheme.primary, "${BackupManager.label(e.kind)} · ${e.location} · ${bytes(e.size)}") { showRestore = false; pendingRestore = { app.backup.read(e) } } }
+        if (backups.isEmpty()) item { NothingFound(if (backupsLoading) "Looking for backups" else "No backups yet.") }
+    }
     pendingRestore?.let { loader ->
         AlertDialog(
             onDismissRequest = { pendingRestore = null },
@@ -363,26 +356,14 @@ private fun CalendarPart(vm: AppViewModel) {
         }
     }
 
-    if (showCalendars) AlertDialog(
-        onDismissRequest = { showCalendars = false },
-        title = { Text("Choose a calendar") },
-        text = {
-            if (calendars.isEmpty()) Text("No writable calendars found. Add a Google account to the phone first.")
-            else LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                items(calendars) { c ->
-                    Column(Modifier.fillMaxWidth().clickable {
-                        val changed = prefs.calendarId != c.id
-                        prefs.calendarId = c.id; prefs.calendarName = c.name; showCalendars = false
-                        scope.launch { if (changed) app.calendar.resyncAll() }
-                    }.padding(vertical = 10.dp)) {
-                        Text(c.name, style = MaterialTheme.typography.titleSmall)
-                        Text(c.account + if (c.accountType == CalendarSync.GOOGLE) " · Google" else "", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { showCalendars = false }) { Text("Close") } },
-    )
+    if (showCalendars) FindSheet("Choose a calendar", null, { showCalendars = false }) {
+        items(calendars) { c -> FoundRow(if (c.id == prefs.calendarId) Icons.Outlined.EventAvailable else Icons.Outlined.CalendarMonth, c.name, MaterialTheme.colorScheme.primary, c.account + if (c.accountType == CalendarSync.GOOGLE) " · Google" else "") {
+            val changed = prefs.calendarId != c.id
+            prefs.calendarId = c.id; prefs.calendarName = c.name; showCalendars = false
+            scope.launch { if (changed) app.calendar.resyncAll() }
+        } }
+        if (calendars.isEmpty()) item { NothingFound("No writable calendars found. Add a Google account to the phone first.") }
+    }
 }
 
 @Composable
@@ -420,44 +401,16 @@ private fun CoachPart(vm: AppViewModel) {
 
     if (showVoices) {
         val voices = remember { app.speaker.voices() }
-        AlertDialog(
-            onDismissRequest = { showVoices = false },
-            title = { Text("Choose voice") },
-            text = {
-                LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                    item {
-                        Text("Best available", Modifier.fillMaxWidth().clickable { prefs.ttsVoice = null; app.speaker.reload(); showVoices = false }.padding(vertical = 10.dp))
-                    }
-                    items(voices) { v ->
-                        Row(Modifier.fillMaxWidth().clickable {
-                            prefs.ttsVoice = v.name; app.speaker.reload(); app.speaker.say("Hello. This is the selected voice.", force = true)
-                        }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(v.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                                color = if (v.name == prefs.ttsVoice) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                    if (voices.isEmpty()) item { Text("Voices are still loading. Close and try again in a moment.") }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showVoices = false }) { Text("Done") } },
-        )
+        FindSheet("Choose voice", if (voices.size > 12) "Find a voice" else null, { showVoices = false }, action = { TextButton(onClick = { showVoices = false }) { Text("Done") } }) { q ->
+            if (q.isEmpty()) item { EditRow(if (prefs.ttsVoice == null) Icons.Outlined.Check else null, "Best available", tint = MaterialTheme.colorScheme.primary, onClick = { prefs.ttsVoice = null; app.speaker.reload(); showVoices = false }) }
+            // A tap says something in that voice; the sheet stays, so several can be heard.
+            items(voices.filter { q.isEmpty() || it.label.contains(q, true) }) { v -> EditRow(if (v.name == prefs.ttsVoice) Icons.Outlined.Check else null, v.label, tint = MaterialTheme.colorScheme.primary, onClick = { prefs.ttsVoice = v.name; app.speaker.reload(); app.speaker.say("Hello. This is the selected voice.", force = true) }) }
+            if (voices.isEmpty()) item { NothingFound("Voices are still loading. Close and try again in a moment.") }
+        }
     }
     if (showEngines) {
         val engines = remember { app.speaker.engines() }
-        AlertDialog(
-            onDismissRequest = { showEngines = false },
-            title = { Text("Speech engine") },
-            text = {
-                Column {
-                    Text("System default", Modifier.fillMaxWidth().clickable { prefs.ttsEngine = null; prefs.ttsVoice = null; app.speaker.reload(); showEngines = false }.padding(vertical = 10.dp))
-                    engines.forEach { (pkg, label) ->
-                        Text(label, Modifier.fillMaxWidth().clickable { prefs.ttsEngine = pkg; prefs.ttsVoice = null; app.speaker.reload(); showEngines = false }.padding(vertical = 10.dp),
-                            color = if (pkg == prefs.ttsEngine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showEngines = false }) { Text("Close") } },
-        )
+        ChoiceSheet("Speech engine", listOf(Choice("", "System default", icon = Icons.Outlined.PhoneAndroid)) + engines.map { (pkg, label) -> Choice(pkg, label, icon = Icons.Outlined.RecordVoiceOver) }, prefs.ttsEngine.orEmpty(), { showEngines = false }) { prefs.ttsEngine = it.ifEmpty { null }; prefs.ttsVoice = null; app.speaker.reload() }
     }
 }
 

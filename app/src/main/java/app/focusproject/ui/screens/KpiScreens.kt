@@ -1,5 +1,10 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.material3.LinearProgressIndicator
+import app.focusproject.ui.life.BigNumber
+import app.focusproject.ui.life.FormDialog
+import app.focusproject.ui.life.rememberOpenOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,10 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -30,24 +32,14 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Remove
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
-import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -62,7 +54,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -108,8 +99,8 @@ fun KpisScreen(vm: AppViewModel, nav: NavHostController) {
     val habitById by vm.habitById.collectAsStateWithLifecycle()
     val kpis = remember(allKpis, project?.id) { allKpis.filter { it.projectId == project?.id } }
     val habits = remember(habitById, project?.id) { habitById.values.filter { it.projectId == project?.id && it.deletedAt == null }.sortedBy { it.name } }
-    var editing by remember { mutableStateOf<Kpi?>(null) }
-    var adding by remember { mutableStateOf(false) }
+    var editing by rememberOpenOf<Kpi>()
+    var adding by rememberSaveable { mutableStateOf(false) }
     val today = LocalDate.now()
 
     Scaffold(
@@ -144,12 +135,12 @@ fun KpisScreen(vm: AppViewModel, nav: NavHostController) {
             }
         }
     }
-    if (adding && project != null) KpiEditDialog(null, habits, onDismiss = { adding = false }) { name, kind, neg, unit, target, habitId ->
+    if (adding && project != null) KpiForm(null, habits, onDismiss = { adding = false }) { name, kind, neg, unit, target, habitId ->
         adding = false
         vm.run { vm.repo.createKpi(project!!.id, habitId, name, kind, neg, unit, target) }
     }
     editing?.let { k ->
-        KpiEditDialog(k, habits, onDismiss = { editing = null }) { name, _, neg, unit, target, habitId ->
+        KpiForm(k, habits, onDismiss = { editing = null }) { name, _, neg, unit, target, habitId ->
             editing = null
             vm.run { vm.repo.updateKpi(k.copy(name = name, negative = neg, unit = unit, target = target, habitId = habitId)) }
         }
@@ -203,23 +194,15 @@ fun KpiInput(k: Kpi, value: Double?, onSet: (Double?) -> Unit) {
 
 @Composable
 private fun NumberDialog(k: Kpi, value: Double?, onDismiss: () -> Unit, onSet: (Double?) -> Unit) {
-    var text by remember { mutableStateOf(value?.let { KpiStats.format(it) } ?: "") }
-    val parsed = text.replace(',', '.').toDoubleOrNull()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(k.name) },
-        text = {
-            OutlinedTextField(text, { text = it }, singleLine = true, label = { Text(k.unit.ifBlank { "Amount" }) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), isError = text.isNotBlank() && (parsed == null || parsed < 0))
-        },
-        confirmButton = { TextButton(enabled = parsed != null && parsed >= 0, onClick = { onSet(parsed) }) { Text("Save") } },
-        dismissButton = {
-            Row {
-                if (value != null) app.focusproject.ui.DeleteText("the number for this day", KpiStats.format(value), label = "Clear day") { onSet(null) }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-            }
-        },
-    )
+    var text by rememberSaveable { mutableStateOf(value?.let { KpiStats.format(it) } ?: "") }
+    val parsed = text.replace(',', '.').toDoubleOrNull(); val tint = MaterialTheme.colorScheme.primary
+    FormDialog(k.name, canSave = parsed != null && parsed >= 0, onDismiss = onDismiss, onSave = { onSet(parsed) }, icon = Icons.Outlined.Insights,
+        extra = if (value == null) null else ({ app.focusproject.ui.DeleteText("the number for this day", KpiStats.format(value), label = "Clear day") { onSet(null) } })) {
+        BigNumber(text, { text = it }, k.unit, 1.0, tint)
+        Text(KpiStats.goal(k), Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // How far today's number is on the way to its target, or how much of its limit it has used.
+        val most = k.target; if (most != null && most > 0 && parsed != null) LinearProgressIndicator({ (parsed / most).toFloat().coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(vertical = 6.dp), color = if (k.negative && parsed > most) MaterialTheme.colorScheme.error else tint)
+    }
 }
 
 /** The last [n] days as small squares: good, slip, recorded, or empty. */
@@ -239,74 +222,6 @@ private fun LastDays(k: Kpi, entries: List<KpiEntry>, today: LocalDate, n: Int) 
 
 // ======================= Create / edit =======================
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun KpiEditDialog(existing: Kpi?, habits: List<Habit>, presetHabit: String? = null, onDismiss: () -> Unit,
-                  onSave: (name: String, kind: String, negative: Boolean, unit: String, target: Double?, habitId: String?) -> Unit) {
-    var name by remember { mutableStateOf(existing?.name ?: "") }
-    var kind by remember { mutableStateOf(existing?.kind ?: KpiKind.YES_NO) }
-    var negative by remember { mutableStateOf(existing?.negative ?: false) }
-    var unit by remember { mutableStateOf(existing?.unit ?: "") }
-    var targetText by remember { mutableStateOf(existing?.target?.let { KpiStats.format(it) } ?: "") }
-    var habitId by remember { mutableStateOf(existing?.habitId ?: presetHabit) }
-    var habitMenu by remember { mutableStateOf(false) }
-    val target = targetText.replace(',', '.').toDoubleOrNull()
-    val targetOk = targetText.isBlank() || (target != null && target >= 0)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "New KPI" else "Edit KPI") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, placeholder = { Text("Pages read, Phone in bed, Woke up by 7") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
-                Gap(12)
-                if (existing == null) {
-                    Text("Type", style = MaterialTheme.typography.labelLarge)
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        SegmentedButton(kind == KpiKind.YES_NO, { kind = KpiKind.YES_NO }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Yes or no") }
-                        SegmentedButton(kind == KpiKind.NUMBER, { kind = KpiKind.NUMBER }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Number") }
-                    }
-                } else Text(if (kind == KpiKind.YES_NO) "Type: yes or no" else "Type: number", style = MaterialTheme.typography.bodyMedium)
-                Gap(8)
-                Row(Modifier.fillMaxWidth().clickable { negative = !negative }, verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Something to avoid", style = MaterialTheme.typography.bodyLarge)
-                        Text(if (kind == KpiKind.YES_NO) "A \"Yes\" counts as a slip" else "Less is better; the target is a limit",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(negative, { negative = it })
-                }
-                if (kind == KpiKind.NUMBER) {
-                    Gap(8)
-                    OutlinedTextField(unit, { unit = it }, label = { Text("Unit (optional)") }, placeholder = { Text("pages, hours, glasses") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Gap(8)
-                    OutlinedTextField(targetText, { targetText = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                        label = { Text(if (negative) "Daily limit (optional)" else "Daily target (optional)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), isError = !targetOk,
-                        supportingText = { Text(if (negative) "Days at or under the limit are good. Without one, 0 is good." else "Days reaching the target are good. Without one, it is just measured.") })
-                }
-                Gap(8)
-                ExposedDropdownMenuBox(habitMenu, { habitMenu = it }) {
-                    OutlinedTextField(habits.firstOrNull { it.id == habitId }?.name ?: "Whole project (no habit)", {}, readOnly = true,
-                        label = { Text("Habit") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(habitMenu) },
-                        modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable))
-                    ExposedDropdownMenu(habitMenu, { habitMenu = false }) {
-                        DropdownMenuItem(text = { Text("Whole project (no habit)") }, onClick = { habitId = null; habitMenu = false })
-                        habits.forEach { h -> DropdownMenuItem(text = { Text(h.name) }, onClick = { habitId = h.id; habitMenu = false }) }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = name.isNotBlank() && targetOk, onClick = {
-                onSave(name, kind, negative, if (kind == KpiKind.NUMBER) unit else "", if (kind == KpiKind.NUMBER) target else null, habitId)
-            }) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
 // ======================= Detail and statistics =======================
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -318,7 +233,7 @@ fun KpiDetailScreen(vm: AppViewModel, nav: NavHostController, kpiId: String) {
     val k = allKpis.firstOrNull { it.id == kpiId }
     val entries = allEntries[kpiId].orEmpty()
     val byDay = remember(entries) { entries.associateBy { it.day } }
-    var editing by remember { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var dayToEdit by remember { mutableStateOf<LocalDate?>(null) }
     val today = LocalDate.now()
@@ -372,7 +287,7 @@ fun KpiDetailScreen(vm: AppViewModel, nav: NavHostController, kpiId: String) {
     }
     if (k != null && editing) {
         val habits = habitById.values.filter { it.projectId == k.projectId && it.deletedAt == null }.sortedBy { it.name }
-        KpiEditDialog(k, habits, onDismiss = { editing = false }) { name, _, neg, unit, target, habitId ->
+        KpiForm(k, habits, onDismiss = { editing = false }) { name, _, neg, unit, target, habitId ->
             editing = false
             vm.run { vm.repo.updateKpi(k.copy(name = name, negative = neg, unit = unit, target = target, habitId = habitId)) }
         }
@@ -383,12 +298,9 @@ fun KpiDetailScreen(vm: AppViewModel, nav: NavHostController, kpiId: String) {
         nav.backOrHome()
     }
     if (k != null) dayToEdit?.let { date ->
-        AlertDialog(
-            onDismissRequest = { dayToEdit = null },
-            title = { Text(date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))) },
-            text = { KpiInput(k, byDay[date.toEpochDay()]?.value) { v -> vm.run { vm.repo.recordKpi(k.id, date, v) } } },
-            confirmButton = { TextButton(onClick = { dayToEdit = null }) { Text("Done") } },
-        )
+        FormDialog(date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)), confirm = "Done", cancel = null, writes = false, onDismiss = { dayToEdit = null }, onSave = { dayToEdit = null }) {
+            Text(k.name, style = MaterialTheme.typography.titleSmall); KpiInput(k, byDay[date.toEpochDay()]?.value) { v -> vm.run { vm.repo.recordKpi(k.id, date, v) } }
+        }
     }
 }
 
@@ -561,24 +473,15 @@ fun HabitKpiButton(vm: AppViewModel, habitId: String, habitName: String) {
             contentColor = if (all) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer)) {
         Icon(if (all) Icons.Outlined.CheckCircle else Icons.Outlined.Insights, "Record KPIs of $habitName: $done of ${kpis.size} today", Modifier.size(16.dp))
     }
-    if (open) AlertDialog(
-        onDismissRequest = { open = false },
-        icon = { Icon(Icons.Outlined.Insights, null) },
-        title = { Text("$habitName today") },
-        text = {
-            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                kpis.forEach { k ->
-                    Text(k.name, style = MaterialTheme.typography.titleSmall)
-                    Text(KpiStats.goal(k), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    KpiInput(k, entries[k.id].orEmpty().firstOrNull { it.day == today.toEpochDay() }?.value) { v ->
-                        vm.run { vm.repo.recordKpi(k.id, today, v) }
-                    }
-                    Gap(12)
-                }
+    if (open) FormDialog("$habitName today", confirm = "Done", cancel = null, writes = false, icon = Icons.Outlined.Insights, onDismiss = { open = false }, onSave = { open = false }) {
+        kpis.forEach { k ->
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Text(k.name, style = MaterialTheme.typography.titleSmall)
+                Text(KpiStats.goal(k), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                KpiInput(k, entries[k.id].orEmpty().firstOrNull { it.day == today.toEpochDay() }?.value) { v -> vm.run { vm.repo.recordKpi(k.id, today, v) } }
             }
-        },
-        confirmButton = { TextButton(onClick = { open = false }) { Text("Done") } },
-    )
+        }
+    }
 }
 
 /** The habit page's KPI section: its KPIs with today's input, and a way to add one. */
@@ -589,7 +492,7 @@ fun HabitKpiSection(vm: AppViewModel, nav: NavHostController, habitId: String) {
     val habitById by vm.habitById.collectAsStateWithLifecycle()
     val habit = habitById[habitId] ?: return
     val kpis = remember(allKpis, habitId) { allKpis.filter { it.habitId == habitId } }
-    var adding by remember { mutableStateOf(false) }
+    var adding by rememberSaveable { mutableStateOf(false) }
     val today = LocalDate.now()
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -600,7 +503,7 @@ fun HabitKpiSection(vm: AppViewModel, nav: NavHostController, habitId: String) {
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         kpis.forEach { k -> KpiRow(vm, k, entries[k.id].orEmpty(), today, onOpen = { nav.navigate("kpi/${k.id}") }) }
     }
-    if (adding) KpiEditDialog(null, listOf(habit), presetHabit = habitId, onDismiss = { adding = false }) { name, kind, neg, unit, target, hid ->
+    if (adding) KpiForm(null, listOf(habit), presetHabit = habitId, onDismiss = { adding = false }) { name, kind, neg, unit, target, hid ->
         adding = false
         vm.run { vm.repo.createKpi(habit.projectId, hid ?: habitId, name, kind, neg, unit, target) }
     }

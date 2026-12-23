@@ -1,5 +1,9 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.focusproject.ui.life.Editor
+import app.focusproject.ui.life.Part
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -34,7 +38,6 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.History
@@ -89,11 +92,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import app.focusproject.ai.AiClient
-import app.focusproject.ai.AiProvider
 import app.focusproject.ai.AiProviders
 import app.focusproject.ai.Assistant
 import app.focusproject.ai.AssistantMode
-import app.focusproject.data.AssistantAction
 import app.focusproject.study.AiChat
 import app.focusproject.study.AiSettings
 import app.focusproject.ui.AppViewModel
@@ -114,6 +115,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.text.DateFormat
 import java.time.LocalDate
 import java.util.Date
+import androidx.compose.foundation.border
 
 private val suggestions = listOf(
     "Check in on my day" to Assistant.CHECK_IN,
@@ -135,22 +137,18 @@ fun AssistantScreen(vm: AppViewModel, nav: NavHostController, chatId: String? = 
     }) { pad -> AssistantBody(vm, Modifier.padding(pad)) { nav.navigate(it) } }
 }
 
-/** The assistant as a pop-up sheet over any screen: open and close it whenever you like; the chat stays. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** The assistant as a sheet over any screen: open and close it whenever you like; the chat and what was being typed stay. */
 @Composable
-fun AssistantSheet(vm: AppViewModel, nav: NavHostController, onClose: () -> Unit) {
-    val state = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, sheetState = state) {
-        val go: (String) -> Unit = { onClose(); nav.navigate(it) }
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f)) {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary); HGap(8)
-                Text("Assistant", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                AssistantActions(vm, go)
-                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close") }
-            }
-            AssistantBody(vm, Modifier.weight(1f), go)
+fun AssistantSheet(vm: AppViewModel, nav: NavHostController, onClose: () -> Unit) = app.focusproject.ui.Sheet(onClose) {
+    val go: (String) -> Unit = { onClose(); nav.navigate(it) }
+    Column(Modifier.fillMaxWidth().fillMaxHeight(0.94f)) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary); HGap(8)
+            Text("Assistant", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            AssistantActions(vm, go)
+            IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Close") }
         }
+        AssistantBody(vm, Modifier.weight(1f), go)
     }
 }
 
@@ -193,7 +191,7 @@ private fun AssistantBody(vm: AppViewModel, modifier: Modifier, go: (String) -> 
     val prefs = session.assistant.prefs
     var hasKey by remember { mutableStateOf(settings.key.isNotBlank()) }
     var askKey by remember { mutableStateOf(!hasKey) }
-    var input by remember { mutableStateOf("") }
+    var input by rememberSaveable { mutableStateOf(session.draft) }; androidx.compose.runtime.SideEffect { session.draft = input }
     val list = rememberLazyListState()
 
     LaunchedEffect(hasKey) {
@@ -372,69 +370,54 @@ private fun Modifier.clip8() = this.clip(RoundedCornerShape(8.dp))
  * Asks for an AI key, suggesting free services and how to get a key from each. [onSaved] runs once a key
  * has been checked against the service and saved.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AiKeyDialog(settings: AiSettings, onDismiss: () -> Unit, onSaved: () -> Unit) {
-    val ctx = LocalContext.current
+    val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val c = MaterialTheme.colorScheme
     var provider by remember { mutableStateOf(AiProviders.of(settings.baseUrl).takeIf { settings.key.isNotBlank() } ?: AiProviders.GEMINI) }
-    var key by remember { mutableStateOf("") }
-    var testing by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    AlertDialog(
-        onDismissRequest = { if (!testing) onDismiss() },
-        icon = { Icon(Icons.Outlined.AutoAwesome, null) },
-        title = { Text("Connect an AI") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("The assistant needs an AI key (a password for an AI service). You can get one for free in about two minutes. Pick a service:",
-                    style = MaterialTheme.typography.bodyMedium)
-                Gap(8)
-                AiProviders.all.forEach { p ->
-                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { provider = p },
-                        colors = CardDefaults.cardColors(containerColor = if (p == provider) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
-                        Column(Modifier.padding(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                RadioButton(p == provider, { provider = p })
-                                Text(p.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                                Text(if (p.free) "Free" else "Paid", style = MaterialTheme.typography.labelMedium,
-                                    color = if (p.free) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            if (p == provider) {
-                                Text(p.steps, style = MaterialTheme.typography.bodySmall)
-                                TextButton(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(p.keyPage))) } }) {
-                                    Icon(Icons.Outlined.OpenInNew, null, Modifier.size(16.dp)); HGap(6); Text(if (p.free) "Get a free key" else "Get a key")
-                                }
-                            }
-                        }
-                    }
-                }
-                Gap(8)
-                androidx.compose.material3.OutlinedTextField(key, { key = it; problem = null }, Modifier.fillMaxWidth(), label = { Text("Paste the key here") }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-                Text("Kept on this phone only, never in backups. Each person (for example a friend using the same app) uses their own key.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                problem?.let { Gap(6); Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    var key by remember { mutableStateOf("") } // a secret: not kept with the window
+    var testing by remember { mutableStateOf(false) }; var problem by remember { mutableStateOf<String?>(null) }
+    fun check() {
+        testing = true; problem = null
+        val old = Triple(settings.baseUrl, settings.model, settings.key)
+        settings.baseUrl = provider.baseUrl; settings.model = provider.model; settings.key = key.trim()
+        scope.launch {
+            val err = runCatching { AiChat(settings).complete("Reply with the word OK.", "Test", json = false) }.unlessCancelled().exceptionOrNull()
+            testing = false
+            if (err == null) onSaved()
+            else {
+                settings.baseUrl = old.first; settings.model = old.second; settings.key = old.third
+                problem = "That did not work: ${err.message}"
             }
-        },
-        confirmButton = {
-            TextButton(enabled = key.isNotBlank() && !testing, onClick = {
-                testing = true; problem = null
-                val old = Triple(settings.baseUrl, settings.model, settings.key)
-                settings.baseUrl = provider.baseUrl; settings.model = provider.model; settings.key = key
-                scope.launch {
-                    val err = runCatching { AiChat(settings).complete("Reply with the word OK.", "Test", json = false) }.unlessCancelled().exceptionOrNull()
-                    testing = false
-                    if (err == null) onSaved()
-                    else {
-                        settings.baseUrl = old.first; settings.model = old.second; settings.key = old.third
-                        problem = "That did not work: ${err.message}"
-                    }
+        }
+    }
+    Editor("Connect an AI", { if (!testing) onDismiss() }, ::check, canSave = key.isNotBlank() && !testing, confirm = if (testing) "Checking" else "Save and check", state = key) {
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            app.focusproject.ui.life.AreaDot(Icons.Outlined.AutoAwesome, c.primary, 52); HGap(14)
+            Text("The AI needs a key, a kind of password for an AI service. You can get one for free in about two minutes.", style = MaterialTheme.typography.bodyMedium)
+        }
+        Part("1. Pick a service")
+        AiProviders.all.forEach { p -> val on = p == provider
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(20.dp)).background(if (on) c.primary.copy(alpha = 0.14f) else c.surfaceContainerLow).border(if (on) 2.dp else 0.dp, if (on) c.primary else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(20.dp)).selectable(on, enabled = !testing, role = androidx.compose.ui.semantics.Role.RadioButton) { provider = p; problem = null }.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(p.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f)); Text(if (p.free) "Free" else "Paid", style = MaterialTheme.typography.labelLarge)
+                    if (on) { HGap(8); Icon(Icons.Outlined.CheckCircle, "Chosen", Modifier.size(20.dp), tint = c.primary) }
                 }
-            }) { Text(if (testing) "Checking" else "Save and check") }
-        },
-        dismissButton = { TextButton(enabled = !testing, onClick = onDismiss) { Text("Later") } },
-    )
+                if (on) {
+                    Gap(6); Text(p.steps, style = MaterialTheme.typography.bodyMedium); Gap(8)
+                    Button(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(p.keyPage))) } }) { Icon(Icons.Outlined.OpenInNew, null, Modifier.size(16.dp)); HGap(8); Text(if (p.free) "Get a free key" else "Get a key") }
+                }
+            }
+        }
+        Part("2. Paste the key")
+        androidx.compose.material3.OutlinedTextField(key, { key = it; problem = null }, Modifier.fillMaxWidth().padding(horizontal = 20.dp), label = { Text("Paste the key here") }, singleLine = true, enabled = !testing,
+            visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), leadingIcon = { Icon(Icons.Outlined.Key, null) }, isError = problem != null,
+            trailingIcon = if (key.isNotEmpty()) null else ({ TextButton(onClick = { ctx.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.let { key = it.toString().trim() } }) { Text("Paste") } }))
+        if (testing) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp))
+        problem?.let { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = c.error) }
+        Text("Kept on this phone only, never in backups. Each person (for example a friend using the same app) uses their own key.", Modifier.padding(horizontal = 20.dp, vertical = 10.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        TextButton(enabled = !testing, onClick = onDismiss, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Later") }
+        Gap(24)
+    }
 }
 
 /** Service, key, model, how freely it may act, the daily check-in and what it remembers. */

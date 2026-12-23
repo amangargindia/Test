@@ -136,13 +136,23 @@ private fun wantsPeople(enabled: Boolean, readOnly: Boolean, keyboard: KeyboardO
     enabled && !readOnly && transform == VisualTransformation.None && keyboard.keyboardType !in setOf(KeyboardType.Number, KeyboardType.Decimal,
         KeyboardType.Phone, KeyboardType.Password, KeyboardType.NumberPassword, KeyboardType.Uri, KeyboardType.Email)
 
+/** Tells the sheet this box is in whether it still holds what it began with: a sheet that was written in asks before it goes. */
+@Composable
+internal fun notes(value: String): (String) -> Unit {
+    val typed = LocalTyped.current ?: return {}
+    val first = androidx.compose.runtime.saveable.rememberSaveable { value }
+    val box = remember { Any().also { if (value != first) typed.note(it, true) } } // back with its window, with what was typed before
+    return { typed.note(box, it != first) }
+}
+
 /** Keeps the cursor for a box whose value is a plain String, the way Material's own String version does. */
 @Composable
 private fun cursorFor(value: String, onValueChange: (String) -> Unit): Pair<TextFieldValue, (TextFieldValue) -> Unit> {
     var state by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     // Text put in from outside (a template, dictation) leaves the cursor at its end.
     val shown = if (state.text == value) state else TextFieldValue(value, TextRange(value.length))
-    return shown to { x -> val v = wholeLinks(shown, x); val changed = v.text != value; state = v; if (changed) onValueChange(v.text) }
+    val note = notes(value)
+    return shown to { x -> val v = wholeLinks(shown, x); val changed = v.text != value; state = v; if (changed) { note(v.text); onValueChange(v.text) } }
 }
 
 @Composable
@@ -179,9 +189,10 @@ fun OutlinedTextField(
     shape: Shape = OutlinedTextFieldDefaults.shape, colors: TextFieldColors = OutlinedTextFieldDefaults.colors(), voice: Boolean = true,
 ) {
     val current by rememberUpdatedState(value)
-    val change by rememberUpdatedState(onValueChange)
-    val m = mentions(value, wantsPeople(enabled, readOnly, keyboardOptions, visualTransformation), visualTransformation, supportingText, onValueChange)
-    androidx.compose.material3.OutlinedTextField(value, { onValueChange(wholeLinks(value, it)) }, modifier, enabled, readOnly, textStyle, label, placeholder, leadingIcon,
+    val note = notes(value.text); val onField = { v: TextFieldValue -> note(v.text); onValueChange(v) }
+    val change by rememberUpdatedState(onField)
+    val m = mentions(value, wantsPeople(enabled, readOnly, keyboardOptions, visualTransformation), visualTransformation, supportingText, onField)
+    androidx.compose.material3.OutlinedTextField(value, { onField(wholeLinks(value, it)) }, modifier, enabled, readOnly, textStyle, label, placeholder, leadingIcon,
         withMic(wantsVoice(voice, enabled, readOnly, keyboardOptions, visualTransformation), trailingIcon) { p ->
             val (t, c) = insertPhrase(current.text, current.selection.end.coerceIn(0, current.text.length), p); change(TextFieldValue(t, TextRange(c)))
         },
@@ -222,9 +233,10 @@ fun TextField(
     shape: Shape = TextFieldDefaults.shape, colors: TextFieldColors = TextFieldDefaults.colors(), voice: Boolean = true,
 ) {
     val current by rememberUpdatedState(value)
-    val change by rememberUpdatedState(onValueChange)
-    val m = mentions(value, wantsPeople(enabled, readOnly, keyboardOptions, visualTransformation), visualTransformation, supportingText, onValueChange)
-    androidx.compose.material3.TextField(value, { onValueChange(wholeLinks(value, it)) }, modifier, enabled, readOnly, textStyle, label, placeholder, leadingIcon,
+    val note = notes(value.text); val onField = { v: TextFieldValue -> note(v.text); onValueChange(v) }
+    val change by rememberUpdatedState(onField)
+    val m = mentions(value, wantsPeople(enabled, readOnly, keyboardOptions, visualTransformation), visualTransformation, supportingText, onField)
+    androidx.compose.material3.TextField(value, { onField(wholeLinks(value, it)) }, modifier, enabled, readOnly, textStyle, label, placeholder, leadingIcon,
         withMic(wantsVoice(voice, enabled, readOnly, keyboardOptions, visualTransformation), trailingIcon) { p ->
             val (t, c) = insertPhrase(current.text, current.selection.end.coerceIn(0, current.text.length), p); change(TextFieldValue(t, TextRange(c)))
         },

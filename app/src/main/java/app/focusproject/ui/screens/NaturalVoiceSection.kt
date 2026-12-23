@@ -1,19 +1,19 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.material.icons.outlined.Check
+import app.focusproject.ui.life.EditRow
+import app.focusproject.ui.life.FindSheet
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -116,23 +116,12 @@ fun NaturalVoiceSection(app: FocusApp) {
     }
 
     pickSpeaker?.let { v ->
-        AlertDialog(
-            onDismissRequest = { pickSpeaker = null },
-            title = { Text("Who speaks") },
-            text = {
-                LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                    items(v.speakers) { p ->
-                        Row(Modifier.fillMaxWidth().clickable {
-                            prefs.naturalSpeaker = p.id; app.speaker.reload()
-                            app.speaker.say(if (p.lang == "hi") "नमस्ते, चलिए पढ़ाई शुरू करते हैं।" else "Hi, I'm ${p.name.substringBefore(',')}. Let's get to work.", force = true)
-                        }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(prefs.naturalSpeaker == p.id, onClick = null)
-                            Text(p.name, Modifier.padding(start = 8.dp))
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { pickSpeaker = null }) { Text("Done") } },
-        )
+        // A tap lets the voice say something; the sheet stays, so several can be heard.
+        FindSheet("Who speaks", if (v.speakers.size > 12) "Find a voice" else null, { pickSpeaker = null }, action = { TextButton(onClick = { pickSpeaker = null }) { Text("Done") } }) { q ->
+            items(v.speakers.filter { q.isEmpty() || it.name.contains(q, true) }) { p -> EditRow(if (prefs.naturalSpeaker == p.id) Icons.Outlined.Check else null, p.name, tint = MaterialTheme.colorScheme.primary, onClick = {
+                prefs.naturalSpeaker = p.id; app.speaker.reload()
+                app.speaker.say(if (p.lang == "hi") "नमस्ते, चलिए पढ़ाई शुरू करते हैं।" else "Hi, I'm ${p.name.substringBefore(',')}. Let's get to work.", force = true)
+            }) }
+        }
     }
 }

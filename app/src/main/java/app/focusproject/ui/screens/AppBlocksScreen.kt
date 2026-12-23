@@ -1,5 +1,8 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.material.icons.outlined.MoreTime
+import app.focusproject.ui.life.Choice
+import app.focusproject.ui.life.ChoiceSheet
 import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +30,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -207,17 +209,6 @@ fun AppBlocksScreen(vm: AppViewModel, nav: NavHostController) {
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
     )
     extending?.let { pkg ->
-        AlertDialog(
-            onDismissRequest = { extending = null },
-            title = { Text("Extend ${label(pkg)}") },
-            text = {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("1 hour" to 1L, "1 day" to 24L, "3 days" to 72L, "1 week" to 168L).forEach { (l, h) ->
-                        OutlinedButton(onClick = { LockControl.extendBlock(ctx, pkg, h * 3_600_000); extending = null; vm.toast("Extended") }) { Text("+$l") }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { extending = null }) { Text("Close") } },
-        )
+        ChoiceSheet("Extend ${label(pkg)}", listOf("1 hour" to 1L, "1 day" to 24L, "3 days" to 72L, "1 week" to 168L).map { (l, h) -> Choice("$h", "$l longer", icon = Icons.Outlined.MoreTime) }, null, { extending = null }) { h -> LockControl.extendBlock(ctx, pkg, h.toLong() * 3_600_000); vm.toast("Extended") }
     }
 }

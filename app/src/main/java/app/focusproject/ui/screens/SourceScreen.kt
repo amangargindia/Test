@@ -1,5 +1,6 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -77,11 +78,11 @@ fun SourceScreen(vm: AppViewModel, nav: NavHostController, id: String) {
     val allMistakes by vm.mistakes.collectAsStateWithLifecycle()
     val allNotes by remember { vm.repo.dao.observeAllNotes() }.collectAsState(emptyList())
     val s = sources.firstOrNull { it.id == id }
-    var editing by remember { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var pickNote by remember { mutableStateOf(false) }
     var pickMistake by remember { mutableStateOf(false) }
-    var newMistake by remember { mutableStateOf(false) }
+    var newMistake by rememberSaveable { mutableStateOf(false) }
     val mine = links.filter { it.sourceId == id }
     val notes = mine.filter { it.targetType == SourceTarget.NOTE }.mapNotNull { l -> allNotes.firstOrNull { it.id == l.targetId && it.deletedAt == null } }
     val mistakes = mine.filter { it.targetType == SourceTarget.MISTAKE }.mapNotNull { l -> allMistakes.firstOrNull { it.id == l.targetId && it.deletedAt == null } }
@@ -157,17 +158,17 @@ fun SourceScreen(vm: AppViewModel, nav: NavHostController, id: String) {
             }
         }
     }
-    if (s != null && editing) SourceDialog(vm, s, s.projectId) { editing = false }
+    if (s != null && editing) SourceForm(vm, s, s.projectId) { editing = false }
     if (s != null && deleting) ConfirmDelete(s.title, null, onDismiss = { deleting = false }) {
         deleting = false; vm.run { vm.repo.deleteSource(id) }; nav.popBackStack()
     }
-    if (pickNote) NotePickerDialog(allNotes.filter { it.deletedAt == null && notes.none { n -> n.id == it.id } }, "Attach a note", { pickNote = false }) { n ->
+    if (pickNote) NotePicker(allNotes.filter { it.deletedAt == null && notes.none { n -> n.id == it.id } }, "Attach a note", { pickNote = false }) { n ->
         pickNote = false; vm.run { vm.repo.linkSource(id, SourceTarget.NOTE, n.id) }
     }
-    if (pickMistake) MistakePickerDialog(vm, "Attach a mistake", onDismiss = { pickMistake = false }) { m ->
+    if (pickMistake) MistakePicker(vm, "Attach a mistake", onDismiss = { pickMistake = false }) { m ->
         pickMistake = false; vm.run { vm.repo.linkSource(id, SourceTarget.MISTAKE, m.id) }
     }
-    if (s != null && newMistake) MistakeDialog(vm, null, s.projectId) { mid ->
+    if (s != null && newMistake) MistakeForm(vm, null, s.projectId) { mid ->
         newMistake = false; if (mid != null) vm.run { vm.repo.linkSource(id, SourceTarget.MISTAKE, mid) }
     }
 }

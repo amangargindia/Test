@@ -1,12 +1,13 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.material.icons.outlined.MoreTime
+import app.focusproject.ui.life.FormDialog
 import app.focusproject.ui.openFirst
 import app.focusproject.ui.SteadyActivity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -377,20 +378,11 @@ fun LockBanner(modifier: Modifier = Modifier) {
     }
     if (extending) {
         var add by remember { mutableIntStateOf(15) }
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { extending = false },
-            title = { Text("Make the lock longer") },
-            text = {
-                Column {
-                    Text("Add $add min. The lock then ends at ${endTime(lock.remainingMs() + add * 60_000L)}.")
-                    Slider(add.toFloat(), { add = (it / 5).toInt().coerceAtLeast(1) * 5 }, valueRange = 5f..240f, steps = 46)
-                    Text("A lock can be made longer, never shorter (at most 24 hours in all).",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            },
-            confirmButton = { TextButton(onClick = { LockControl.extend(ctx, add); extending = false }) { Text("Extend") } },
-            dismissButton = { TextButton(onClick = { extending = false }) { Text("Cancel") } },
-        )
+        FormDialog("Make the lock longer", confirm = "Extend", writes = false, icon = Icons.Outlined.MoreTime, onDismiss = { extending = false }, onSave = { LockControl.extend(ctx, add); extending = false }) {
+            Text("$add min more", style = MaterialTheme.typography.headlineSmall); Text("The lock then ends at ${endTime(lock.remainingMs() + add * 60_000L)}.")
+            Slider(add.toFloat(), { add = (it / 5).toInt().coerceAtLeast(1) * 5 }, valueRange = 5f..240f, steps = 46)
+            Text("A lock can be made longer, never shorter (at most 24 hours in all).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

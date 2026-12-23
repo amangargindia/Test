@@ -89,6 +89,7 @@ class AppFlowTest {
         click("Create project")
         waitDb { dao.activeProject() != null }
         click("Finish")
+        waitText("Connect an AI"); click("Later")
         waitText("Board exams")
 
         // ---------- several projects: add one from the Home drop-down, switch back ----------
