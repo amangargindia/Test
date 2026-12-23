@@ -150,3 +150,10 @@
 ## Life and Russian projects
 - Planned, not started: see `LIFE_PROJECT.md` (journal, documents and passwords, money, calendar, habits with war mode,
   reports, send to Kindle, search) and `RUSSIAN_PROJECT.md` (Rus Reader as its own project).
+
+## Book metadata by AI, book mentions, and the finishing date
+- Look up a book's details (author, year, pages, cover, genre) with AI from its title, for books added in Life.
+- Book mentions on a book's page, the same way people mentions work: a book is mentioned with `@` in any journal entry,
+  note or quote and its page lists them.
+- Choose the date a book was finished, not only that it is read.
+- Not started.
