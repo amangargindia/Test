@@ -201,6 +201,8 @@ fun TimerScreen(vm: AppViewModel, nav: NavHostController, activity: MainActivity
     if (s == null) {
         // The session ended (here or from the notification): go to its review, or home.
         LaunchedEffect(Unit) {
+            // Opened by a tap on the notification, this page can be there before the session has been read; it comes in a moment.
+            while (vm.repo.dao.runningSession() != null) kotlinx.coroutines.delay(200)
             val u = vm.repo.dao.observeUnreviewedSession().first()
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
                 if (u != null && vm.autoOpenedReviews.add(u.id)) nav.navigate(Routes.review(u.id)) { popUpTo(Routes.HOME) }

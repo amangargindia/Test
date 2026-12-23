@@ -51,6 +51,8 @@ class OverlayHost {
     }
     internal val pages = mutableStateListOf<Page>()
     val covered get() = pages.any { it.open && !it.sheet }
+    /** A form or a sheet is open, perhaps half written. */
+    val busy get() = pages.any { it.open }
 }
 val LocalOverlay = staticCompositionLocalOf<OverlayHost?> { null }
 

@@ -2,6 +2,8 @@ package app.focusproject.ui.life
 
 import app.focusproject.ui.NO_PAGE
 import app.focusproject.ui.openPage
+import app.focusproject.ui.shows
+import app.focusproject.ui.LocalOverlay
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.map
 import androidx.compose.ui.graphics.graphicsLayer
@@ -42,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -93,6 +96,8 @@ private fun LifeRoot(vm: AppViewModel, nav: NavHostController, open: AppViewMode
     val motion = Motion(LocalMotion.current)
     // Written after the first composition; a rotation must not open the page again.
     var done by rememberSaveable { mutableLongStateOf(0L) }
+    // Whether a form is open here, perhaps half written; still known when Life was put away with it and is opened again.
+    val overlay = LocalOverlay.current; var form by rememberSaveable { mutableStateOf(false) }; val unfinished = form
     CompositionLocalProvider(LocalCloseLife provides { vm.closeLife() }) {
         Surface(Modifier.fillMaxSize()) {
             BackHandler { vm.closeLife() }
@@ -138,8 +143,11 @@ private fun LifeRoot(vm: AppViewModel, nav: NavHostController, open: AppViewMode
                         done = open.nonce
                         // No address: just come back to where it was.
                         if (open.route.isBlank()) return@LaunchedEffect
-                        if (bar.any { it.route == open.route.substringBefore('?') }) nav.toArea(open.route) else if (!nav.openPage(open.route)) vm.toast(NO_PAGE)
+                        // A tap on a widget does not throw away what is half written: the form that is asked for is open already, or its page stays underneath.
+                        if (unfinished && (open.route == "life" || nav.shows(open.route))) return@LaunchedEffect
+                        if (bar.any { it.route == open.route.substringBefore('?') }) nav.toArea(open.route, unfinished) else if (!nav.openPage(open.route, unfinished)) vm.toast(NO_PAGE)
                     }
+                    LaunchedEffect(overlay) { snapshotFlow { overlay?.busy == true }.collect { form = it } }
                     // Not where writing or the hours of a day fill the page from edge to edge: it would sit on the words.
                     if (route != null && listOf("life/ask", "life/calendar", "life/entry", "life/day", "life/photos").none { route.startsWith(it) }) AiButton(vm, Modifier.align(Alignment.CenterStart), edge = true)
                 }
@@ -152,10 +160,10 @@ private fun androidx.navigation.NavBackStackEntry.arg(name: String): String = ar
 
 private fun day(s: String?): Long = s?.toLongOrNull() ?: LifeLogic.today()
 
-/** Opens one of the main areas: each keeps its own place, and Back from it goes to the Life home page. */
-internal fun NavHostController.toArea(route: String) {
+/** Opens one of the main areas: each keeps its own place, and Back from it goes to the Life home page, or with [keep] to the page in front now. */
+internal fun NavHostController.toArea(route: String, keep: Boolean = false) {
     if (route == "life") { popBackStack("life", inclusive = false); return }
     // A page asked for by name (a tab, an add form) must open on that page, not where the area was left.
     val exact = '?' in route
-    navigate(route) { popUpTo(graph.findStartDestination().id) { saveState = !exact }; launchSingleTop = !exact; restoreState = !exact }
+    navigate(route) { if (!exact || !keep) popUpTo(graph.findStartDestination().id) { saveState = !exact }; launchSingleTop = !exact; restoreState = !exact }
 }

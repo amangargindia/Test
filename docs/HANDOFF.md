@@ -72,7 +72,7 @@ Other facts:
    m=re.search(r'tests=\"(\d+)\".*?failures=\"(\d+)\".*?errors=\"(\d+)\"',open(x).read());t+=int(m[1]);f+=int(m[2]);e+=int(m[3])
   print(t,f,e)"
   ```
-  At 1.31.0 the counts were 321 tests, 0 failures, 0 errors.
+  At 1.31.0 the counts were 325 tests, 0 failures, 0 errors.
 - **APK:** `app/build/outputs/apk/release/app-release.apk`. It is signed with the fixed key in `app/signing/`, so
   updates install over older versions.
 - **CI:** `.github/workflows/android.yml` runs the tests and the release build on every push.
@@ -162,7 +162,7 @@ it is a real Android 11. `tools/emulator.sh` downloads, starts and calms one. Th
 | Background work | `power/`: `Housekeeping.kt` (the one job; it steps aside while Focus is on the screen), `Changes.kt` (what changed since), `Awake.kt` (screen on or off, and `calm()`: the first page is drawn), `WorkLog.kt` (what the Battery page shows) |
 | Backups | `backup/BackupManager.kt`: `focus-<time>-<kind>.json.gz`, in the app and in the user's folder (before 1.31 plain `.json`; both are read). `backup/DriveSync.kt`: Google Drive |
 | A damaged database | `data/Damage.kt`: the file is kept in `files/damaged/`, Focus starts again with the recovery page. Never let Android delete it (its default) |
-| Opening a page | `NavHostController.openPage(address)` for anything that comes from outside; `vm.openLife(...)` for Life |
+| Opening a page | `NavHostController.openPage(address)` for anything that comes from outside; `vm.openLife(...)` for Life. An address that begins something, or a page about a day, belongs in `remade` (`AppRoot.kt`), or a tap finds the old page again; a page with an open form always stays underneath (`OutsideTest`) |
 | Timer | `timer/` and the floating bubble in `bubble/` |
 | Kindle sync | `cloud/` (`StackDoc.kt`, `CloudSync.kt`), rules in `docs/SYNC.md` |
 | Tests | `app/src/test/java/app/focusproject/`, Robolectric |

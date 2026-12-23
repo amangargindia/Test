@@ -60,6 +60,11 @@ Day, week, month or year. The PDF is A4, with nothing cut across pages, also on 
 - A photo taken with the camera could take the place of the one before it, if that one was still being read.
 - A page shared from Drive or another cloud held Focus still until it had arrived.
 - A very large page attached to flashcards was read whole into memory.
+- **What you wrote in the journal could land on the wrong day.** The journal button on the widget and on the round ball went back to the page that was still open: from the evening before, or moved to another day by hand. It always opens today now.
+- A tap on a widget or on the timer's notification seemed to do nothing when Life was open over that very page. Life makes room for it now.
+- A half-written payment, plan or quote was thrown away by a tap on "+" on a widget or on "Add transaction" in the balance notification. It is still there now.
+- "Speak", "Note", "Voice note" and "Study" on a widget did nothing when their page was still open from the last time. They begin anew each time.
+- After a link in Life to the page that lay under it, Back from the next page opened Life out of nowhere.
 - **Half-written things vanished.** Dark mode at sunset, turning the phone, split screen or a larger font built the window again, and an open plan, payment, quote or book was gone. It stays now, also when Android closes Focus while the camera or another app is in front.
 - **Open over midnight, Focus could go on showing yesterday,** and a habit, a mood or a check-in tapped then was saved for the day before. Everything on the screen follows the date now. A page left on today, or on this month, moves to the new one; what you were writing stays.
 - After such a rebuild, the page a widget or notification had once asked for opened again.
@@ -90,4 +95,4 @@ Day, week, month or year. The PDF is A4, with nothing cut across pages, also on 
 - Video is made smaller by the phone's own encoder; how long it takes depends on the phone.
 
 ## Tests
-`V131Test`, `BatteryTest`, `DamagedTest`, `NextDayTest`, `SearchTest`, `WordsTest`, `LifeStoreTest`, `TextTest`, `ReportTest`, `PeopleTest`, `StudyFormsTest` and `LifeFormsTest` are new. `DeviceTest` runs on a real Android and covers what a simulator cannot: the PDF, and smaller photos, recordings and videos. How to run each is in `HANDOFF.md`.
+`V131Test`, `BatteryTest`, `DamagedTest`, `NextDayTest`, `SearchTest`, `WordsTest`, `LifeStoreTest`, `TextTest`, `ReportTest`, `PeopleTest`, `OutsideTest`, `StudyFormsTest` and `LifeFormsTest` are new. `DeviceTest` runs on a real Android and covers what a simulator cannot: the PDF, and smaller photos, recordings and videos. How to run each is in `HANDOFF.md`.
