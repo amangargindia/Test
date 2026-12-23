@@ -36,7 +36,7 @@ Also:
 - The app is 38 MB, down from 49.
 - Backups are packed: about a tenth of the size. Focus keeps up to 90 copies of itself, and with three years of data that was more than 2 GB. The old copies are packed too, a few at a time, each compared with the original before that goes. Versions before 1.31 cannot read them.
 - With three years of made-up data (9,000 logs, 6,000 payments, 2,500 photos), today's facts take 30 ms instead of 238, a month 34 instead of 391, and a year 87 instead of 2,454, measured on a server.
-- Opening Focus takes about a third less work than before. The file check at every start, two searches through every word of Life and the making of the whole assistant are gone from it, jobs and alarms are set off the main thread, and Life is read once the first page is drawn.
+- Opening Focus takes a third to a half less work than before: about 46 seconds of processor time instead of 70 to 90, on a slow emulator with those three years of data. The file check at every start, two searches through every word of Life and the making of the whole assistant are gone from it, jobs and alarms are set off the main thread, and Life is read once the first page is drawn.
 - A long list of tasks draws only the rows on the screen. Plan and Focus used to draw all of them.
 
 ## The parts know each other
