@@ -185,21 +185,21 @@ object LifeDates {
     fun lastDays(n: Int, today: LocalDate = LocalDate.now()) = Range(today.toEpochDay() - n + 1, today.toEpochDay(), "the last $n days")
 
     private val months = java.time.Month.entries.flatMap { m -> val full = m.name.lowercase(); listOf(full to m, full.take(3) to m) }.toMap()
+    private val monthNames = months.keys.sortedByDescending { it.length }.joinToString("|")
 
     fun parse(text: String, today: LocalDate = LocalDate.now()): Range? {
         val s = text.lowercase()
         val t = today.toEpochDay()
-        fun has(w: String) = Regex("(?<![\\p{L}\\p{N}])$w(?![\\p{L}\\p{N}])").containsMatchIn(s)
+        fun has(w: String) = Patterns.of("(?<![\\p{L}\\p{N}])$w(?![\\p{L}\\p{N}])").containsMatchIn(s)
         fun of(kind: String, anchor: LocalDate, label: String) = LifeLogic.period(kind, anchor).let { Range(it.first, it.second, label) }
-        Regex("(\\d{4})-(\\d{2})-(\\d{2})").find(s)?.let { m -> runCatching { LocalDate.parse(m.value) }.getOrNull()?.let { return Range(it.toEpochDay(), it.toEpochDay(), m.value) } }
-        Regex("(?:last|past|previous)\\s+(\\d{1,3})\\s+(day|week|month|year)s?").find(s)?.let { m ->
+        Patterns.of("(\\d{4})-(\\d{2})-(\\d{2})").find(s)?.let { m -> runCatching { LocalDate.parse(m.value) }.getOrNull()?.let { return Range(it.toEpochDay(), it.toEpochDay(), m.value) } }
+        Patterns.of("(?:last|past|previous)\\s+(\\d{1,3})\\s+(day|week|month|year)s?").find(s)?.let { m ->
             val n = m.groupValues[1].toLong().coerceAtLeast(1); val from = when (m.groupValues[2]) { "week" -> today.minusWeeks(n); "month" -> today.minusMonths(n); "year" -> today.minusYears(n); else -> today.minusDays(n - 1) }
             return Range(from.toEpochDay(), t, m.value)
         }
         // "5 december", "december 5", with or without a year
-        val monthNames = months.keys.sortedByDescending { it.length }.joinToString("|")
-        (Regex("(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?($monthNames)(?![\\p{L}])(?:,?\\s+(\\d{4}))?").find(s)?.let { Triple(it.groupValues[1], it.groupValues[2], it.groupValues[3]) }
-            ?: Regex("(?<![\\p{L}])($monthNames)\\s+(\\d{1,2})(?:st|nd|rd|th)?(?!\\d)(?:,?\\s+(\\d{4}))?").find(s)?.let { Triple(it.groupValues[2], it.groupValues[1], it.groupValues[3]) })?.let { (d, m, y) ->
+        (Patterns.of("(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?($monthNames)(?![\\p{L}])(?:,?\\s+(\\d{4}))?").find(s)?.let { Triple(it.groupValues[1], it.groupValues[2], it.groupValues[3]) }
+            ?: Patterns.of("(?<![\\p{L}])($monthNames)\\s+(\\d{1,2})(?:st|nd|rd|th)?(?!\\d)(?:,?\\s+(\\d{4}))?").find(s)?.let { Triple(it.groupValues[2], it.groupValues[1], it.groupValues[3]) })?.let { (d, m, y) ->
             val made = runCatching { LocalDate.of(y.toIntOrNull() ?: today.year, months.getValue(m), d.toInt()) }.getOrNull()
             if (made != null) { val day = if (y.isEmpty() && made.isAfter(today.plusMonths(6))) made.minusYears(1) else made; return Range(day.toEpochDay(), day.toEpochDay(), day.toString()) }
         }
@@ -211,7 +211,7 @@ object LifeDates {
         if (has("this month")) return of("MONTH", today, "this month"); if (has("last month")) return of("MONTH", today.minusMonths(1), "last month"); if (has("next month")) return of("MONTH", today.plusMonths(1), "next month")
         if (has("this year")) return of("YEAR", today, "this year"); if (has("last year")) return of("YEAR", today.minusYears(1), "last year")
         // A month name: "may" and "march" need a word like "in" or "was", or a year, next to them, since they are also ordinary words.
-        Regex("(?<![\\p{L}])((?:in|during|since|for|of|was|is|about|from)\\s+)?($monthNames)(?![\\p{L}])(?:\\s+(\\d{4}))?").findAll(s).forEach { m ->
+        Patterns.of("(?<![\\p{L}])((?:in|during|since|for|of|was|is|about|from)\\s+)?($monthNames)(?![\\p{L}])(?:\\s+(\\d{4}))?").findAll(s).forEach { m ->
             val (pre, name, year) = m.destructured
             if (pre.isBlank() && year.isBlank() && name in setOf("may", "march", "mar", "jan")) return@forEach
             var y = year.toIntOrNull() ?: today.year
@@ -219,7 +219,7 @@ object LifeDates {
             val r = of("MONTH", LocalDate.of(y, months.getValue(name), 1), "${name.replaceFirstChar { it.uppercase() }} $y")
             return if (pre.trim() == "since") Range(r.from, t, "since ${r.label}") else r
         }
-        Regex("(?:in|during)\\s+(20\\d{2})(?!\\d)").find(s)?.let { m -> return of("YEAR", LocalDate.of(m.groupValues[1].toInt(), 1, 1), m.groupValues[1]) }
+        Patterns.of("(?:in|during)\\s+(20\\d{2})(?!\\d)").find(s)?.let { m -> return of("YEAR", LocalDate.of(m.groupValues[1].toInt(), 1, 1), m.groupValues[1]) }
         java.time.DayOfWeek.entries.firstOrNull { has("(?:on |last )${it.name.lowercase()}") }?.let { d -> val x = today.with(java.time.temporal.TemporalAdjusters.previous(d)); return Range(x.toEpochDay(), x.toEpochDay(), "$x") }
         return null
     }

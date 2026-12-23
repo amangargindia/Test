@@ -41,7 +41,7 @@ class GuessTest {
     @Test fun aLetterDoesNotReadEverything() {
         val r = Random(5); val all = List(60_000) { tx("Payment ${r.nextInt(30_000)} at shop ${r.nextInt(500)}", "c${it % 30}") }
         fun time(f: () -> Unit): Long { val t = System.nanoTime(); f(); return System.nanoTime() - t }
-        val first = time { LifeLogic.readNotes(all) }; val letters = List(20) { time { LifeLogic.guessCategory("4${it}7", Tx.EXPENSE, all) } }.sorted()
+        val first = time { LifeLogic.guessCategory("payment", Tx.EXPENSE, all) }; val letters = List(20) { time { LifeLogic.guessCategory("4${it}7", Tx.EXPENSE, all) } }.sorted()
         assertTrue("a letter takes ${letters[10] / 1000} us, reading all of them ${first / 1000} us", letters[10] < first / 20)
     }
 }

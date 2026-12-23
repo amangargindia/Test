@@ -32,7 +32,8 @@ object LifeQuick {
     /** A number after one of these is a time, a page or a day, not a price. */
     private val notPrice = Regex("(?:^|\\s)(?:at|on|by|in|to|from|till|until|around|about|before|after|of|page|chapter|day|unit|level|number|no|room)$", RegexOption.IGNORE_CASE)
     private val dayWords = Regex("\\b(?:day before yesterday|yesterday|today|tomorrow|tonight|on \\d{1,2}(?:st|nd|rd|th)? [a-z]+|(?:on|last|next) (?:mon|tues|wednes|thurs|fri|satur|sun)day)\\b", RegexOption.IGNORE_CASE)
-    private fun undated(x: String) = x.replace(dayWords, "").replace(Regex("\\s+"), " ").trim(' ', ',', '.')
+    private val spaces = Regex("\\s+")
+    private fun undated(x: String) = x.replace(dayWords, "").replace(spaces, " ").trim(' ', ',', '.')
 
     /** What was done, and the names a tracker for it may have. */
     private val verbs = mapOf("slept" to "sleep", "walked" to "walk", "ran" to "run", "read" to "read", "drank" to "water", "meditated" to "meditat", "studied" to "stud", "cycled" to "cycl", "swam" to "swim", "weighed" to "weigh", "exercised" to "exercis", "worked out" to "workout")
@@ -46,13 +47,16 @@ object LifeQuick {
     /** Something counted in a tracker: "water 3", "slept 7 h 30", "did 20 push-ups", "did yoga". */
     private fun tracked(s: String, trackers: List<LifeItem>): Pair<LifeItem, Double>? {
         trackers.forEach { t ->
+            // This runs at every letter; a pattern is only built for a tracker the line names.
+            if (!s.contains(t.title, true)) return@forEach
             val name = Regex.escape(t.title); val unit = t.extra.takeIf { it.isNotBlank() }?.let { Regex.escape(it.trimEnd('s')) + "s?" } ?: "\\p{L}*"
             Regex("^(?:i\\s+)?$name\\s*[:=]?\\s*(?:for\\s+)?(\\d.*)$", RegexOption.IGNORE_CASE).find(s)?.let { m -> much(t, m.groupValues[1])?.let { return t to it } }
             Regex("^(?:i\\s+)?(?:drank|ate|did|walked|ran|read|slept|logged)?\\s*(\\d+(?:\\.\\d+)?)\\s*(?:$unit)\\s*(?:of\\s+)?$name$", RegexOption.IGNORE_CASE).find(s)?.let { m -> m.groupValues[1].toDoubleOrNull()?.let { return t to it } }
             if (t.tag == "YESNO" && Regex("^(?:i\\s+)?(?:did\\s+(?:my\\s+|the\\s+)?$name|$name\\s+done)$", RegexOption.IGNORE_CASE).matches(s)) return t to 1.0
         }
         verbs.forEach { (did, stem) ->
-            val m = Regex("^(?:i\\s+)?$did\\s+(?:for\\s+)?(\\d.*)$", RegexOption.IGNORE_CASE).find(s) ?: return@forEach
+            if (!s.contains(did, true)) return@forEach
+            val m = Patterns.anyCase("^(?:i\\s+)?$did\\s+(?:for\\s+)?(\\d.*)$").find(s) ?: return@forEach
             val t = trackers.firstOrNull { x -> x.title.split(' ', '-').any { it.startsWith(stem, true) } } ?: return@forEach
             much(t, m.groupValues[1])?.let { return t to it }
         }
@@ -75,7 +79,7 @@ object LifeQuick {
             val who = if ('@' !in note) "" else LifePeople.find(note, LifePeople.people(items)).map { it.person?.title ?: it.name }.distinct().joinToString(", ")
             val every = items.filter { it.kind == LifeKind.CATEGORY }; val cats = every.filter { it.tag == kind }
             val cat = LifeLogic.guessCategory(note, kind, tx) ?: cats.firstOrNull { c -> note.split(' ').any { w -> w.length > 3 && c.title.contains(w, true) } }?.id
-            val w = items.firstOrNull { x -> x.kind == LifeKind.WALLET && Regex("\\b(?:from|with|by|using)\\s+${Regex.escape(x.title)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(note) } ?: wallet
+            val w = items.firstOrNull { x -> x.kind == LifeKind.WALLET && note.contains(x.title, true) && Regex("\\b(?:from|with|by|using)\\s+${Regex.escape(x.title)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(note) } ?: wallet
             return Draft(if (kind == Tx.INCOME) "Income" else "Expense", LifeLogic.money(v) + (if (note.isBlank()) "" else ", $note") + "  ·  " + (LifeLogic.categoryPath(every.associateBy { it.id }, cat).ifBlank { "no category" }) + "  ·  ${w.title}  ·  ${LifeLogic.dayLabel(day)}",
                 tx = MoneyTx(kind = kind, walletId = w.id, categoryId = cat, amount = v, day = day, note = note, person = who), day = day)
         }

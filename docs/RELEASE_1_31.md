@@ -64,6 +64,7 @@ Day, week, month or year. The PDF is A4, with nothing cut across pages, also on 
 - A tap on a widget or on the timer's notification seemed to do nothing when Life was open over that very page. Life makes room for it now.
 - A half-written payment, plan or quote was thrown away by a tap on "+" on a widget or on "Add transaction" in the balance notification. It is still there now.
 - **Typing the note of a payment could freeze.** For each letter, every earlier payment was read again to find the category. They are read once now, away from the screen; the quick box on the Life home and "Find a quote" had the same fault. Every text field in the app was measured (`TypingSpeedTest`).
+- Tapped quickly enough, "Add" beside the quick box saved the line and left it in the box, ready to be saved twice.
 - "Speak", "Note", "Voice note" and "Study" on a widget did nothing when their page was still open from the last time. They begin anew each time.
 - After a link in Life to the page that lay under it, Back from the next page opened Life out of nowhere.
 - **Half-written things vanished.** Dark mode at sunset, turning the phone, split screen or a larger font built the window again, and an open plan, payment, quote or book was gone. It stays now, also when Android closes Focus while the camera or another app is in front.
@@ -96,4 +97,4 @@ Day, week, month or year. The PDF is A4, with nothing cut across pages, also on 
 - Video is made smaller by the phone's own encoder; how long it takes depends on the phone.
 
 ## Tests
-`V131Test`, `BatteryTest`, `DamagedTest`, `NextDayTest`, `SearchTest`, `WordsTest`, `LifeStoreTest`, `TextTest`, `ReportTest`, `PeopleTest`, `OutsideTest`, `GuessTest`, `StudyFormsTest` and `LifeFormsTest` are new. `DeviceTest` runs on a real Android and covers what a simulator cannot: the PDF, and smaller photos, recordings and videos. How to run each is in `HANDOFF.md`.
+`V131Test`, `BatteryTest`, `DamagedTest`, `NextDayTest`, `SearchTest`, `WordsTest`, `LifeStoreTest`, `TextTest`, `ReportTest`, `PeopleTest`, `OutsideTest`, `GuessTest`, `QuickBoxTest`, `StudyFormsTest` and `LifeFormsTest` are new. `DeviceTest` runs on a real Android and covers what a simulator cannot: the PDF, and smaller photos, recordings and videos. How to run each is in `HANDOFF.md`.

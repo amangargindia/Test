@@ -150,18 +150,23 @@ private fun draftLook(d: LifeQuick.Draft): Pair<ImageVector, Color> = when (d.la
 @Composable
 private fun QuickAdd(vm: AppViewModel, items: List<LifeItem>, tx: List<MoneyTx>) {
     var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }; var read by remember { mutableStateOf<List<LifeQuick.Draft>?>(null) }; val job = rememberAiJob(vm); val people = remember(items) { LifePeople.people(items) }; val focus = LocalFocusManager.current
-    // The notes of all payments are read once, at the first letter and not on the screen's own time.
-    LaunchedEffect(text.text.isEmpty(), tx) { if (text.text.isNotEmpty()) withContext(Dispatchers.Default) { LifeLogic.readNotes(tx) } }
-    val lines = LifeQuick.lines(text.text); val own = remember(text.text, items, tx) { lines.map { LifeQuick.local(it, items, tx) } }; val smart = LifeAi(vm.app).ready
-    val shown = read ?: if (lines.isNotEmpty() && (own.all { it != null } || !smart)) own.zip(lines).map { (d, l) -> d ?: LifeQuick.Draft("Journal", l, journal = l) } else null
+    val smart = LifeAi(vm.app).ready
+    fun understood(t: String) = t to LifeQuick.lines(t).let { l -> l.map { LifeQuick.local(it, items, tx) }.zip(l) }
+    fun drafts(own: List<Pair<LifeQuick.Draft?, String>>) = if (own.isNotEmpty() && (own.all { it.first != null } || !smart)) own.map { (d, l) -> d ?: LifeQuick.Draft("Journal", l, journal = l) } else null
+    // Read away from the screen, so no letter waits for it. What is shown can be a letter behind; what is saved never is.
+    var own by remember { mutableStateOf(understood("")) }
+    LaunchedEffect(text.text, items, tx) { val t = text.text; own = withContext(Dispatchers.Default) { understood(t) } }
+    val shown = read ?: remember(own, smart) { drafts(own.second) }
     val left = remember(shown) { mutableStateListOf<Int>() }
     fun ask() = job.start { ai -> read = ai.quick(text.text, items, tx).ifEmpty { vm.toast("Nothing to save was found in that"); null } }
-    fun save() { val chosen = shown.orEmpty().filterIndexed { i, _ -> i !in left }; if (chosen.isEmpty()) return; text = TextFieldValue(); read = null; focus.clearFocus(); vm.run { saveDrafts(vm, chosen); vm.toast("Added: ${chosen.joinToString { it.label.lowercase() }}") } }
+    // Left first, emptied then: a field that is left hands back what it holds, and the line would be in the box again.
+    fun save(all: List<LifeQuick.Draft>) { val chosen = all.filterIndexed { i, _ -> i !in left }; if (chosen.isEmpty()) return; focus.clearFocus(); text = TextFieldValue(); read = null; vm.run { saveDrafts(vm, chosen); vm.toast("Added: ${chosen.joinToString { it.label.lowercase() }}") } }
+    fun send() { val now = read ?: if (own.first == text.text) shown else { left.clear(); drafts(understood(text.text).second) }; if (now == null) ask() else save(now) }
     Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) { Column(Modifier.animateContentSize()) {
         mentionOffer(text, people, items) { text = it }?.let { Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) { it() } }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Writing(text, { text = wholeLinks(text, it); read = null }, "300 on lunch, call @Asha at 5, slept 7 h", Modifier.weight(1f), look = WritingLook(people, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary))
-            if (job.busy) CircularProgressIndicator(Modifier.padding(14.dp).size(20.dp), strokeWidth = 2.dp) else if (text.text.isNotBlank()) FilledIconButton(onClick = { if (shown == null) ask() else save() }, Modifier.padding(end = 8.dp)) { Icon(if (shown == null) Icons.Outlined.AutoAwesome else Icons.AutoMirrored.Outlined.Send, if (shown == null) "Read it with AI" else "Add") }
+            if (job.busy) CircularProgressIndicator(Modifier.padding(14.dp).size(20.dp), strokeWidth = 2.dp) else if (text.text.isNotBlank()) FilledIconButton(onClick = { send() }, Modifier.padding(end = 8.dp)) { Icon(if (shown == null) Icons.Outlined.AutoAwesome else Icons.AutoMirrored.Outlined.Send, if (shown == null) "Read it with AI" else "Add") }
         }
         AnimatedVisibility(shown != null && text.text.isNotBlank()) { Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) { shown.orEmpty().forEachIndexed { i, d -> val on = i !in left; val (icon, tint) = draftLook(d)
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(enabled = shown.orEmpty().size > 1) { if (on) left += i else left -= i }.padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { AreaDot(icon, if (on) tint.readableOn(MaterialTheme.colorScheme.surface) else MaterialTheme.colorScheme.outline, 34)

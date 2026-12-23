@@ -72,7 +72,7 @@ Other facts:
    m=re.search(r'tests=\"(\d+)\".*?failures=\"(\d+)\".*?errors=\"(\d+)\"',open(x).read());t+=int(m[1]);f+=int(m[2]);e+=int(m[3])
   print(t,f,e)"
   ```
-  At 1.31.0 the counts were 331 tests, 0 failures, 0 errors.
+  At 1.31.0 the counts were 332 tests, 0 failures, 0 errors.
 - **APK:** `app/build/outputs/apk/release/app-release.apk`. It is signed with the fixed key in `app/signing/`, so
   updates install over older versions.
 - **CI:** `.github/workflows/android.yml` runs the tests and the release build on every push.
@@ -177,6 +177,9 @@ it is a real Android 11. `tools/emulator.sh` downloads, starts and calms one. Th
 - **Statistics:** pages ask `StatsPage` and `FocusFacts`, which add up in SQL or once per change, not per frame.
 - **Who is named where:** ask `LifePeople.names(people)` and go through the texts once (`seen`, `albums`, `inPayment`). Never
   build `LifePeople.page` for each person, and never look through a whole list inside a loop over another (`PeopleTest`).
+- What is worked out from typed text runs at every letter: away from the main thread when it reads a list (`QuickAdd`, `TxDialog`),
+  with patterns from `Patterns`, which builds each once. What is saved is read from the whole text again (`QuickBoxTest`).
+- To empty a field and leave it: `focus.clearFocus()` first. A field that is left hands back what it holds.
 - **Nothing ticks unseen:** clocks use `rememberNow`; services stop when the screen is off. Never listen to your own
   saved state and write into it from the same loop: that was the battery bug of 1.30 (`BatteryTest`).
 - **Cancelling is not failing:** use `quietly(...)` or `unlessCancelled()` where a coroutine catches everything.

@@ -169,9 +169,6 @@ object LifeLogic {
         return paidFor(tx).guess(words, kind)
     }
 
-    /** Reads the notes of [tx] ahead of time, away from the screen; [guessCategory] is asked for every letter that is typed. */
-    fun readNotes(tx: List<MoneyTx>) { paidFor(tx) }
-
     // A list of transactions is replaced, never changed, so what was read from one holds for as long as it is the same list.
     @Volatile private var paid: Pair<java.lang.ref.WeakReference<List<MoneyTx>>, PaidFor>? = null
     private fun paidFor(tx: List<MoneyTx>): PaidFor = paid?.takeIf { it.first.get() === tx }?.second ?: PaidFor(tx).also { paid = java.lang.ref.WeakReference(tx) to it }
