@@ -25,6 +25,13 @@ More than the Kindle:
 - Progress: days in a row, two weeks, month by month, milestones. A daily reminder if you want one.
 - Works offline. Answers wait and are sent later.
 
+Focus's own tools, for Russian (since 1.33.0), in two more tabs:
+
+- **Focus:** the Focus and Plan pages in one. Today's numbers, a small Stats button, assistant, KPIs, calendar and
+  roadmap, then phases, habits and tasks with their start buttons.
+- **Notes:** notes, flashcards, sources and mistakes in one row. These cards are Focus's; the tab Cards beside Grammar
+  keeps the word cards of Rus Reader.
+
 In the rest of the phone (since 1.32.1):
 
 - The project switcher and the project list say what waits: "15 cards due, 2 stories to read".
@@ -51,6 +58,12 @@ through the Kindle sync (`SYNC.md`).
 writes them. What you do goes as events into `kobox`, exactly as from the Kindle, and the website applies them. Until
 that has happened the phone shows its own changes on top. Kindle and phone share `kobox`: each adds its events and
 leaves the other's alone. The phone never calls an AI service for Russian.
+
+**Its project in Focus.** Tasks, sessions, notes and cards of the two tabs belong to an ordinary project called
+"Russian". It is made when one of the tabs is first opened (one that already has this name is taken over), it is the
+project on show while Russian is open, and the lists of projects leave it out. Back in Focus, the project from before is
+shown again. `addons/AddOnProject.kt` does this for any add-on. Pages opened from the two tabs (task, note, timer, Stats)
+are Focus's, and Back leads to Russian again.
 
 **Undo** of a card or status works until the change may have been sent. If a sync breaks off, nobody knows whether it
 arrived, so undo is off until the next good one.
@@ -86,6 +99,7 @@ The fonts and their licence are in `assets/russian/FONTS-OFL.txt`.
 - `RUSREADER=<clone> tools/live/run.sh 1 2 3` is the deepest one: weeks of use on the phone, the real website in a browser
   and the real Kindle code at once, against the real sync function on a database of its own. Each number is another
   course of events. Nothing leaves the computer. Run it after any change to words, cards or sync, on any of the three.
+- `V133Test` in the app checks the Focus and Notes tabs and their project.
 - `V132Test` in the app checks the connection: switcher, Back, notifications, timer, backup, sharing, shortcuts.
 - On an emulator (`HANDOFF.md`, section 3) the optimised release build was walked through with invented words and stories.
 - The test data is invented. Never put real words or stories in this repository.
@@ -96,11 +110,12 @@ The fonts and their licence are in `assets/russian/FONTS-OFL.txt`.
 2. In `AddOns.kt` make the list empty: `val all: List<AddOn> = emptyList()`.
 3. Delete the line `include(":russian")` in `settings.gradle.kts` and `implementation(project(":russian"))` in
    `app/build.gradle.kts`.
-4. Delete `V132Test.kt` and the folder `tools/live/`.
+4. Delete `V132Test.kt`, `V133Test.kt` and the folder `tools/live/`.
 
 Nothing else mentions it; the selection menu, the share choice and the shortcuts go with it. The words, stories and answers are in the cloud, the Kindle and the website go on as before,
 and `files/russian/` stays on the phone, so putting the code back brings everything back. Sync once before taking it
-out, so that no answer is left waiting. The rest of `AddOns` can stay; with an empty list it does nothing.
+out, so that no answer is left waiting. The project "Russian" with its tasks, sessions, notes
+and cards then stands in the list of projects like any other. The rest of `AddOns` can stay; with an empty list it does nothing.
 
 ## What the owner said on 21 Dec 2026
 

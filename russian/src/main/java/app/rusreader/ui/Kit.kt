@@ -120,7 +120,7 @@ fun RusTheme(pace: Float = 0.5f, dark: Boolean = isSystemInDarkTheme(), content:
     val t = if (dark) Night else Day
     // Material's own parts (switches, menus, dialogs) in the same colours.
     val scheme = remember(dark) { (if (dark) darkColorScheme() else lightColorScheme()).copy(
-        primary = t.blue, onPrimary = t.onBlue, primaryContainer = t.wash, onPrimaryContainer = t.ink, secondary = t.blue, onSecondary = t.onBlue, secondaryContainer = t.wash, onSecondaryContainer = t.ink, tertiary = t.gold,
+        primary = t.blue, onPrimary = t.onBlue, primaryContainer = t.wash, onPrimaryContainer = t.ink, secondary = t.blue, onSecondary = t.onBlue, secondaryContainer = t.wash, onSecondaryContainer = t.ink, tertiary = t.gold, onTertiary = t.sheet, tertiaryContainer = t.goldWash, onTertiaryContainer = t.ink, errorContainer = t.redWash, onErrorContainer = t.ink,
         background = t.ground, onBackground = t.ink, surface = t.ground, onSurface = t.ink, surfaceVariant = t.line, onSurfaceVariant = t.soft, outline = t.soft, outlineVariant = t.line, error = t.red,
         surfaceContainer = t.sheet, surfaceContainerLow = t.sheet, surfaceContainerLowest = t.sheet, surfaceContainerHigh = t.sheet, surfaceContainerHighest = t.line, inverseSurface = t.ink, inverseOnSurface = t.ground, inversePrimary = t.wash) }
     val type = remember { androidx.compose.material3.Typography().let { m -> m.copy(

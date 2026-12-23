@@ -297,7 +297,7 @@ private fun ProjectSwitcher(vm: AppViewModel, nav: NavHostController, project: a
     val projects by vm.projects.collectAsStateWithLifecycle()
     val running by vm.running.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf(false) }
-    val open_ = projects.filter { it.deletedAt == null && it.status != app.focusproject.data.ProjectStatus.COMPLETED }.sortedBy { it.name.lowercase() }
+    val open_ = projects.filter { vm.addOnProject.open(it) && vm.addOnProject.owner(it.id) == null }.sortedBy { it.name.lowercase() }
     Box {
         Row(Modifier.clickable { open = true }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             project?.let { app.focusproject.ui.ColorDot(it.color.asColor(), 12); HGap(8) }

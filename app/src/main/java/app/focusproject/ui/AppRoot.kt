@@ -7,6 +7,7 @@ import app.focusproject.ui.life.LocalHideMoney
 import androidx.compose.foundation.layout.navigationBarsPadding
 import app.focusproject.addons.AddOn
 import app.focusproject.addons.AddOns
+import kotlinx.coroutines.flow.first
 import app.focusproject.data.Repository.EarnedReward
 import app.focusproject.ui.life.LifeLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -215,7 +216,9 @@ fun AppRoot(activity: MainActivity) {
         val r = routeRequest ?: return@LaunchedEffect
         if (!app.prefs.onboardingDone) return@LaunchedEffect
         if (r.route.startsWith(AddOns.ROUTE)) { vm.closeLife(); AddOns.follow(r.route); return@LaunchedEffect }
-        AddOns.hide()
+        // The tabs of Focus about an add-on's project are pages of that add-on.
+        vm.addOnProject.owner(vm.activeProject.value?.id)?.let { a -> addOnPage(r.route)?.let { vm.closeLife(); AddOns.show(a, it); return@LaunchedEffect } }
+        AddOns.hide(); vm.underAddOn = null
         if (r.route.startsWith("life")) vm.openLife(r.route)
         else if (r.route.startsWith("start/") && vm.repo.dao.runningSession() != null) nav.navigate(Routes.TIMER)
         else if (!nav.openPage(r.route)) vm.toast(NO_PAGE)
@@ -234,8 +237,10 @@ fun AppRoot(activity: MainActivity) {
         val l = androidx.navigation.NavController.OnDestinationChangedListener { _, d, _ ->
             // A review that opens by itself waits underneath; it does not shut what is being written in Life.
             if (!first && d.route?.startsWith("review") != true) vm.closeLife()
-            first = false
+            val start = first; first = false
             val top = nav.currentBackStackEntry?.id
+            // A page opened from one of Focus's own pages inside an add-on.
+            if (!start && vm.fromAddOn == null) AddOns.all.firstOrNull { it.open.value }?.let { vm.fromAddOn = it; it.hide() }
             vm.fromAddOn?.let { vm.fromAddOn = null; vm.underAddOn = nav.previousBackStackEntry?.id to it } ?: vm.underAddOn?.let { (at, a) -> if (top == at) { vm.underAddOn = null; AddOns.show(a) } }
             // A page opened from Life (a study task on its calendar, a link in the journal): Back from it leads to Life again.
             val here = nav.currentBackStackEntry?.id
@@ -243,6 +248,15 @@ fun AppRoot(activity: MainActivity) {
         }
         nav.addOnDestinationChangedListener(l)
         onDispose { nav.removeOnDestinationChangedListener(l) }
+    }
+
+    // An add-on's project is shown only there: back on a tab of Focus, the add-on opens again.
+    val shownProject by vm.activeProject.collectAsStateWithLifecycle()
+    // And while the add-on is open, its project is the one on show, whatever happened before.
+    val shown by AddOns.shown.collectAsStateWithLifecycle()
+    LaunchedEffect(addOn, shown, shownProject?.id) { addOn?.let { a -> vm.run { vm.addOnProject.enter(a, make = false) } } }
+    LaunchedEffect(route, addOn == null, lifeOpen == null, shownProject?.id) {
+        if (addOn == null && lifeOpen == null && route in addOnTabs) vm.addOnProject.owner(shownProject?.id)?.let { vm.underAddOn = null; AddOns.show(it, route.takeIf { r -> r != Routes.HOME }?.let(::addOnPage)) }
     }
 
     // A finished session always gets its review screen, opened automatically once per session
@@ -259,7 +273,8 @@ fun AppRoot(activity: MainActivity) {
     }
 
     val startDestination = if (app.prefs.onboardingDone) Routes.HOME else Routes.ONBOARDING
-    val showBar = route in tabs.map { it.route }
+    // Statistics opened from an add-on lead back there, not to the tabs of Focus.
+    val showBar = route in tabs.map { it.route } && !(route == Routes.STATS && vm.underAddOn != null)
 
     val overlay = remember { OverlayHost() }
     val prefsTick by app.prefs.changes.collectAsStateWithLifecycle()
@@ -313,7 +328,7 @@ fun AppRoot(activity: MainActivity) {
             composable(Routes.ONBOARDING) { OnboardingScreen(vm) { nav.navigate(Routes.HOME) { popUpTo(0) } } }
             composable(Routes.HOME) { HomeScreen(vm, nav) }
             composable(Routes.PLAN) { PlanScreen(vm, nav) }
-            composable(Routes.STATS) { StatsScreen(vm, nav) }
+            composable(Routes.STATS) { StatsScreen(vm, nav, onBack = if (vm.underAddOn != null) ({ nav.popBackStack() }) else null) }
             composable(Routes.LOGS) { LogsScreen(vm, nav) }
             composable(Routes.NOTES) { NotesScreen(vm, nav) }
             composable(Routes.TIMER) { TimerScreen(vm, nav, activity) }
@@ -387,9 +402,9 @@ fun AppRoot(activity: MainActivity) {
         if (aiOpen) AssistantSheet(vm, nav) { vm.assistantOpen.value = false }
     }
     LifeLayer(vm, lifeOpen) { running?.let { s -> RunningBar(s.state == SessionState.BREAK, vm) { vm.openInApp(Routes.TIMER) } } }
-    AddOnLayer(vm, addOn, pace) { running?.let { s -> RunningBar(s.state == SessionState.BREAK, vm) { addOn?.let { vm.leaveAddOn(it, Routes.TIMER) } }; androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp)) } }
+    AddOnLayer(vm, nav, overlay, addOn, pace) { running?.let { s -> RunningBar(s.state == SessionState.BREAK, vm) { addOn?.let { vm.leaveAddOn(it, Routes.TIMER) } }; androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp)) } }
     // Messages show over Life too; a full-screen editor has its own place for them.
-    if (lifeOpen != null && !overlay.covered) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 80.dp))
+    if ((lifeOpen != null || addOn != null) && !overlay.covered) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 80.dp))
     OverlayPages(overlay, snackbar)
     }
     } }
@@ -432,15 +447,19 @@ internal fun AiButton(vm: AppViewModel, modifier: Modifier, edge: Boolean) {
 
 /** An add-on over the whole of Focus. What it was showing is kept while it is away. */
 @Composable
-private fun AddOnLayer(vm: AppViewModel, open: AddOn?, pace: Float, timer: @Composable () -> Unit) {
+private fun AddOnLayer(vm: AppViewModel, nav: androidx.navigation.NavHostController, overlay: OverlayHost, open: AddOn?, pace: Float, timer: @Composable () -> Unit) {
     val kept = androidx.compose.runtime.saveable.rememberSaveableStateHolder(); val ms = (pace * 600).toInt()
     val projects by vm.projects.collectAsStateWithLifecycle()
     androidx.compose.animation.AnimatedContent(open, transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(ms / 2)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(ms / 2)) }, label = "add-on") { a ->
         if (a != null) kept.SaveableStateProvider(a.id) {
-            fun leave(route: String? = null) { a.hide(); route?.let { vm.appRoutes.tryEmit(it) } }
+            fun leave(route: String?, to: String? = null) { vm.run {
+                vm.addOnProject.leave(a, to) { id -> kotlinx.coroutines.withTimeoutOrNull(2_000) { vm.activeProject.first { it?.id == id } } }
+                route?.let { vm.appRoutes.tryEmit(it) }
+            } }
+            val pages = remember(a) { app.focusproject.addons.studyPages(a, vm, nav) }
             a.Screen(AddOn.Host(
-                projects.filter { it.deletedAt == null && it.status != app.focusproject.data.ProjectStatus.COMPLETED }.sortedBy { it.name.lowercase() },
-                { id -> vm.run { vm.repo.activateProject(id); vm.appRoutes.tryEmit(Routes.HOME); a.hide() } }, { leave(Routes.PROJECTS) }, { leave(Routes.PROJECTS + "?create=1") }, pace, timer))
+                projects.filter { vm.addOnProject.open(it) && vm.addOnProject.owner(it.id) == null }.sortedBy { it.name.lowercase() },
+                { id -> leave(Routes.HOME, id) }, { leave(Routes.PROJECTS) }, { leave(Routes.PROJECTS + "?create=1") }, pace, timer, pages, { leave(null) }, { overlay.pages.any { it.open } }))
         }
     }
 }
@@ -457,6 +476,9 @@ private fun RunningBar(onBreak: Boolean, vm: AppViewModel, onClick: () -> Unit) 
         }
     }
 }
+
+private val addOnTabs = listOf(Routes.HOME, Routes.PLAN, Routes.NOTES, Routes.CARDS)
+private fun addOnPage(route: String) = when (route) { Routes.HOME, Routes.PLAN -> "focus"; Routes.NOTES, Routes.CARDS -> "notes"; else -> null }
 
 internal const val NO_PAGE = "That page is not there any more"
 

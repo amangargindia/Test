@@ -17,7 +17,7 @@ android {
         // The same code as 1.31.0 on purpose, so either can be put over the other: they share a database. The other build called
         // 1.31.0 (pull request #6) has a newer one, which this app cannot open; with an equal code that build can be put back.
         versionCode = 39
-        versionName = "1.32.1"
+        versionName = "1.33.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // Phones (64-bit ARM) and the 64-bit emulator.

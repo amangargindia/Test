@@ -1,5 +1,8 @@
 package app.focusproject.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import app.focusproject.addons.AddOnProject
 import app.focusproject.addons.AddOns
 import app.focusproject.life.LifeLinks
 import app.focusproject.ai.AssistantSession
@@ -152,7 +155,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** From an add-on to a screen of Focus, such as the running timer; coming back down to where it lay opens it again. */
     fun leaveAddOn(a: app.focusproject.addons.AddOn, route: String) { fromAddOn = a; a.hide(); appRoutes.tryEmit(route) }
     var fromAddOn: app.focusproject.addons.AddOn? = null
-    var underAddOn: Pair<String?, app.focusproject.addons.AddOn>? = null
+    /** Where on the way back an add-on opens again; while it is set, the page on screen was opened from one. */
+    var underAddOn by androidx.compose.runtime.mutableStateOf<Pair<String?, app.focusproject.addons.AddOn>?>(null)
+    val addOnProject by lazy { AddOnProject(app, repo) }
 
     /** Opens a link written in a text (`focus:task/...`). False when it is not one of the app's own. */
     fun openLink(uri: String): Boolean {

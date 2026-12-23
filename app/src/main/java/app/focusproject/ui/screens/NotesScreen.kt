@@ -89,9 +89,10 @@ import androidx.compose.material.icons.outlined.PushPin
 
 private enum class NoteFilter(val label: String) { ALL("All"), PINNED("Pinned"), NOTEBOOKS("Task notebooks"), LOOSE("Not in a task"), TO_LEARN("To learn"), PAGES("With pages") }
 
+/** [inside] an add-on its tabs are drawn there, and this is the one to show. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
+fun NotesScreen(vm: AppViewModel, nav: NavHostController, inside: Int? = null) {
     val project by vm.activeProject.collectAsStateWithLifecycle()
     val all by remember { vm.repo.dao.observeAllNotes() }.collectAsState(null)
     val habitById by vm.habitById.collectAsStateWithLifecycle()
@@ -107,7 +108,7 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
         val live = liveMistakes.filter { it.deletedAt == null }.map { it.id }.toSet()
         noteMistakeLinks.filter { it.mistakeId in live }.groupingBy { it.noteId }.eachCount()
     }
-    var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    var own by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }; val tab = inside ?: own
     var addingSource by rememberSaveable { mutableStateOf(false) }
     var addingMistake by rememberSaveable { mutableStateOf(false) }
     var pickMistake by remember { mutableStateOf(false) }
@@ -136,6 +137,7 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
     var pickHabit by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
+    androidx.compose.runtime.LaunchedEffect(tab) { if (tab != 0) selected = emptySet() }
     fun toggle(id: String) { selected = if (id in selected) selected - id else selected + id }
     fun place(n: Note): String? {
         val task = n.taskId?.let { taskById[it] }
@@ -172,8 +174,10 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
     val pagesOf: (Note) -> List<Pair<String, String>> = { n -> app.focusproject.ui.notePages(n.body) + notePageSources[n.id].orEmpty() }
 
     Scaffold(
+        contentWindowInsets = if (inside != null) androidx.compose.foundation.layout.WindowInsets(0) else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
         topBar = {
             if (selected.isNotEmpty()) TopAppBar(
+                windowInsets = if (inside != null) androidx.compose.foundation.layout.WindowInsets(0) else androidx.compose.material3.TopAppBarDefaults.windowInsets,
                 title = { Text("${selected.size} selected") },
                 navigationIcon = { IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Outlined.Close, "End selection") } },
                 actions = {
@@ -200,14 +204,14 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
                     IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Outlined.Delete, "Delete") }
                 },
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-            ) else Column {
+            ) else if (inside == null) Column {
                 TopAppBar(title = { Text("Notes") }, actions = {
                     if (project != null && tab == 0) IconButton(onClick = { nav.navigate(Routes.note("new", ai = true)) }) { Icon(Icons.Outlined.AutoAwesome, "Write a note with AI") }
                 })
                 androidx.compose.material3.PrimaryTabRow(selectedTabIndex = tab) {
-                    androidx.compose.material3.Tab(tab == 0, { tab = 0 }, text = { Text("Notes") })
-                    androidx.compose.material3.Tab(tab == 1, { tab = 1; selected = emptySet() }, text = { Text("Sources") })
-                    androidx.compose.material3.Tab(tab == 2, { tab = 2; selected = emptySet() }, text = { Text("Mistakes") })
+                    androidx.compose.material3.Tab(tab == 0, { own = 0 }, text = { Text("Notes") })
+                    androidx.compose.material3.Tab(tab == 1, { own = 1 }, text = { Text("Sources") })
+                    androidx.compose.material3.Tab(tab == 2, { own = 2 }, text = { Text("Mistakes") })
                 }
             }
         },
@@ -222,7 +226,7 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
                 OutlinedTextField(query, { vm.noteSearch.value = it }, placeholder = { Text(if (tab == 2) "Search mistakes" else if (tab == 1) "Search sources" else if (aiSearch) "Search notes by meaning, or ask" else "Search all notes") }, singleLine = true,
                     leadingIcon = { Icon(Icons.Outlined.Search, null) },
                     trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { vm.noteSearch.value = "" }) { Icon(Icons.Outlined.Close, "Clear search") } },
-                    modifier = Modifier.fillMaxWidth())
+                    modifier = Modifier.fillMaxWidth().padding(top = if (inside != null) 10.dp else 0.dp))
                 if (tab == 1) {
                     SourcesPane(vm, nav, query, addingSource) { addingSource = false }
                     return@item
@@ -234,6 +238,7 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = aiSearch, onClick = { aiSearch = !aiSearch }, label = { Text("AI search") },
                         leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp)) })
+                    if (inside != null) AssistChip(onClick = { nav.navigate(Routes.note("new", ai = true)) }, label = { Text("Write with AI") }, leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp)) })
                     NoteFilter.entries.forEach { f -> FilterChip(selected = filter == f, onClick = { filter = f }, label = { Text(f.label) }) }
                     tags.forEach { t -> AssistChip(onClick = { vm.noteSearch.value = "#$t" }, label = { Text("#$t") }) }
                 }

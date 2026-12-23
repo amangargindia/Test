@@ -66,12 +66,19 @@ class Links(
     val projects: List<Project>, val open: (String) -> Unit, val all: () -> Unit, val create: () -> Unit,
     /** Something of the app's own to show under the title, such as a running timer. */
     val banner: @Composable () -> Unit = {},
-) { class Project(val id: String, val name: String) }
+    /** Tabs of the app's own, after these five. */
+    val extras: List<Extra> = emptyList(),
+    /** Something of the app's lies over this, and Back belongs to that. */
+    val covered: () -> Boolean = { false },
+) {
+    class Project(val id: String, val name: String)
+    class Extra(val id: String, val name: String, val off: ImageVector, val on: ImageVector, val content: @Composable () -> Unit)
+}
 
 val LocalRus = staticCompositionLocalOf<Rus> { error("no Rus") }
 val LocalNav = staticCompositionLocalOf<Nav> { error("no Nav") }
 
-/** Where you are: one of five tabs, and pages opened on top. A page is a short text such as "word/дом". */
+/** Where you are: one of the tabs, and pages opened on top. A page is a short text such as "word/дом". */
 class Nav(tab: Int, val stack: SnapshotStateList<String>) {
     var tab by mutableIntStateOf(tab)
     /** Asks a tab for one of its views, such as the learning words. */
@@ -113,13 +120,13 @@ fun RussianApp(rus: Rus, links: Links, pace: Float, onLeave: () -> Unit) = RusTh
         // Looked up before the wish is taken away, which starts this anew.
         val word = if (w.startsWith("find/")) rus.lemmaOf(w.substringAfter('/')) else null
         rus.asked.value = null
-        when { word != null -> { nav.to(0); nav.go("word/$word") }; w == "addtext" -> { nav.to(0); nav.go(w) }; w == "cards" -> nav.to(2); w == "read" -> rus.next()?.let { nav.to(0); nav.go("read/${it.id}") } ?: nav.to(0); w.contains('/') -> { nav.to(0); nav.go(w) }; else -> nav.to(0) }
+        when { word != null -> { nav.to(0); nav.go("word/$word") }; w == "addtext" -> { nav.to(0); nav.go(w) }; w == "cards" -> nav.to(2); links.extras.any { it.id == w } -> nav.to(5 + links.extras.indexOfFirst { it.id == w }); w == "read" -> rus.next()?.let { nav.to(0); nav.go("read/${it.id}") } ?: nav.to(0); w.contains('/') -> { nav.to(0); nav.go(w) }; else -> nav.to(0) }
     }
     // The last one to ask for Back gets it. When the screen is built anew (the phone was turned), the page underneath asks
     // later than this one, so this asks again once it is on screen.
     var shown by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { shown++ }
-    androidx.compose.runtime.key(shown) { BackHandler { if (nav.stack.isNotEmpty()) nav.back() else if (nav.tab != 0) nav.tab = 0 else onLeave() } }
+    androidx.compose.runtime.key(shown) { BackHandler(!links.covered()) { if (nav.stack.isNotEmpty()) nav.back() else if (nav.tab != 0) nav.tab = 0 else onLeave() } }
 
     CompositionLocalProvider(LocalRus provides rus, LocalNav provides nav) {
         // The ground keeps taps from the page of Focus underneath. Not a clickable: that would read the whole page out as one thing.
@@ -160,6 +167,7 @@ private fun Page(page: String) {
 @Composable
 private fun Tabs(rus: Rus, nav: Nav, links: Links) {
     val t = LocalTones.current; val holder = rememberSaveableStateHolder(); val ms = msOf()
+    val places = remember(links.extras) { places + links.extras.map { Place(it.name, it.off, it.on) } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth > 700.dp
         Row(Modifier.fillMaxSize()) {
@@ -171,10 +179,10 @@ private fun Tabs(rus: Rus, nav: Nav, links: Links) {
                 links.banner()
                 Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
                     AnimatedContent(nav.tab, Modifier.fillMaxHeight().widthIn(max = 760.dp), transitionSpec = { fadeIn(tween(ms(180))) togetherWith fadeOut(tween(ms(90))) }, label = "tab") { i ->
-                        holder.SaveableStateProvider(i) { when (i) { 0 -> TodayTab(); 1 -> StoriesTab(); 2 -> CardsTab(); 3 -> WordsTab(); else -> GrammarTab() } }
+                        holder.SaveableStateProvider(i) { when (i) { 0 -> TodayTab(); 1 -> StoriesTab(); 2 -> CardsTab(); 3 -> WordsTab(); 4 -> GrammarTab(); else -> links.extras.getOrNull(i - 5)?.content?.invoke() ?: LaunchedEffect(i) { nav.to(0) } } }
                     }
                 }
-                if (!wide) Row(Modifier.fillMaxWidth().background(t.sheet).windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 6.dp, vertical = 6.dp)) {
+                if (!wide) Row(Modifier.fillMaxWidth().background(t.sheet).windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 4.dp, vertical = 6.dp)) {
                     places.forEachIndexed { i, p -> TabButton(p, i == nav.tab, Modifier.weight(1f)) { nav.to(i) } }
                 }
             }
@@ -186,7 +194,7 @@ private fun Tabs(rus: Rus, nav: Nav, links: Links) {
 private fun TabButton(p: Place, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val t = LocalTones.current
     Column(modifier.clip(RoundedCornerShape(16.dp)).clickable(role = Role.Tab, onClick = onClick).semantics { selected = on }.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(width = 52.dp, height = 28.dp).clip(CircleShape).background(if (on) t.wash else Color.Transparent), Alignment.Center) { Icon(if (on) p.on else p.off, null, Modifier.size(22.dp), tint = if (on) t.blue else t.soft) }
+        Box(Modifier.widthIn(max = 52.dp).fillMaxWidth().padding(horizontal = 1.dp).height(28.dp).clip(CircleShape).background(if (on) t.wash else Color.Transparent), Alignment.Center) { Icon(if (on) p.on else p.off, null, Modifier.size(22.dp), tint = if (on) t.blue else t.soft) }
         Fit(p.name, Modifier.padding(top = 3.dp, start = 2.dp, end = 2.dp), Letters.tiny.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Normal), if (on) t.blue else t.soft)
     }
 }

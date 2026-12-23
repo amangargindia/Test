@@ -66,6 +66,7 @@ object RussianAddOn : AddOn {
     private const val WAIT = 20_000L
 
     @Composable override fun Screen(host: AddOn.Host) {
-        RussianApp(Rus.get(LocalContext.current), Links(host.projects.map { Links.Project(it.id, it.name) }, host.openProject, host.allProjects, host.newProject, host.timer), host.pace) { hide() }
+        RussianApp(Rus.get(LocalContext.current), Links(host.projects.map { Links.Project(it.id, it.name) }, host.openProject, host.allProjects, host.newProject, host.timer,
+            host.pages.map { Links.Extra(it.id, it.name, it.icon, it.iconOn, it.content) }, host.covered), host.pace, host.leave)
     }
 }

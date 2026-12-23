@@ -85,7 +85,7 @@ fun ProjectsScreen(vm: AppViewModel, nav: NavHostController, startCreating: Bool
                     }
                 }
             }
-            items(projects, key = { it.id }) { p ->
+            items(projects.filter { vm.addOnProject.owner(it.id) == null }, key = { it.id }) { p ->
                 val active = p.status == ProjectStatus.ACTIVE
                 var menu by remember { mutableStateOf(false) }
                 Card(

@@ -141,7 +141,7 @@ fun cardStatus(c: FlashCard, now: Long): String = when {
 /** Every flashcard of the project, grouped by habit and task. Cards live with the task they are about. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CardsScreen(vm: AppViewModel, nav: NavHostController) {
+fun CardsScreen(vm: AppViewModel, nav: NavHostController, inside: Boolean = false) {
     val project by vm.activeProject.collectAsStateWithLifecycle()
     val habitById by vm.habitById.collectAsStateWithLifecycle()
     val taskById by vm.taskById.collectAsStateWithLifecycle()
@@ -159,14 +159,14 @@ fun CardsScreen(vm: AppViewModel, nav: NavHostController) {
     val byTask = cards.filter { it.taskId != null }.groupBy { it.taskId!! }
     val loose = decks.filter { it.taskId == null }
     val looseCounts = cards.filter { it.taskId == null }.groupBy { it.deckId }
+    val buttons: @Composable () -> Unit = {
+        IconButton(onClick = { nav.navigate(Routes.CARD_STATS) }) { Icon(Icons.Outlined.BarChart, "Statistics") }
+        IconButton(onClick = { settings = true }) { Icon(Icons.Outlined.Settings, "Study settings") }
+    }
 
     Scaffold(
-        topBar = {
-            TopAppBar(title = { Text("Flashcards") }, actions = {
-                IconButton(onClick = { nav.navigate(Routes.CARD_STATS) }) { Icon(Icons.Outlined.BarChart, "Statistics") }
-                IconButton(onClick = { settings = true }) { Icon(Icons.Outlined.Settings, "Study settings") }
-            })
-        },
+        contentWindowInsets = if (inside) androidx.compose.foundation.layout.WindowInsets(0) else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
+        topBar = { if (!inside) TopAppBar(title = { Text("Flashcards") }, actions = { buttons() }) },
         floatingActionButton = {
             if (project != null) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ExtendedFloatingActionButton(onClick = { pickTask = "voice" }, icon = { Icon(Icons.Outlined.RecordVoiceOver, "Voice card assistant") }, text = { Text("Speak") })
@@ -185,6 +185,8 @@ fun CardsScreen(vm: AppViewModel, nav: NavHostController) {
                         }
                         if (due + newAvail > 0) Button(onClick = { nav.navigate(Routes.study("all")) }) { Text("Study") }
                     }
+                    // Inside an add-on there is no bar for them.
+                    if (inside) androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) { Row(Modifier.fillMaxWidth().padding(end = 4.dp), Arrangement.End) { buttons() } }
                 }
             }
             val toLearn = cards.filter { it.toLearn && it.deletedAt == null }
@@ -205,7 +207,7 @@ fun CardsScreen(vm: AppViewModel, nav: NavHostController) {
             }
             if (cards.isEmpty()) item {
                 EmptyState(Icons.Outlined.Layers, "No flashcards yet",
-                    "Open a task in Plan and tap its card icon, or tap Card or Speak here. Cards come back just before you would forget them.")
+                    "Open a task ${if (inside) "on the Focus page" else "in Plan"} and tap its card icon, or tap Card or Speak here. Cards come back just before you would forget them.")
             }
             val groups = byTask.entries.groupBy { taskById[it.key]?.habitId }
             groups.entries.sortedBy { habitById[it.key ?: ""]?.name ?: "~" }.forEach { (habitId, entries) ->
