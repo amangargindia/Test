@@ -72,11 +72,11 @@ object LifeQuick {
             val v = (LifeLogic.parseAmount(amount) ?: return null) * if (k.isNotEmpty()) 1000 else 1
             if (v <= 0 || !v.isFinite() || wallet == null) return null
             val note = undated(rest)
-            val who = LifePeople.find(note, LifePeople.people(items)).map { it.person?.title ?: it.name }.distinct().joinToString(", ")
-            val cats = items.filter { it.kind == LifeKind.CATEGORY && it.tag == kind }
+            val who = if ('@' !in note) "" else LifePeople.find(note, LifePeople.people(items)).map { it.person?.title ?: it.name }.distinct().joinToString(", ")
+            val every = items.filter { it.kind == LifeKind.CATEGORY }; val cats = every.filter { it.tag == kind }
             val cat = LifeLogic.guessCategory(note, kind, tx) ?: cats.firstOrNull { c -> note.split(' ').any { w -> w.length > 3 && c.title.contains(w, true) } }?.id
             val w = items.firstOrNull { x -> x.kind == LifeKind.WALLET && Regex("\\b(?:from|with|by|using)\\s+${Regex.escape(x.title)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(note) } ?: wallet
-            return Draft(if (kind == Tx.INCOME) "Income" else "Expense", LifeLogic.money(v) + (if (note.isBlank()) "" else ", $note") + "  ·  " + (LifeLogic.categoryPath(items.associateBy { it.id }, cat).ifBlank { "no category" }) + "  ·  ${w.title}  ·  ${LifeLogic.dayLabel(day)}",
+            return Draft(if (kind == Tx.INCOME) "Income" else "Expense", LifeLogic.money(v) + (if (note.isBlank()) "" else ", $note") + "  ·  " + (LifeLogic.categoryPath(every.associateBy { it.id }, cat).ifBlank { "no category" }) + "  ·  ${w.title}  ·  ${LifeLogic.dayLabel(day)}",
                 tx = MoneyTx(kind = kind, walletId = w.id, categoryId = cat, amount = v, day = day, note = note, person = who), day = day)
         }
         spent.find(s)?.let { m -> money(Tx.EXPENSE, m.groupValues[1], m.groupValues[2], m.groupValues[3])?.let { return it } }

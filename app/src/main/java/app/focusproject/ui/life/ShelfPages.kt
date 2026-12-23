@@ -219,12 +219,14 @@ internal fun BookEditor(vm: AppViewModel, b: LifeItem, items: List<LifeItem>, on
 
 private val grounds = listOf(0xFF4527A0 to 0xFF7E57C2, 0xFF00695C to 0xFF26A69A, 0xFF283593 to 0xFF5C6BC0, 0xFF6D4C41 to 0xFFA1887F, 0xFFAD1457 to 0xFFEC407A, 0xFF37474F to 0xFF78909C).map { Color(it.first) to Color(it.second) }
 private fun ground(q: LifeItem) = grounds[Math.floorMod(q.id.hashCode(), grounds.size)]
-private fun by(q: LifeItem, items: List<LifeItem>): String = listOfNotNull(q.title.takeIf { it.isNotBlank() }?.let { LifeText.plain(it).removePrefix("@") }, items.firstOrNull { it.id == q.ref }?.title?.takeIf { !it.equals(q.title, true) }).joinToString(", ")
+private fun by(q: LifeItem, items: List<LifeItem>): String = listOfNotNull(q.title.takeIf { it.isNotBlank() }?.let { LifeText.plain(it).removePrefix("@") }, q.ref?.let { r -> items.firstOrNull { it.id == r } }?.title?.takeIf { !it.equals(q.title, true) }).joinToString(", ")
 
 @Composable
 internal fun QuotesPage(vm: AppViewModel, nav: NavHostController, startAdd: Boolean) {
     val items by vm.app.life.items.collectAsState(); val all = remember(items) { items.filter { it.kind == LifeKind.QUOTE } }; var new by rememberSaveable { mutableStateOf(startAdd) }; var q by rememberSaveable { mutableStateOf("") }
-    val shown = remember(all, q) { all.filter { q.isBlank() || it.body.contains(q, true) || by(it, items).contains(q, true) }.sortedByDescending { it.flag } }
+    // Who said each one, worked out once and not again for every letter that is typed.
+    val who = remember(all) { val from = all.mapNotNullTo(HashSet()) { it.ref }; val books = items.filter { it.id in from }; all.associate { it.id to by(it, books) } }
+    val shown = remember(all, q) { all.filter { q.isBlank() || it.body.contains(q, true) || who[it.id].orEmpty().contains(q, true) }.sortedByDescending { it.flag } }
     LifeScaffold("Quotes", nav, fab = { AddFab(Shelf.QUOTES.tint, "Add a quote") { new = true } }) { pad ->
         LazyColumn(Modifier.padding(pad)) {
             if (all.isEmpty()) item { Hint("Lines worth keeping, from books and from people. One of them greets you on the Life home page each day.") }
@@ -233,7 +235,7 @@ internal fun QuotesPage(vm: AppViewModel, nav: NavHostController, startAdd: Bool
                 Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).appear(shown.indexOf(x)).clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(a, b))).clickable { nav.navigate("life/item/${x.id}") }) {
                     // Beside the words, never under them.
                     Icon(Icons.Outlined.FormatQuote, null, Modifier.padding(start = 14.dp, top = 14.dp).size(30.dp), tint = Color.White.copy(alpha = 0.55f))
-                    Column(Modifier.padding(start = 56.dp, end = 20.dp, top = 18.dp, bottom = 18.dp)) { Text(LifeText.plain(x.body), style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Normal, color = Color.White, maxLines = 8, overflow = TextOverflow.Ellipsis); by(x, items).takeIf { it.isNotBlank() }?.let { Text(it, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.88f)) } }
+                    Column(Modifier.padding(start = 56.dp, end = 20.dp, top = 18.dp, bottom = 18.dp)) { Text(LifeText.plain(x.body), style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Normal, color = Color.White, maxLines = 8, overflow = TextOverflow.Ellipsis); who[x.id]?.takeIf { it.isNotBlank() }?.let { Text(it, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.88f)) } }
                     if (x.flag) Icon(Icons.Outlined.Star, "Favourite", Modifier.align(Alignment.BottomEnd).padding(16.dp).size(20.dp), tint = Color(0xFFFFD54F))
                 } }
             item { Gap(90) }

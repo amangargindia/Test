@@ -72,7 +72,7 @@ Other facts:
    m=re.search(r'tests=\"(\d+)\".*?failures=\"(\d+)\".*?errors=\"(\d+)\"',open(x).read());t+=int(m[1]);f+=int(m[2]);e+=int(m[3])
   print(t,f,e)"
   ```
-  At 1.31.0 the counts were 325 tests, 0 failures, 0 errors.
+  At 1.31.0 the counts were 331 tests, 0 failures, 0 errors.
 - **APK:** `app/build/outputs/apk/release/app-release.apk`. It is signed with the fixed key in `app/signing/`, so
   updates install over older versions.
 - **CI:** `.github/workflows/android.yml` runs the tests and the release build on every push.
@@ -91,6 +91,8 @@ Other facts:
   Adding `-PseedTo=/tmp/seed.db` only writes that database to a file, to load into an emulator.
   `--tests "app.focusproject.PageSpeedTest"` opens every page twice to warm up, and the third time prints what it cost
   the main thread and which functions took it (`-PspeedPages=life/journal,life/money` for a few pages only).
+  `--tests "app.focusproject.TypingSpeedTest"` types into every text field and prints what a letter cost the main thread
+  (`app/build/typing-pages.txt`, `typing-forms.txt`); 3 to 10 ms is usual, more means a letter looks through a whole list.
 
 ### On an emulator
 

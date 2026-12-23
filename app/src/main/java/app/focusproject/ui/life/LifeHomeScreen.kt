@@ -150,6 +150,8 @@ private fun draftLook(d: LifeQuick.Draft): Pair<ImageVector, Color> = when (d.la
 @Composable
 private fun QuickAdd(vm: AppViewModel, items: List<LifeItem>, tx: List<MoneyTx>) {
     var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }; var read by remember { mutableStateOf<List<LifeQuick.Draft>?>(null) }; val job = rememberAiJob(vm); val people = remember(items) { LifePeople.people(items) }; val focus = LocalFocusManager.current
+    // The notes of all payments are read once, at the first letter and not on the screen's own time.
+    LaunchedEffect(text.text.isEmpty(), tx) { if (text.text.isNotEmpty()) withContext(Dispatchers.Default) { LifeLogic.readNotes(tx) } }
     val lines = LifeQuick.lines(text.text); val own = remember(text.text, items, tx) { lines.map { LifeQuick.local(it, items, tx) } }; val smart = LifeAi(vm.app).ready
     val shown = read ?: if (lines.isNotEmpty() && (own.all { it != null } || !smart)) own.zip(lines).map { (d, l) -> d ?: LifeQuick.Draft("Journal", l, journal = l) } else null
     val left = remember(shown) { mutableStateListOf<Int>() }

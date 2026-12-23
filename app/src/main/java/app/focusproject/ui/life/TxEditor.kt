@@ -80,6 +80,8 @@ import app.focusproject.ui.FieldMic
 import app.focusproject.ui.LocalMotion
 import app.focusproject.ui.Sheet
 import app.focusproject.ui.calendar.DayPicker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The page for money moving: the amount on keys of its own that also add up, the category as a picture to tap, and the
@@ -114,7 +116,11 @@ internal fun TxDialog(vm: AppViewModel, existing: MoneyTx?, wallets: List<LifeIt
     val type = if (kind == Tx.INCOME) Tx.INCOME else Tx.EXPENSE
     val own = remember(cats, type) { cats.filter { it.tag == type } }
     val tint = when (kind) { Tx.INCOME -> moneyIn; Tx.TRANSFER -> lookColor(0); else -> chartOut }
-    LaunchedEffect(note, kind) { if (!picked && note.length > 2 && kind != Tx.TRANSFER) (LifeLogic.guessCategory(LifeText.plain(note), kind, all) ?: own.firstOrNull { MoneyLook.guess(note)?.icon == MoneyLook.of(it, byId).icon }?.id)?.let { cat = it } }
+    LaunchedEffect(note, kind) {
+        if (picked || note.length < 3 || kind == Tx.TRANSFER) return@LaunchedEffect
+        val guess = withContext(Dispatchers.Default) { LifeLogic.guessCategory(LifeText.plain(note), kind, all) ?: MoneyLook.guess(note)?.let { l -> own.firstOrNull { MoneyLook.of(it, byId).icon == l.icon }?.id } }
+        if (!picked && guess != null) cat = guess
+    }
     fun words(p: String) {
         val d = (LifeQuick.local(p, items, all) ?: LifeQuick.local("spent $p", items, all))?.tx
         if (d == null) { note = listOf(note, p).filter { it.isNotBlank() }.joinToString(" "); return }
@@ -180,7 +186,7 @@ internal fun TxDialog(vm: AppViewModel, existing: MoneyTx?, wallets: List<LifeIt
         else if (cat == null && note.isNotBlank() && kind != Tx.TRANSFER && app.focusproject.life.LifeAi(vm.app).ready) TextButton(onClick = { job.start { ai -> ai.category(LifeText.plain(note), sum ?: 0.0, kind, cats)?.let { cat = it.id; picked = true } ?: vm.toast("No category fits that note") } }, Modifier.padding(start = 48.dp)) { Text("Pick category with AI") }
         EditLine()
         // Whoever the note mentions is on this payment too, and on that person's page.
-        val said = remember(note, items) { if ('@' in note) LifePeople.find(note, LifePeople.people(items)).mapNotNull { it.person?.title } else emptyList() }
+        val said = remember(note, people) { if ('@' in note) LifePeople.find(note, people).mapNotNull { it.person?.title } else emptyList() }
         val names = (who.split(',').map { it.trim().removePrefix("@") }.filter { it.isNotEmpty() } + said).distinctBy { it.lowercase() }
         EditRow(Icons.Outlined.PersonOutline, "With", value = if (names.isEmpty()) "Nobody" else names.joinToString(", "), onClick = { focus.clearFocus(); open = "people" })
         EditLine()
