@@ -18,7 +18,7 @@ async function site(o) {
     if ((o.acts || []).length) { saveLocal(true); hasUnsyncedCloud = true; }
     const ok = await syncWithCloud(true); const ok2 = await syncReaderDoc();
     return { ok, ok2, applied: Object.keys(kindleApplied()), done: Object.keys(readerDoc.done), tags: readerDoc.tags, fix: readerDoc.fix, activity: activityLog, rules: buildRulesPayload(),
-      words: liveWords().map(w => [normForm(w.word), w.status, w.reps || 0, w.interval || 0, w.nextReview || '', w.lapses || 0, w.easeFactor || 2.5, w.meaning || '']) };
+      words: liveWords().filter(w => wordForLemma(w.word) === w) /* of doubles such as небо and нёбо, the row in use */.map(w => [normForm(w.word), w.status, w.reps || 0, w.interval || 0, w.nextReview || '', w.lapses || 0, w.easeFactor || 2.5, w.meaning || '']) };
   }, o);
   await p.close(); out.errors = errors.splice(0); return out;
 }
