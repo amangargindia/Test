@@ -64,6 +64,8 @@ import app.focusproject.ui.mentionOffer
 import app.focusproject.ui.rememberNow
 import app.focusproject.ui.rememberOffDays
 import app.focusproject.ui.wholeLinks
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -82,6 +84,7 @@ fun LifeHomeScreen(vm: AppViewModel, nav: NavHostController) {
     val life = vm.app.life; val m = rememberMoney(vm); val items = m.items; val tx = m.tx; val prefs = vm.app.prefs
     val off = rememberOffDays(prefs); val today = LifeLogic.today(); val tick by prefs.changes.collectAsState(); val hidden = remember(tick) { HomeCard.hidden(prefs.homeHidden) }
     val facts by produceState<DayFacts?>(null, items, tx, today, off) { quietly { LifeFacts.load(vm.app, today, today, items, tx).first() }?.let { value = it } }
+    val touch by produceState(emptyList<Pair<LifeItem, Long>>(), items, tx, today) { value = withContext(Dispatchers.Default) { LifePeople.overdue(items, tx, today).take(4) } }
     var markOff by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { life.seedMoney() }
     LifeScaffold(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM")), nav, root = true, actions = { IconButton(onClick = { nav.navigate("life/ask") }) { Icon(Icons.Outlined.Search, "Search or ask your life") }; LifeMenu(vm, nav, items, tx) { markOff = true } }) { pad ->
@@ -100,7 +103,6 @@ fun LifeHomeScreen(vm: AppViewModel, nav: NavHostController) {
             card(HomeCard.REVIEW, review != null) { review?.let { r -> LifeCard("How ${LifeLogic.dayWords(r.day)} went", icon = Icons.Outlined.Assessment, tint = LifeArea.HOME.color, onClick = { nav.navigate("life/report?day=${r.day}&kind=DAY") }) { Text(r.title, style = MaterialTheme.typography.bodyLarge) } } }
             val quotes = items.filter { it.kind == LifeKind.QUOTE && it.body.isNotBlank() }.let { q -> q.filter { it.flag }.ifEmpty { q } }
             card(HomeCard.QUOTE, quotes.isNotEmpty()) { QuoteCard(quotes, items) { nav.navigate("life/item/${it.id}") } }
-            val touch = LifePeople.overdue(items, tx, today).take(4)
             card(HomeCard.PEOPLE, touch.isNotEmpty()) { LifeCard("Get in touch", icon = Icons.Outlined.People, tint = LifeArea.JOURNAL.color) { touch.forEach { (p, d) -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { nav.navigate("life/person/${p.id}") }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { Avatar(p, 38); Text(p.title, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge); Text("$d days", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge) } } } }
             val memories = facts?.life?.onThisDay.orEmpty()
             card(HomeCard.MEMORIES, memories.isNotEmpty()) { Memories(memories) { nav.navigate("life/entry/$it") } }

@@ -206,9 +206,9 @@ internal fun SpendingTrend(m: MoneyData, modifier: Modifier = Modifier) {
 data class TxFilter(val wallet: String? = null, val category: String? = null, val mark: String = "", val person: String = "", val query: String = "") {
     val count get() = listOf(wallet != null, category != null, mark.isNotEmpty(), person.isNotEmpty()).count { it }
     fun of(tx: List<MoneyTx>, m: MoneyData): List<MoneyTx> {
-        val inside = category?.let { LifeLogic.childrenOf(m.cats, it) }; val p = person.takeIf { it.isNotEmpty() }?.let { n -> m.people.firstOrNull { it.title == n } }; val q = query.trim()
+        val inside = category?.let { LifeLogic.childrenOf(m.cats, it) }; val p = person.takeIf { it.isNotEmpty() }?.let { n -> m.people.firstOrNull { it.title == n } }; val names = LifePeople.names(m.people); val q = query.trim()
         return tx.filter { t -> (wallet == null || t.walletId == wallet || t.toWalletId == wallet) && (inside == null || t.categoryId in inside) && (mark.isEmpty() || (mark == "avoidable" && t.avoidable) || (mark == "waste" && t.waste) || (mark == "none" && t.categoryId == null && t.kind != Tx.TRANSFER && t.debtId == null)) &&
-            (person.isEmpty() || (p != null && LifePeople.isAbout(t, p, m.people)) || t.person.contains(person, true)) && (q.isEmpty() || listOf(t.note, t.person, t.eventTag, LifeLogic.categoryPath(m.cat, t.categoryId), m.wallet[t.walletId]?.title.orEmpty()).any { it.contains(q, true) } || LifeLogic.money(t.amount).replace(",", "").startsWith(q.replace(",", ""))) }
+            (person.isEmpty() || (p != null && p.id in names.inPayment(t)) || t.person.contains(person, true)) && (q.isEmpty() || listOf(t.note, t.person, t.eventTag, LifeLogic.categoryPath(m.cat, t.categoryId), m.wallet[t.walletId]?.title.orEmpty()).any { it.contains(q, true) } || LifeLogic.money(t.amount).replace(",", "").startsWith(q.replace(",", ""))) }
     }
 }
 
@@ -264,7 +264,7 @@ private fun DayCard(day: Long, list: List<MoneyTx>, m: MoneyData, onDay: () -> U
                 Text(cash(MoneyMath.net(list)), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             CardLine(0.dp)
-            list.forEachIndexed { i, t -> if (i > 0) CardLine(); TxRow(t, m.cat, m.wallet, onLong = m.people.firstOrNull { p -> (t.person.isNotBlank() || '@' in t.note) && LifePeople.isAbout(t, p, m.people) }?.let { p -> { onPerson(p) } }) { onEdit(t) } }
+            list.forEachIndexed { i, t -> if (i > 0) CardLine(); TxRow(t, m.cat, m.wallet, onLong = LifePeople.names(m.people).inPayment(t).values.firstOrNull()?.let { p -> { onPerson(p) } }) { onEdit(t) } }
         }
     }
 }
@@ -282,7 +282,7 @@ private fun FilterSheet(m: MoneyData, f: TxFilter, onFilter: (TxFilter) -> Unit,
                     @Composable fun group(t: String) = Text(t, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleSmall)
                     if (m.wallets.size > 1) { group("Wallet"); FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { m.wallets.forEach { w -> FilterChip(x.wallet == w.id, { set(x.copy(wallet = if (x.wallet == w.id) null else w.id)) }, { Text(w.title) }, leadingIcon = { Icon(walletIcon(w), null, Modifier.size(18.dp)) }) } } }
                     group("Marked"); FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { marks.forEach { (k, n) -> FilterChip(x.mark == k, { set(x.copy(mark = if (x.mark == k) "" else k)) }, { Text(n) }) } }
-                    val who = m.people.filter { p -> m.tx.any { t -> (t.person.isNotBlank() || '@' in t.note) && LifePeople.isAbout(t, p, m.people) } }.take(12)
+                    val who = remember(m) { val names = LifePeople.names(m.people); val ids = HashSet<String>(); m.tx.forEach { ids += names.inPayment(it).keys }; m.people.filter { it.id in ids }.take(12) }
                     if (who.isNotEmpty()) { group("With"); FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { who.forEach { p -> FilterChip(x.person == p.title, { set(x.copy(person = if (x.person == p.title) "" else p.title)) }, { Text(p.title) }) } } }
                     group("Category")
                 }

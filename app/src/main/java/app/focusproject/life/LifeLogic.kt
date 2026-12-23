@@ -204,11 +204,7 @@ object LifeLogic {
     }
 
     /** Entries that mention a person: "@Name" or the name itself, whole word, ignoring case. */
-    fun mentions(entries: List<LifeItem>, p: LifeItem, people: List<LifeItem> = listOf(p)): List<LifeItem> {
-        val name = p.title.trim().takeIf { it.isNotEmpty() } ?: return emptyList()
-        val re = Regex("(?<![\\p{L}\\p{N}])@?" + Regex.escape(name) + "(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
-        return entries.filter { it.kind == LifeKind.JOURNAL && (re.containsMatchIn(it.body) || re.containsMatchIn(it.title) || LifePeople.isAbout(it.body, p, people)) }
-    }
+    fun mentions(entries: List<LifeItem>, p: LifeItem, people: List<LifeItem> = listOf(p)): List<LifeItem> = LifePeople.names(people).let { names -> entries.filter { it.kind == LifeKind.JOURNAL && p.id in names.inEntry(it) } }
 
     // ------------------------------------------------------------ habits to break
 

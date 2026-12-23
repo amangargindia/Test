@@ -16,31 +16,80 @@ object LifePeople {
 
     fun people(items: List<LifeItem>): List<LifeItem> = items.filter { it.kind == LifeKind.PERSON && it.title.isNotBlank() }
 
+    /** One form for a letter in any case, the same that equals and startsWith use when they ignore case. */
+    private fun fold(c: Char) = c.uppercaseChar().lowercaseChar()
+    private fun fold(s: String) = String(CharArray(s.length) { fold(s[it]) })
+
     /**
-     * Every @mention. The longest full name wins ("@Asha Rao" before "@Asha"); a first name alone also counts when
-     * only one person has it. An @ inside a word (an e-mail address) is not a mention.
+     * Everyone's names, made ready once and then looked for in any number of texts. Whatever asks about several people goes
+     * through the texts a single time with this, and never once for each person: with 60 people and three years of days, that
+     * was three seconds of work for one page (SpeedTest).
      */
-    fun find(text: String, people: List<LifeItem>): List<Mention> {
-        if ('@' !in text) return emptyList()
-        val byLength = people.filter { it.title.isNotBlank() }.sortedByDescending { it.title.trim().length }
-        val out = mutableListOf<Mention>()
-        var i = text.indexOf('@')
-        while (i >= 0) {
-            var next = i + 1
-            if (i == 0 || !wordChar(text[i - 1])) {
-                val full = byLength.firstOrNull { p -> val n = p.title.trim(); text.startsWith(n, i + 1, true) && (i + 1 + n.length >= text.length || !wordChar(text[i + 1 + n.length])) }
-                if (full != null) { next = i + 1 + full.title.trim().length; out += Mention(i, next, full.title.trim(), full) }
-                else token.matchAt(text, i + 1)?.let { m ->
-                    val name = m.value.trimEnd('-', '\'')
-                    val named = byLength.filter { firstName(it).equals(name, true) || it.title.replace(" ", "").equals(name.replace("_", ""), true) }
-                    next = i + 1 + name.length
-                    out += Mention(i, next, name.replace('_', ' '), named.singleOrNull())
+    class Names internal constructor(people: List<LifeItem>) {
+        private class One(val person: LifeItem, val name: String)
+        private val all = people.filter { it.title.isNotBlank() }.map { One(it, it.title.trim()) }.sortedByDescending { it.name.length }
+        private val byStart = all.groupBy { fold(it.name[0]) }; private val byName = all.groupBy { fold(it.name) }
+        private val byFirst = all.groupBy { fold(firstName(it.person)) }; private val joined = all.groupBy { fold(it.person.title.replace(" ", "")) }
+
+        /**
+         * Every @mention. The longest full name wins ("@Asha Rao" before "@Asha"); a first name alone also counts when
+         * only one person has it. An @ inside a word (an e-mail address) is not a mention.
+         */
+        fun find(text: String): List<Mention> {
+            var i = text.indexOf('@'); if (i < 0) return emptyList()
+            val out = ArrayList<Mention>(2)
+            while (i >= 0) {
+                var next = i + 1
+                if (i == 0 || !wordChar(text[i - 1])) {
+                    val full = text.getOrNull(i + 1)?.let { byStart[fold(it)] }?.firstOrNull { o -> text.startsWith(o.name, i + 1, true) && (i + 1 + o.name.length >= text.length || !wordChar(text[i + 1 + o.name.length])) }
+                    if (full != null) { next = i + 1 + full.name.length; out += Mention(i, next, full.name, full.person) }
+                    else token.matchAt(text, i + 1)?.let { m ->
+                        val name = m.value.trimEnd('-', '\'')
+                        val named = (byFirst[fold(name)].orEmpty() + joined[fold(name.replace("_", ""))].orEmpty()).distinct()
+                        next = i + 1 + name.length
+                        out += Mention(i, next, name.replace('_', ' '), named.singleOrNull()?.person)
+                    }
                 }
+                i = text.indexOf('@', next)
             }
-            i = text.indexOf('@', next)
+            return out
         }
-        return out
+
+        /** Everyone named with an @ in one of these texts, by id. */
+        fun inText(text: String, more: String = ""): Map<String, LifeItem> {
+            if ('@' !in text && '@' !in more) return emptyMap()
+            val out = LinkedHashMap<String, LifeItem>()
+            find(text).forEach { m -> m.person?.let { out[it.id] = it } }; find(more).forEach { m -> m.person?.let { out[it.id] = it } }
+            return out
+        }
+
+        /** Everyone in a journal entry: named with an @, or by their whole name as words of its own. */
+        fun inEntry(e: LifeItem): Map<String, LifeItem> {
+            val out = LinkedHashMap(inText(e.body))
+            for (t in arrayOf(e.title, e.body)) for (i in t.indices) if (i == 0 || !t[i - 1].isLetterOrDigit()) byStart[fold(t[i])]?.forEach { o ->
+                val end = i + o.name.length
+                if (t.startsWith(o.name, i, true) && (end >= t.length || !t[end].isLetterOrDigit())) out[o.person.id] = o.person
+            }
+            return out
+        }
+
+        /** Everyone a payment is about: in its person field, which holds one name or several, or named with an @ in the note. */
+        fun inPayment(t: MoneyTx): Map<String, LifeItem> {
+            if (t.person.isBlank()) return inText(t.note)
+            val out = LinkedHashMap<String, LifeItem>()
+            t.person.split(',', '&', ';').forEach { part -> val n = fold(part.trim().removePrefix("@"))
+                byName[n]?.forEach { out[it.person.id] = it.person }; byFirst[n]?.singleOrNull()?.let { out[it.person.id] = it.person } }
+            return out + inText(t.note)
+        }
     }
+
+    @Volatile private var ready: Pair<List<LifeItem>, Names>? = null
+
+    /** The names of these people. Asking again with the same list, for every letter typed or every row shown, costs nothing. */
+    fun names(people: List<LifeItem>): Names = ready?.takeIf { it.first === people }?.second ?: Names(people).also { ready = people to it }
+
+    /** Every @mention in the text (see [Names.find]). */
+    fun find(text: String, people: List<LifeItem>): List<Mention> = if ('@' !in text) emptyList() else names(people).find(text)
 
     /** The text with every @mention of [p] written with their new name. [people] still has the old one. */
     fun rename(text: String, p: LifeItem, name: String, people: List<LifeItem>): String {
@@ -116,37 +165,53 @@ object LifePeople {
             (entries.mapNotNull { it.day } + photos.mapNotNull { it.day } + plans.mapNotNull { it.day } + other.mapNotNull { it.day } + payments.map { it.day }).filter { it <= today }.maxOrNull()
     }
 
-    fun isAbout(text: String, p: LifeItem, people: List<LifeItem>) = '@' in text && find(text, people).any { it.person?.id == p.id }
-
-    /** A payment is about someone when they are in its person field (one name or several), or @mentioned in the note. */
-    fun isAbout(t: MoneyTx, p: LifeItem, people: List<LifeItem>): Boolean =
-        t.person.split(',', '&', ';').any { it.trim().removePrefix("@").let { n -> n.equals(p.title.trim(), true) || (n.isNotEmpty() && n.equals(firstName(p), true) && people.count { x -> firstName(x).equals(n, true) } == 1) } } || isAbout(t.note, p, people)
-
+    /** Everything about one person. For something about each of them, take [seen] or [albums]. */
     fun page(p: LifeItem, items: List<LifeItem>, tx: List<MoneyTx>, notes: List<Note> = emptyList(), tasks: List<TaskItem> = emptyList()): Page {
-        val people = people(items)
-        fun about(i: LifeItem) = isAbout(i.title, p, people) || isAbout(i.body, p, people)
-        val entries = LifeLogic.mentions(items.filter { it.kind == LifeKind.JOURNAL }, p, people)
+        val names = names(people(items))
+        fun about(i: LifeItem) = p.id in names.inText(i.title, i.body)
         return Page(
-            entries.sortedByDescending { it.day },
+            items.filter { it.kind == LifeKind.JOURNAL && p.id in names.inEntry(it) }.sortedByDescending { it.day },
             items.filter { it.kind == LifeKind.PHOTO && about(it) }.sortedByDescending { it.day },
             items.filter { (it.kind == LifeKind.EVENT || it.kind == LifeKind.TASK) && about(it) }.sortedByDescending { it.day },
             items.filter { it.kind in OTHER && about(it) }.sortedByDescending { it.day ?: (it.createdAt / 86_400_000L) },
             items.filter { it.kind == LifeKind.DEBT && (it.title.trim().removePrefix("@").equals(p.title.trim(), true) || about(it)) },
-            tx.filter { isAbout(it, p, people) }.sortedByDescending { it.day },
-            notes.filter { it.deletedAt == null && (isAbout(it.body, p, people) || isAbout(it.title, p, people)) }.sortedByDescending { it.updatedAt },
-            tasks.filter { it.deletedAt == null && (isAbout(it.title, p, people) || isAbout(it.notes, p, people)) }.sortedByDescending { it.updatedAt },
+            tx.filter { p.id in names.inPayment(it) }.sortedByDescending { it.day },
+            notes.filter { it.deletedAt == null && p.id in names.inText(it.title, it.body) }.sortedByDescending { it.updatedAt },
+            tasks.filter { it.deletedAt == null && p.id in names.inText(it.title, it.notes) }.sortedByDescending { it.updatedAt },
         )
     }
 
     private val OTHER = setOf(LifeKind.QUOTE, LifeKind.FIND, LifeKind.LISTITEM, LifeKind.TRACK, LifeKind.SLIP, LifeKind.WARLOG, LifeKind.GOAL, LifeKind.BOOK, LifeKind.BILL, LifeKind.SUBSCRIPTION)
 
+    /** How often someone is in the journal, and the last day anything happened with them. */
+    class Seen { var entries = 0; var last: Long? = null }
+
+    /** That for everyone, by id, in one go through everything. Who is nowhere is not in it. */
+    fun seen(items: List<LifeItem>, tx: List<MoneyTx>, today: Long = LifeLogic.today()): Map<String, Seen> {
+        val names = names(people(items)); val out = HashMap<String, Seen>()
+        fun mark(who: Map<String, LifeItem>, day: Long?, entry: Boolean = false) = who.keys.forEach { id ->
+            val s = out.getOrPut(id) { Seen() }; if (entry) s.entries++
+            if (day != null && day <= today && day > (s.last ?: Long.MIN_VALUE)) s.last = day
+        }
+        items.forEach { i -> if (i.kind == LifeKind.JOURNAL) mark(names.inEntry(i), i.day, true) else if (i.kind in WITH || i.kind in OTHER) mark(names.inText(i.title, i.body), i.day) }
+        tx.forEach { mark(names.inPayment(it), it.day) }
+        return out
+    }
+
+    private val WITH = setOf(LifeKind.PHOTO, LifeKind.EVENT, LifeKind.TASK)
+
+    /** The photos with each person named in their captions, the person with the most first. */
+    fun albums(photos: List<LifeItem>, people: List<LifeItem>): List<Pair<LifeItem, List<LifeItem>>> {
+        val names = names(people); val by = HashMap<String, MutableList<LifeItem>>()
+        photos.forEach { x -> names.inText(x.title, x.body).keys.forEach { by.getOrPut(it) { ArrayList() } += x } }
+        return people.mapNotNull { p -> by[p.id]?.let { p to it } }.sortedByDescending { it.second.size }
+    }
+
     /** People to get in touch with: "every N days" is set and it has been longer. Most overdue first, with days since. */
-    fun overdue(items: List<LifeItem>, tx: List<MoneyTx>, today: Long = LifeLogic.today()): List<Pair<LifeItem, Long>> =
-        people(items).filter { it.amount >= 1 }.mapNotNull { p ->
-            val last = page(p, items, tx).lastDay(today) ?: LifeLogic.dayOf(p.createdAt)
-            val gap = today - last
-            if (gap >= p.amount.toLong()) p to gap else null
-        }.sortedByDescending { it.second - it.first.amount }
+    fun overdue(items: List<LifeItem>, tx: List<MoneyTx>, today: Long = LifeLogic.today()): List<Pair<LifeItem, Long>> {
+        val asked = people(items).filter { it.amount >= 1 }.ifEmpty { return emptyList() }; val seen = seen(items, tx, today)
+        return asked.map { p -> p to today - (seen[p.id]?.last ?: LifeLogic.dayOf(p.createdAt)) }.filter { (p, gap) -> gap >= p.amount.toLong() }.sortedByDescending { it.second - it.first.amount }
+    }
 }
 
 /** Sections of a journal entry: every heading of the highest level used ("# Job") starts one. */

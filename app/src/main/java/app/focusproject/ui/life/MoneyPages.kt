@@ -54,6 +54,7 @@ import app.focusproject.data.MoneyTx
 import app.focusproject.data.Tx
 import app.focusproject.life.LifeExport
 import app.focusproject.life.LifeLogic
+import app.focusproject.life.LifePeople
 import app.focusproject.life.LifeText
 import app.focusproject.life.MoneyLook
 import app.focusproject.life.MoneyMath
@@ -325,7 +326,8 @@ private fun ReportsPage(vm: AppViewModel, nav: NavHostController, m: MoneyData, 
                     val avoid = LifeLogic.avoidable(inRange, from, to); val lost = LifeLogic.wasted(inRange, from, to)
                     if (avoid > 0) line("Avoidable", cash(avoid), "${Math.round(avoid / total * 100)}% of spending"); if (lost > 0) line("Wasted", cash(lost), "${Math.round(lost / total * 100)}% of spending")
                 } } }
-                val who = m.people.map { p -> p to inRange.filter { t -> t.kind == Tx.EXPENSE && (t.person.isNotBlank() || '@' in t.note) && app.focusproject.life.LifePeople.isAbout(t, p, m.people) }.sumOf { it.amount } }.filter { it.second > 0 }.sortedByDescending { it.second }.take(6)
+                val with = HashMap<String, Double>(); val names = LifePeople.names(m.people); inRange.forEach { t -> if (t.kind == Tx.EXPENSE) names.inPayment(t).keys.forEach { with.merge(it, t.amount, Double::plus) } }
+                val who = m.people.mapNotNull { p -> with[p.id]?.takeIf { it > 0 }?.let { p to it } }.sortedByDescending { it.second }.take(6)
                 if (who.isNotEmpty()) item(key = "who") { MoneyCard("With people") { who.forEachIndexed { i, (p, v) -> if (i > 0) CardLine(); MoneyRow(p.title, amount = cash(v), onClick = { nav.navigate("life/person/${p.id}") }) { Avatar(p, 38) } } } }
             }
             val events = m.tx.filter { it.eventTag.isNotBlank() && it.kind == Tx.EXPENSE }.groupBy { it.eventTag }.filter { e -> e.value.any { it.day in from..to } }.map { it.key to it.value }.sortedByDescending { e -> e.second.maxOf { it.day } }

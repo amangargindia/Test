@@ -24,4 +24,7 @@ until timeout 15 "$ADB" shell 'pm path android; dumpsys window | grep -m1 mCurre
 # From here on such a dialog would only cover the app.
 "$ADB" shell 'settings put secure anr_show_background 0'
 "$ADB" root >/dev/null 2>&1 || true
+sleep 3; "$ADB" wait-for-device
+# This image is made for tests and draws nothing until told to: every picture would be black.
+"$ADB" shell 'setprop debug.hwui.drawing_enabled 1' || true
 echo "The emulator is ready."

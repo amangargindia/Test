@@ -25,11 +25,11 @@ object BusyLife {
         val cats = (0 until 40).map { LifeItem(id = "k$it", kind = LifeKind.CATEGORY, title = "Category $it", tag = if (it < 34) Tx.EXPENSE else Tx.INCOME, ref = if (it in 12..33) "k${it % 12}" else null) }
         val wallets = (0 until 5).map { LifeItem(id = "w$it", kind = LifeKind.WALLET, title = "Wallet $it", amount = 1000.0, extra = "INR") }
         val trackers = (0 until 8).map { LifeItem(id = "tr$it", kind = LifeKind.TRACKER, title = "Tracker $it", tag = LifeLogic.trackerTypes[it % 6], amount = 5.0) }
-        val people = (0 until 60).map { LifeItem(id = "pp$it", kind = LifeKind.PERSON, title = "Person $it", extra = "%02d-%02d".format(1 + it % 12, 1 + it % 28)) }
+        val people = (0 until 60).map { LifeItem(id = "pp$it", kind = LifeKind.PERSON, title = "Person $it", amount = if (it % 4 == 0) 14.0 else 0.0, extra = "%02d-%02d".format(1 + it % 12, 1 + it % 28)) }
         fun at(d: Long, h: Int) = LifeLogic.startOf(d) + h * 3_600_000L
         val items = cats + wallets + trackers + people +
             (0 until 900).map { val d = day0 + it * 1095L / 900; LifeItem(id = "j$it", kind = LifeKind.JOURNAL, day = d, body = "## Morning\n$words\n#tag${it % 30} met @Person ${it % 60}", amount = (1 + it % 5).toDouble(), createdAt = at(d, 21)) } +
-            (0 until 2500).map { val d = day0 + it % 1090; LifeItem(id = "ph$it", kind = LifeKind.PHOTO, day = d, url = "attachments/x$it.jpg", createdAt = at(d, 12)) } +
+            (0 until 2500).map { val d = day0 + it % 1090; LifeItem(id = "ph$it", kind = LifeKind.PHOTO, day = d, title = if (it % 5 == 0) "With @Person ${it % 60}" else "", url = "attachments/x$it.jpg", createdAt = at(d, 12)) } +
             (0 until 9000).map { val d = day0 + it % 1090; val t = trackers[it % 8]; LifeItem(id = "l$it", kind = LifeKind.TRACK, ref = t.id, title = t.title, day = d, amount = (it % 9).toDouble(), at = if (t.tag == "TIME") at(d, 9) else null, createdAt = at(d, 10)) } +
             (0 until 1500).map { val d = day0 + it % 1100; LifeItem(id = "e$it", kind = if (it % 2 == 0) LifeKind.EVENT else LifeKind.TASK, title = "Plan $it", day = d, at = if (it % 3 == 0) at(d, 11) else null, tag = if (it % 2 == 0) "${it % 7}" else "NONE", extra = if (it % 40 == 0) "{\"rule\":\"WEEKLY\"}" else "", createdAt = at(d, 8)) } +
             (0 until 600).map { LifeItem(id = "q$it", kind = if (it % 3 == 0) LifeKind.BOOK else if (it % 3 == 1) LifeKind.QUOTE else LifeKind.FIND, title = "Kept $it", body = "Some words that were worth keeping, number $it", createdAt = at(day0 + it, 15)) }

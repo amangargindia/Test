@@ -360,8 +360,8 @@ private class ReportPage(
                 if (pics.isNotEmpty()) box("", "<div class='photos${if (pics.size in 1..2 || pics.size == 4) " few" else ""}'>${pics.joinToString("")}</div>" + more(shots.size, pics.size), "wide long") }
             val tags = entries.flatMap { LifeDay.tags(it.body) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(12)
             if (tags.isNotEmpty() && !one) box("What you wrote about", ReportArt.rows(tags.take(8).map { Piece("#" + it.key, it.value.toDouble(), "var(--jou)") }, false) { many(it.toInt(), "day") })
-            val folk = HashMap<String, Int>(); facts.forEach { x -> val t = (listOfNotNull(x.life.journal?.body) + x.life.tasks.map { it.title } + x.photos.map { it.title } + x.life.tx.map { it.note }).filter { '@' in it }.flatMap { LifePeople.find(it, people) }.mapNotNull { it.person?.title?.trim() }.toMutableSet()
-                x.life.tx.forEach { p -> if (p.person.isNotBlank()) people.filter { LifePeople.isAbout(p, it, people) }.forEach { t += it.title.trim() } }; t.forEach { folk.merge(it, 1, Int::plus) } }
+            val folk = HashMap<String, Int>(); val names = LifePeople.names(people); facts.forEach { x -> val t = HashSet<String>(); fun add(who: Map<String, LifeItem>) = who.values.forEach { t += it.title.trim() }
+                x.life.journal?.let { add(names.inText(it.body)) }; x.life.tasks.forEach { add(names.inText(it.title)) }; x.photos.forEach { add(names.inText(it.title)) }; x.life.tx.forEach { add(names.inPayment(it)) }; t.forEach { folk.merge(it, 1, Int::plus) } }
             if (folk.isNotEmpty()) box("People", if (one) "<p>${esc(folk.keys.sorted().joinToString(", "))}</p>" else ReportArt.rows(folk.entries.sortedByDescending { it.value }.take(8).map { Piece(it.key, it.value.toDouble(), "var(--jou)") }, false) { many(it.toInt(), "day") })
         }
     }

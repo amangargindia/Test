@@ -60,7 +60,7 @@ internal fun PhotosPage(vm: AppViewModel, nav: NavHostController, startAdd: Bool
     fun add() = pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
     var added by rememberSaveable { mutableStateOf(!startAdd) }; LaunchedEffect(Unit) { if (!added) { added = true; add() } }
     val person = album.takeIf { it.startsWith("p:") }?.let { id -> people.firstOrNull { it.id == id.drop(2) } }
-    val inside = remember(photos, album, person) { when { album.isEmpty() -> emptyList(); person != null -> photos.filter { LifePeople.isAbout(it.title, person, people) || LifePeople.isAbout(it.body, person, people) }; else -> photos.filter { monthKey(it) == album } } }
+    val inside = remember(photos, album, person) { when { album.isEmpty() -> emptyList(); person != null -> LifePeople.names(people).let { n -> photos.filter { person.id in n.inText(it.title, it.body) } }; else -> photos.filter { monthKey(it) == album } } }
     BackHandler(album.isNotEmpty()) { album = "" }
     LaunchedEffect(inside.isEmpty()) { if (album.isNotEmpty() && inside.isEmpty()) album = "" }
     LifeScaffold(when { album.isEmpty() -> "Photos"; person != null -> person.title; else -> YearMonth.parse(album).format(DateTimeFormatter.ofPattern("MMMM yyyy")) }, nav, actions = { if (person != null) TextButton(onClick = { nav.navigate("life/person/${person.id}") }) { Text("Their page") } }, fab = {
@@ -106,7 +106,7 @@ private fun Albums(months: Map<String, List<LifeItem>>, onOpen: (String) -> Unit
 
 @Composable
 private fun PeopleAlbums(photos: List<LifeItem>, people: List<LifeItem>, onOpen: (LifeItem) -> Unit) {
-    val with = remember(photos, people) { people.map { p -> p to photos.filter { LifePeople.isAbout(it.title, p, people) || LifePeople.isAbout(it.body, p, people) } }.filter { it.second.isNotEmpty() }.sortedByDescending { it.second.size } }
+    val with = remember(photos, people) { LifePeople.albums(photos, people) }
     if (with.isEmpty()) { Hint("Write @ and a name in a photo's caption, and that person gets an album here."); return }
     LazyVerticalGrid(GridCells.Adaptive(150.dp), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 96.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items(with, key = { it.first.id }) { (p, l) -> Column(Modifier.appear(with.indexOfFirst { it.first.id == p.id }).clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow).clickable { onOpen(p) }) {
@@ -120,7 +120,7 @@ private fun PeopleAlbums(photos: List<LifeItem>, people: List<LifeItem>, onOpen:
 @Composable
 fun PhotoViewer(vm: AppViewModel, nav: NavHostController, at: String, q: String) {
     val items by vm.app.life.items.collectAsState(); val people = remember(items) { LifePeople.people(items) }; val person = people.firstOrNull { it.id == q }
-    val photos = remember(items, q) { items.filter { it.kind == LifeKind.PHOTO && (person == null || LifePeople.isAbout(it.title, person, people)) }.sortedWith(newest) }
+    val photos = remember(items, q) { val names = LifePeople.names(people); items.filter { it.kind == LifeKind.PHOTO && (person == null || person.id in names.inText(it.title, it.body)) }.sortedWith(newest) }
     val start = remember(at, photos.isEmpty()) { photos.indexOfFirst { it.url == at || it.id == at }.coerceAtLeast(0) }
     Box(Modifier.fillMaxSize().background(Color.Black)) { if (photos.isNotEmpty()) PhotoPages(vm, photos, start, { nav.popBackStack() }) }
 }
