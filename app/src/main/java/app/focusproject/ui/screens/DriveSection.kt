@@ -1,17 +1,19 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import app.focusproject.ui.life.FindSheet
+import app.focusproject.ui.life.FoundRow
+import app.focusproject.ui.life.NothingFound
 import app.focusproject.ui.life.bytes
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -103,23 +105,11 @@ fun DriveSection(vm: AppViewModel) {
     prefs.driveLastError?.let { if (prefs.driveEnabled) Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
 
     list?.let { items ->
-        AlertDialog(
-            onDismissRequest = { list = null },
-            title = { Text("Restore from Google Drive") },
-            text = {
-                if (items.isEmpty()) Text("No backups in Drive yet.")
-                else LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                    items(items, key = { it.id }) { r ->
-                        Column(Modifier.fillMaxWidth().clickable { pick = r; list = null }.padding(vertical = 10.dp)) {
-                            Text(if (r.name == DriveSync.LATEST) "Latest backup" else r.name.removePrefix("focus-").removeSuffix(".zip").replace('_', ' '))
-                            Text("${bytes(r.size)}  ·  ${r.modified.take(16).replace('T', ' ')} UTC", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { list = null }) { Text("Cancel") } },
-        )
+        FindSheet("Restore from Google Drive", null, { list = null }) {
+            items(items, key = { it.id }) { r -> FoundRow(Icons.Outlined.CloudDownload, if (r.name == DriveSync.LATEST) "Latest backup" else r.name.removePrefix("focus-").removeSuffix(".zip").replace('_', ' '), MaterialTheme.colorScheme.primary,
+                "${bytes(r.size)}  ·  ${r.modified.take(16).replace('T', ' ')} UTC") { pick = r; list = null } }
+            if (items.isEmpty()) item { NothingFound("No backups in Drive yet.") }
+        }
     }
     pick?.let { r ->
         AlertDialog(

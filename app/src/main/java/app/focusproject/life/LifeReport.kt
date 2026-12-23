@@ -163,7 +163,7 @@ private class ReportPage(
             if (kept.isNotEmpty()) tile("hab", "habits", "Habits kept", "${Math.round(kept.average() * 100)}%", "of the days, over ${many(kept.size, "habit")}") }
         if (entries.isNotEmpty()) tile("jou", "journal", if (one) "Written" else "Days written about", if (one) many(entries.sumOf { LifeDay.words(it.body) }, "word") else "${entries.size}", if (one) "" else "%,d words".format(Locale.US, entries.sumOf { LifeDay.words(it.body) }), if (year) groups.map { g -> g.count { it.life.journal?.body?.isNotBlank() == true }.toDouble() } else emptyList())
         facts.sumOf { it.photos.size }.let { if (it > 0 && l.size < 8) tile("jou", "photo", "Photos", "$it", "") }
-        if (l.isNotEmpty()) out.append("<div class='tiles'>").append(l.take(8).joinToString("")).append("</div>")
+        if (l.isNotEmpty()) l.take(8).let { out.append("<div class='tiles n${it.size}'>").append(it.joinToString("")).append("</div>") }
     }
 
     private fun written() {

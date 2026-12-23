@@ -32,6 +32,8 @@ class AssistantSession(app: FocusApp, private val scope: CoroutineScope) {
     private val _approval = MutableStateFlow<Approval?>(null)
     val approval: StateFlow<Approval?> = _approval
     private var job: Job? = null
+    /** What is being typed to the assistant: it stays when its panel is closed. */
+    var draft = ""
 
     fun send(text: String) {
         val t = text.trim()

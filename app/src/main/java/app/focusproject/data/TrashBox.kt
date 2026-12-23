@@ -10,7 +10,7 @@ import java.time.LocalDate
 
 /**
  * The recycle bin for things that are not rows with a deletedAt: note recordings, off days, AI schedules, assistant
- * memories, break reasons and KPI entries. Deleting one keeps everything needed to put it back in `trash_box`.
+ * memories, break reasons, KPI entries and the files of sources that got another one. Deleting one keeps everything needed to put it back in `trash_box`.
  * Nothing in the bin is ever erased.
  */
 class TrashBox(private val app: FocusApp) {
@@ -54,6 +54,9 @@ class TrashBox(private val app: FocusApp) {
     /** A suggested card that was dropped before it was saved. */
     suspend fun draftCard(front: String, back: String, taskId: String) = keep(DRAFT_CARD, front.take(80), "Suggested card", front + SPLIT + back + SPLIT + taskId, "You")
 
+    /** The file [s] had before another was put in its place. It stays on the phone. */
+    suspend fun sourceFile(s: Source) = keep(SOURCE_FILE, s.title, "Earlier file of a source", listOf(s.id, s.file, s.mime).joinToString("|"), "You")
+
     suspend fun restore(e: TrashEntry) {
         when (e.type) {
             RECORDING -> { val f = File(app.filesDir, e.payload); val hidden = File(f.path + DELETED); if (hidden.exists()) check(hidden.renameTo(f)) { "The recording could not be put back" } }
@@ -63,6 +66,8 @@ class TrashBox(private val app: FocusApp) {
             REWARD -> app.repo.dao.allRewards().firstOrNull { it.id == e.payload }?.let { app.repo.dao.upsertReward(it.copy(deletedAt = null, updatedAt = System.currentTimeMillis())) }
             KPI_ENTRY -> { val (id, day, v, note) = e.payload.split("|", limit = 4); app.repo.recordKpi(id, LocalDate.parse(day), v.toDouble(), note) }
             DRAFT_CARD -> { val (front, back, task) = e.payload.split(SPLIT, limit = 3); app.repo.createCard(null, front, back, taskId = task) }
+            // The two files change places, so neither is lost.
+            SOURCE_FILE -> { val (id, file, mime) = e.payload.split("|", limit = 3); app.repo.dao.source(id)?.let { s -> if (s.file.isNotBlank() && s.file != file) sourceFile(s); app.repo.dao.upsertSource(s.copy(file = file, mime = mime, updatedAt = System.currentTimeMillis())) } }
             BREAK_REASON -> BreakReasons.saveCustom(BreakReasons.custom.map { if (it.id == e.payload) it.copy(hidden = false) else it })
         }
         app.changed(Changes.LIFE)
@@ -79,5 +84,6 @@ class TrashBox(private val app: FocusApp) {
         const val DRAFT_CARD = "draft_card"
         private const val SPLIT = "\n\u0001\n"
         const val BREAK_REASON = "break_reason"
+        const val SOURCE_FILE = "source_file"
     }
 }

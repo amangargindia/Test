@@ -168,7 +168,7 @@ private fun Entry(vm: AppViewModel, nav: NavHostController, day: Long, from: Int
     fun taken(ok: Boolean) { val f = File(shot); if (ok && f.length() > 0) addPhotos(listOf(FileProvider.getUriForFile(context, context.packageName + ".exports", f))); shot = "" }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken(it) }
     val film = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { taken(it) }
-    fun shoot(video: Boolean) { runCatching { val f = File(File(context.cacheDir, "exports").apply { mkdirs() }, if (video) "film.mp4" else "shot.jpg").apply { delete() }; shot = f.path; val u = FileProvider.getUriForFile(context, context.packageName + ".exports", f); if (video) film.launch(u) else camera.launch(u) }.onFailure { vm.toast("No camera app answered") } }
+    fun shoot(video: Boolean) { runCatching { val f = Attachments.forCamera(context, if (video) "mp4" else "jpg"); shot = f.path; val u = FileProvider.getUriForFile(context, context.packageName + ".exports", f); if (video) film.launch(u) else camera.launch(u) }.onFailure { vm.toast("No camera app answered") } }
     fun photoOf(p: Pair<String, String>) = byUrl[p.first] ?: LifeItem(id = "", kind = LifeKind.PHOTO, url = p.first, title = p.second, day = day)
     fun captioned(p: Pair<String, String>) = p.first to (byUrl[p.first]?.title?.takeIf { it.isNotBlank() } ?: p.second)
 

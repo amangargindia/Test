@@ -1,9 +1,16 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
+import app.focusproject.ui.calendar.TimePick
+import app.focusproject.ui.life.FormDialog
 import app.focusproject.ui.glide
 import app.focusproject.data.unlessCancelled
 import app.focusproject.ui.ConfirmDelete
-import android.app.TimePickerDialog
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,7 +46,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,7 +64,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
-import app.focusproject.data.BreakReason
 import app.focusproject.data.GoalOutcome
 import app.focusproject.data.Segment
 import app.focusproject.data.SegmentType
@@ -264,28 +269,17 @@ fun LogDetailScreen(vm: AppViewModel, nav: NavHostController, sessionId: String)
 
 @Composable
 private fun SegmentTimeDialog(seg: Segment, onDismiss: () -> Unit, onSave: (Long, Long) -> Unit) {
-    val ctx = LocalContext.current
-    var start by remember { mutableStateOf(seg.startedAt) }
-    var end by remember { mutableStateOf(seg.endedAt!!) }
-    fun pick(value: Long, set: (Long) -> Unit) {
-        val z = Instant.ofEpochMilli(value).atZone(ZoneId.systemDefault())
-        TimePickerDialog(ctx, { _, h, m -> set(z.withHour(h).withMinute(m).withSecond(0).toInstant().toEpochMilli()) }, z.hour, z.minute,
-            android.text.format.DateFormat.is24HourFormat(ctx)).show()
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Change times") },
-        text = {
-            Column {
-                OutlinedButton(onClick = { pick(start) { start = it } }, modifier = Modifier.fillMaxWidth()) { Text("Start ${formatTime(start)}") }
-                Gap()
-                OutlinedButton(onClick = { pick(end) { end = it } }, modifier = Modifier.fillMaxWidth()) { Text("End ${formatTime(end)}") }
-                if (end <= start) Text("End must be after start", color = MaterialTheme.colorScheme.error)
+    var start by rememberSaveable { mutableLongStateOf(seg.startedAt) }; var end by rememberSaveable { mutableLongStateOf(seg.endedAt!!) }; var pick by rememberSaveable { mutableStateOf("") }
+    fun at(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
+    FormDialog("Change times", canSave = end > start, writes = false, icon = Icons.Outlined.Schedule, onDismiss = onDismiss, onSave = { onSave(start, end) }) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { listOf(Triple("start", "From", start), Triple("end", "To", end)).forEach { (k, name, ms) ->
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.secondaryContainer).clickable { pick = k }.padding(16.dp)) {
+                Text(name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer); Text(formatTime(ms), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
             }
-        },
-        confirmButton = { TextButton(enabled = end > start, onClick = { onSave(start, end) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        } }
+        Text(if (end > start) formatDuration(end - start) else "The end must be after the start", style = MaterialTheme.typography.titleMedium, color = if (end > start) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+    }
+    if (pick.isNotEmpty()) TimePick(at(if (pick == "start") start else end).toLocalTime(), { pick = "" }, if (pick == "start") "Started at" else "Ended at") { t -> if (pick == "start") start = at(start).with(t).toInstant().toEpochMilli() else end = at(end).with(t).toInstant().toEpochMilli() }
 }
 
 object Exporter {

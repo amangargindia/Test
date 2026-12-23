@@ -23,13 +23,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -55,7 +55,6 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -209,7 +208,7 @@ internal fun BookEditor(vm: AppViewModel, b: LifeItem, items: List<LifeItem>, on
     Editor(if (items.any { it.id == b.id }) "Edit book" else "New book", onDone, { vm.run { vm.app.life.put(bookTo(b.copy(tag = b.tag.ifBlank { "NEW" }), state).copy(title = title.trim(), extra = author.trim(), url = cover, amount = stars.toDouble(), body = body.text.trim())) }; onDone() }, title.isNotBlank(), state = listOf(title, author, state, cover, stars, body.text), tint = tint) {
         Row(Modifier.padding(start = 20.dp, end = 4.dp, top = 8.dp)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) { Box(Modifier.clickable { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Cover(b.copy(title = title.ifBlank { "Title" }, extra = author, url = cover), Modifier.width(96.dp)) }; TextButton(onClick = { if (cover.isBlank()) pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) else cover = "" }) { Text(if (cover.isBlank()) "Add cover" else "No cover") } }
-            Column(Modifier.weight(1f)) { Writing(title, { title = it }, "Title", style = MaterialTheme.typography.headlineSmall); Writing(author, { author = it }, "Author", singleLine = true); Stars(stars, Modifier.padding(start = 12.dp, top = 4.dp)) { stars = it } }
+            Column(Modifier.weight(1f)) { Naming(title, { title = it }, "Title"); Naming(author, { author = it }, "Author", style = MaterialTheme.typography.bodyLarge); Stars(stars, Modifier.padding(start = 12.dp, top = 4.dp)) { stars = it } }
         }
         Segments(states.map { it.second }, states.indexOfFirst { it.first == state }.coerceAtLeast(0), tint = tint) { state = states[it].first }
         EditLine(); Noting(body, { body = it }, "What you think of it, @ for people and links", people, items, Modifier.padding(horizontal = 4.dp), minLines = 5)
@@ -386,13 +385,22 @@ private fun ListLine(x: LifeItem, tint: Color, editing: Boolean, modifier: Modif
 // ------------------------------------------------------------------------------------------------------------------ saved
 
 @Composable
-private fun rememberPreview(vm: AppViewModel, url: String): LinkPreview? {
+internal fun rememberPreview(vm: AppViewModel, url: String): LinkPreview? {
     val p by produceState<LinkPreview?>(null, url) { value = if (vm.app.prefs.linkPreviews && url.startsWith("http")) runCatching { vm.app.links.preview(url) }.unlessCancelled().getOrNull() else null }
     return p
 }
 @Composable
-private fun rememberLinkImage(vm: AppViewModel, p: LinkPreview?): Bitmap? { val b by produceState<Bitmap?>(null, p?.imageUrl) { value = p?.imageUrl?.let { runCatching { vm.app.links.image(it) }.unlessCancelled().getOrNull() } }; return b }
-private fun host(url: String) = runCatching { Uri.parse(url).host.orEmpty().removePrefix("www.") }.getOrDefault("")
+internal fun rememberLinkImage(vm: AppViewModel, p: LinkPreview?): Bitmap? { val b by produceState<Bitmap?>(null, p?.imageUrl) { value = p?.imageUrl?.let { runCatching { vm.app.links.image(it) }.unlessCancelled().getOrNull() } }; return b }
+internal fun host(url: String) = runCatching { Uri.parse(url).host.orEmpty().removePrefix("www.") }.getOrDefault("")
+/** An address to write or paste. What was copied is only looked at when Paste is tapped. */
+@Composable
+internal fun LinkBox(vm: AppViewModel, url: String, onChange: (String) -> Unit, hint: String) = Row(verticalAlignment = Alignment.CenterVertically) {
+    val clip = LocalContext.current.getSystemService(android.content.ClipboardManager::class.java)
+    Writing(url, { onChange(it.replace("\n", "")) }, hint, Modifier.weight(1f), singleLine = true, voice = false, keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri), icon = Icons.Outlined.Link)
+    if (url.isBlank()) TextButton(onClick = {
+        clip?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.let { t -> Regex("https?://\\S+").find(t)?.value }?.let(onChange) ?: vm.toast("No link was copied")
+    }, Modifier.padding(end = 12.dp)) { Text("Paste") }
+}
 private fun open(vm: AppViewModel, context: Context, url: String) { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(if ("://" in url) url else "https://$url")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { vm.toast("No app opens this link") } }
 
 @Composable
@@ -452,7 +460,7 @@ private fun SavedScreen(vm: AppViewModel, nav: NavHostController, f: LifeItem, i
 
 @Composable
 internal fun SavedEditor(vm: AppViewModel, f: LifeItem, items: List<LifeItem>, onDone: () -> Unit) {
-    val people = remember(items) { LifePeople.people(items) }; val tint = Shelf.SAVED.tint; val clip = LocalContext.current.getSystemService(android.content.ClipboardManager::class.java)
+    val people = remember(items) { LifePeople.people(items) }; val tint = Shelf.SAVED.tint
     var url by rememberSaveable { mutableStateOf(f.url) }; var title by rememberSaveable { mutableStateOf(f.title) }; var tag by rememberSaveable { mutableStateOf(f.tag) }; var body by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(f.body)) }; var pick by rememberSaveable { mutableStateOf(false) }
     // Only a finished address is looked up, not every letter of one.
     var asked by rememberSaveable { mutableStateOf(f.url) }; LaunchedEffect(url) { kotlinx.coroutines.delay(700); asked = url.trim() }
@@ -460,8 +468,8 @@ internal fun SavedEditor(vm: AppViewModel, f: LifeItem, items: List<LifeItem>, o
     LaunchedEffect(p) { if (title.isBlank()) p?.title?.let { title = it } }
     Editor(if (items.any { it.id == f.id }) "Edit" else "Save something", onDone, { vm.run { vm.app.life.put(f.copy(title = title.trim().ifBlank { host(url).ifBlank { url.trim() } }, url = url.trim(), tag = tag.trim(), body = body.text.trim())) }; onDone() }, title.isNotBlank() || url.isNotBlank(), state = listOf(url, title, tag, body.text), tint = tint) {
         if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxWidth().padding(16.dp, 4.dp).heightIn(max = 180.dp).clip(RoundedCornerShape(20.dp)), contentScale = ContentScale.Crop)
-        Row(verticalAlignment = Alignment.CenterVertically) { Writing(url, { url = it.replace("\n", "") }, "Link, if there is one", Modifier.weight(1f), singleLine = true, voice = false, icon = Icons.Outlined.Link); if (url.isBlank()) TextButton(onClick = { clip?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.let { t -> Regex("https?://\\S+").find(t)?.value?.let { url = it } } ?: vm.toast("No link was copied") }, Modifier.padding(end = 12.dp)) { Text("Paste") } }
-        EditLine(); Writing(title, { title = it }, "What is it", Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.headlineSmall)
+        LinkBox(vm, url, { url = it }, "Link, if there is one")
+        EditLine(); Naming(title, { title = it }, "What is it", Modifier.padding(horizontal = 4.dp))
         EditRow(Icons.Outlined.Folder, "Category", value = tag.ifBlank { "none" }, onClick = { pick = true })
         EditLine(); Noting(body, { body = it }, "Why it is worth keeping, @ for people and links", people, items, Modifier.padding(horizontal = 4.dp), minLines = 5)
     }

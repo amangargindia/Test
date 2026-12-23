@@ -72,13 +72,17 @@ Other facts:
    m=re.search(r'tests=\"(\d+)\".*?failures=\"(\d+)\".*?errors=\"(\d+)\"',open(x).read());t+=int(m[1]);f+=int(m[2]);e+=int(m[3])
   print(t,f,e)"
   ```
-  At 1.26.0 the counts were 173 tests, 0 failures, 0 errors.
+  At 1.31.0 the counts were 319 tests, 0 failures, 0 errors.
 - **APK:** `app/build/outputs/apk/release/app-release.apk`. It is signed with the fixed key in `app/signing/`, so
   updates install over older versions.
 - **CI:** `.github/workflows/android.yml` runs the tests and the release build on every push.
 - **Pictures of every Life page** (light and dark; look at them after changing one):
   ```
   ./gradlew testDebugUnitTest -PlifeFlow -PtestForks=3 -PlifeShots=/tmp/shots --tests "app.focusproject.LifeFlow*"
+  ```
+- **Pictures of every page and sheet that is written in**, in light, dark and on a small phone:
+  ```
+  ./gradlew testDebugUnitTest -PlifeShots=/tmp/shots --tests "app.focusproject.StudyFormsTest" --tests "app.focusproject.LifeFormsTest"
   ```
 - **Speed**, with three years of made-up data; the table is written to `app/build/speed.txt`:
   ```
@@ -171,13 +175,23 @@ it is a real Android 11. `tools/emulator.sh` downloads, starts and calms one. Th
   saved state and write into it from the same loop: that was the battery bug of 1.30 (`BatteryTest`).
 - **Cancelling is not failing:** use `quietly(...)` or `unlessCancelled()` where a coroutine catches everything.
 - **Opening:** nothing that can wait runs before `Awake.calm()`, and nothing reads whole tables on the main thread.
+- **Where things are written:** never in an `AlertDialog`. A thing with several fields gets a page on `Editor` (`ui/life/Editors.kt`;
+  the study side's are in `ui/screens/StudyForms.kt`), a short question is a `FormDialog` (a sheet from the bottom), one of a few
+  is a `ChoiceSheet`, one of many a `FindSheet` (`ui/screens/Pickers.kt`). Give `Editor` everything that can be changed as `state`,
+  so that leaving asks; a `Sheet` with text in it takes `writes = true` for the same. `AlertDialog` is for yes or no only.
 - **Text being written survives:** an editor keeps its fields with `rememberSaveable` (`LifeFlowKeptTest` closes and rebuilds
   each one). The vault is left out on purpose: its secrets must never be written to the saved state.
 - **Today:** the app stays in memory overnight. `LocalDay` draws every page again when the date changes, so asking
   `LocalDate.now()` while drawing is fine. What is *remembered* and depends on today takes `LocalDay.current` (or the day) as
   a key, and a page that keeps a chosen day or month calls `FollowToday` (`NextDayTest`).
+- **Data a form begins with** may still be loading when it opens (`vm.…` flows stop five seconds after the last page that shows
+  them). A form that saves a whole list reads it first, and changes only what was changed in it (`SourceForm`).
 - **Files:** a file is written whole or not at all (`Attachments.whole`, a `.tmp` or `.part` name until it is done). A full
   phone does not always throw: `Bitmap.compress` only answers false.
+- **Reports on paper:** the style is in `ReportStyle.kt`. The last lines, under `@supports not (aspect-ratio:1)`, are for web
+  engines before 2021 (the emulator has one from 2020). They never split a line of boxes, so two boxes side by side stay whole.
+  After a change, look at both: `ReportTest` with `-PlifeShots` writes pages to print with a current browser, `DeviceTest` makes the
+  PDF on Android.
 - **Colours:** containers can be dark in the light theme. Put `on...` ink on them, or use `colorScheme.marker`.
 
 ### Compiler gotchas seen before
@@ -220,7 +234,10 @@ it is a real Android 11. `tools/emulator.sh` downloads, starts and calms one. Th
 - **Latest release:** 1.31.0 (versionCode 39). See `docs/RELEASE_1_31.md` and the end of `docs/LIFE_PROJECT.md`.
 - **Branch:** the sessions that made 1.30 and 1.31 could push only to `claude/busy-ride-gyfs9w`. Its pull request (#5)
   goes into `claude/vibrant-newton-eni1lp`. If it is not merged yet, start from `claude/busy-ride-gyfs9w`.
-- **Simulator limit:** at phone sizes Robolectric never settles on a Material dialog that holds a text field, even
-  an empty one outside this app. Tests that type in dialogs use the default small screen.
-- **Not built yet:** encryption of journal and money rows, Kindle highlight sync.
+- **Simulator limits:** at phone sizes Robolectric never settles on a Material dialog that holds a text field, even
+  an empty one outside this app (the app's own pages and sheets are fine), nor on a bar that moves without end. While a test waits
+  for the database, it must also call `rule.waitForIdle()`, or what follows on the main thread never runs.
+- **A first start** shows the "Connect an AI" page over Home. A test that opens `MainActivity` taps "Later", or sets
+  `AssistantPrefs(app).keyPromptDismissedAt` first.
+- **Not built yet:** encryption of journal and money rows and Kindle highlight sync.
 - **Saved ideas:** `docs/IDEAS.md`.

@@ -84,4 +84,21 @@ class MathAndPagesTest {
             assertEquals(androidx.lifecycle.Lifecycle.State.DESTROYED, s.state)
         }
     }
+
+    /** A page of another app may have to come from a cloud first: the window is there at once, and the page follows. */
+    @Test fun viewerDoesNotWaitForAPageOfAnotherApp() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>(); val here = File(ctx.filesDir, HtmlViewerActivity.COPY); val go = java.util.concurrent.CountDownLatch(1)
+        val slow = object : java.io.InputStream() { val all = "<html><body>Shared</body></html>".byteInputStream(); override fun read(): Int { go.await(); return all.read() } }
+        val uri = android.net.Uri.parse("content://somewhere/page.html"); org.robolectric.Shadows.shadowOf(ctx.contentResolver).registerInputStream(uri, slow)
+        fun wait(what: () -> Boolean) { val end = System.currentTimeMillis() + 10_000; while (!what() && System.currentTimeMillis() < end) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(20) }; assertTrue(what()) }
+        // Only made, not shown: the bar that moves while it waits would keep the test waiting too.
+        val i = android.content.Intent(android.content.Intent.ACTION_VIEW, uri).setClass(ctx, HtmlViewerActivity::class.java)
+        val first = org.robolectric.Robolectric.buildActivity(HtmlViewerActivity::class.java, i).create()
+        assertFalse(first.get().isFinishing); assertFalse("nothing half done is shown", here.exists())
+        go.countDown(); wait { here.exists() }; assertEquals("<html><body>Shared</body></html>", here.readText())
+        // Back after a while in the background: the copy is still there, and is not fetched again.
+        val kept = android.os.Bundle(); first.saveInstanceState(kept).destroy(); org.robolectric.Shadows.shadowOf(ctx.contentResolver).registerInputStreamSupplier(uri) { error("fetched again") }
+        val second = org.robolectric.Robolectric.buildActivity(HtmlViewerActivity::class.java, i).create(kept); assertFalse(second.get().isFinishing); second.destroy()
+        assertEquals("<html><body>Shared</body></html>", here.readText())
+    }
 }

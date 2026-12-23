@@ -44,7 +44,6 @@ import app.focusproject.ui.Sheet
 import app.focusproject.ui.WritingLook
 import app.focusproject.ui.calendar.DayPicker
 import app.focusproject.ui.calendar.TimePick
-import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
@@ -156,12 +155,12 @@ private fun EventPage(vm: AppViewModel, d: PlanDraft, shownDay: Long?, all: List
         EditLine()
         if (day != null) { Reminders(d) { pick = "remind" }; EditLine() }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Writing(d.place, { d.place = it }, "Add a place", Modifier.weight(1f).padding(start = 8.dp), singleLine = true, icon = Icons.Outlined.Place)
+            Writing(d.place, { d.place = it }, "Add a place", Modifier.weight(1f), singleLine = true, icon = Icons.Outlined.Place)
             if (d.place.isNotBlank()) IconButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(d.place))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { vm.toast("No map app here") } }) { Icon(Icons.Outlined.Map, "Show on the map") }
         }
         EditLine()
         if (event) { EditRow(Icons.Outlined.Palette, "Colour") {}; Row(Modifier.padding(start = 60.dp, bottom = 10.dp)) { ColorPick(d.hue + 1) { if (it > 0) d.hue = it - 1 } }; EditLine() }
-        Writing(d.body, { d.body = it }, "Notes. Type @ to link people, tasks, habits, projects", Modifier.padding(start = 8.dp), minLines = 4, icon = Icons.AutoMirrored.Outlined.Notes)
+        Writing(d.body, { d.body = it }, "Notes. Type @ to link people, tasks, habits, projects", minLines = 4, icon = Icons.AutoMirrored.Outlined.Notes)
         Spacer(Modifier.height(40.dp))
     }
     PlanPickers(vm, d, pick) { pick = "" }
@@ -199,7 +198,7 @@ private fun Reminders(d: PlanDraft, onAdd: () -> Unit) {
 private fun TaskSheet(vm: AppViewModel, d: PlanDraft, all: List<LifeItem>, onFull: () -> Unit, onDone: () -> Unit) {
     var pick by remember { mutableStateOf("") }; var more by remember { mutableStateOf(d.body.isNotBlank() || d.place.isNotBlank()) }
     val day = d.day; val time = d.time
-    Sheet(onDone) {
+    Sheet(onDone, writes = true) {
         Column(Modifier.padding(bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (d.exists) Checkbox(d.done, { d.done = it }, Modifier.padding(start = 10.dp))
@@ -245,12 +244,7 @@ private fun PlanPickers(vm: AppViewModel, d: PlanDraft, pick: String, onClose: (
         "rule" -> ChoiceSheet("Repeat", LifePlan.RULES.map { Choice(it.first, it.second) }, d.rule, onClose, footer = {
             Text("On these days", Modifier.padding(start = 24.dp, top = 10.dp), style = MaterialTheme.typography.labelLarge)
             val on = if (d.rule.startsWith("DAYS:")) d.rule.drop(5) else ""
-            Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { (0L..6L).forEach { i ->
-                val w = LifeLogic.firstDay.plus(i); val k = "${w.value}"; val yes = k in on
-                Box(Modifier.weight(1f).aspectRatio(1f).background(if (yes) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape).clip(CircleShape).clickable(onClickLabel = w.name.lowercase()) { val n = (if (yes) on.replace(k, "") else on + k).toList().sorted().joinToString(""); d.rule = if (n.isEmpty()) "NONE" else "DAYS:$n" }, contentAlignment = Alignment.Center) {
-                    Text(w.getDisplayName(java.time.format.TextStyle.NARROW_STANDALONE, java.util.Locale.getDefault()), color = if (yes) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
-                }
-            } }
+            WeekDays({ "${it.value}" in on }) { w -> val k = "${w.value}"; val n = (if (k in on) on.replace(k, "") else on + k).toList().sorted().joinToString(""); d.rule = if (n.isEmpty()) "NONE" else "DAYS:$n" }
             if (on.isNotEmpty()) TextButton(onClick = onClose, Modifier.padding(start = 12.dp)) { Text("Done") }
         }) { d.rule = it }
     }

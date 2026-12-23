@@ -63,6 +63,12 @@ import androidx.webkit.WebViewAssetLoader
 import app.focusproject.ui.theme.FocusTheme
 import kotlinx.coroutines.delay
 import java.io.File
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.foundation.layout.fillMaxWidth
+import app.focusproject.data.unlessCancelled
 
 /**
  * Runs an HTML file (a saved Claude artifact, for example) inside the app, with JavaScript, local
@@ -78,6 +84,8 @@ class HtmlViewerActivity : SteadyActivity() {
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_FULL = "fullscreen"
         private val DIRS = listOf("sources", "attachments", "html-open")
+        /** Where a page of another app is copied to. */
+        internal const val COPY = "html-open/page.html"
 
         /** The loader that serves the page folders; also used by [HtmlPreview]. */
         fun assetLoader(context: Context): WebViewAssetLoader = pageLoader(context.applicationContext, HOST, DIRS)
@@ -117,6 +125,7 @@ class HtmlViewerActivity : SteadyActivity() {
     private val pageTitle = mutableStateOf("")
     private val progress = mutableFloatStateOf(0f)
     private val error = mutableStateOf<String?>(null)
+    private val copying = mutableStateOf(false)
     private var path: String = ""
     private lateinit var frame: FrameLayout
     private var lost = 0
@@ -131,12 +140,18 @@ class HtmlViewerActivity : SteadyActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        path = resolvePath(intent) ?: run { finish(); return }
-        pageTitle.value = intent.getStringExtra(EXTRA_TITLE).orEmpty()
-        val url = urlFor(path) ?: run { finish(); return }
+        pageTitle.value = intent.getStringExtra(EXTRA_TITLE) ?: savedInstanceState?.getString("title").orEmpty()
+        val given = intent.getStringExtra(EXTRA_PATH) ?: COPY.takeIf { savedInstanceState != null && File(filesDir, it).isFile }; val from = if (given == null) sharedPage(intent) else null
+        if (given?.let { urlFor(it) } == null && from == null) { finish(); return }
         val view = webOr(this) { makeWebView() }
         web = view as? WebView
-        web?.let { w -> if (savedInstanceState?.let { w.restoreState(it) } == null) w.loadUrl(url) }
+        fun show(p: String) { path = p; web?.let { w -> if (savedInstanceState?.let { w.restoreState(it) } == null) urlFor(p)?.let { w.loadUrl(it) } } }
+        if (given != null) show(given)
+        else lifecycleScope.launch {
+            // It may have to come from a cloud first, so the window does not wait for it.
+            copying.value = true; val got = runCatching { withContext(Dispatchers.IO) { copyIn(from!!) } }.unlessCancelled(); copying.value = false
+            got.onSuccess { name -> if (pageTitle.value.isBlank()) pageTitle.value = name.substringBeforeLast('.'); show(COPY) }.onFailure { error.value = "It could not be read: ${it.message}" }
+        }
         frame = FrameLayout(this).apply { addView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
         fullscreen.value = savedInstanceState?.getBoolean("fullscreen") ?: intent.getBooleanExtra(EXTRA_FULL, false)
         applyFullscreen()
@@ -158,7 +173,8 @@ class HtmlViewerActivity : SteadyActivity() {
                     Box(Modifier.fillMaxSize().padding(if (full) androidx.compose.foundation.layout.PaddingValues(0.dp) else pad)) {
                         AndroidView({ (frame.parent as? ViewGroup)?.removeView(frame); frame }, Modifier.fillMaxSize())
                         val p by progress
-                        if (p in 0.01f..0.99f) LinearProgressIndicator({ p }, Modifier.align(Alignment.TopCenter).padding(0.dp))
+                        if (copying.value) LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth())
+                        else if (p in 0.01f..0.99f) LinearProgressIndicator({ p }, Modifier.align(Alignment.TopCenter).padding(0.dp))
                         error.value?.let { e ->
                             Column(Modifier.align(Alignment.Center).padding(24.dp)) {
                                 Text("The page could not be shown", style = MaterialTheme.typography.titleMedium)
@@ -207,19 +223,15 @@ class HtmlViewerActivity : SteadyActivity() {
         if (fullscreen.value) c.hide(WindowInsetsCompat.Type.systemBars()) else c.show(WindowInsetsCompat.Type.systemBars())
     }
 
-    /** The file's path inside the files folder; a page shared or opened from another app is copied in first. */
-    private fun resolvePath(i: Intent): String? {
-        i.getStringExtra(EXTRA_PATH)?.let { return it }
-        val uri = i.data ?: (if (i.action == Intent.ACTION_SEND) i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) else null) ?: return null
-        return runCatching {
-            val display = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "page.html"
-            pageTitle.value = display.substringBeforeLast('.')
-            val dir = File(filesDir, "html-open").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
-            val f = File(dir, "page.html")
-            contentResolver.openInputStream(uri)!!.use { input -> f.outputStream().use { input.copyTo(it) } }
-            "html-open/page.html"
-        }.getOrNull()
+    /** The page another app shared, or asked to be opened. */
+    private fun sharedPage(i: Intent): Uri? = i.data ?: @Suppress("DEPRECATION") (if (i.action == Intent.ACTION_SEND) i.getParcelableExtra(Intent.EXTRA_STREAM) else null)
+
+    /** Copies that page to where the viewer may read it, in the place of the one before. Returns its name. */
+    private fun copyIn(uri: Uri): String {
+        val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "page.html"
+        val f = File(filesDir, COPY); f.parentFile?.mkdirs(); val part = File(f.path + ".part")
+        try { (contentResolver.openInputStream(uri) ?: error("the file is gone")).use { input -> part.outputStream().use { input.copyTo(it) } }; check(part.renameTo(f)) { "there is no room for it" } } finally { part.delete() }
+        return name
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -304,7 +316,7 @@ class HtmlViewerActivity : SteadyActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         web?.saveState(outState)
-        outState.putBoolean("fullscreen", fullscreen.value)
+        outState.putBoolean("fullscreen", fullscreen.value); outState.putString("title", pageTitle.value)
     }
 
     override fun onPause() { super.onPause(); web?.onPause() }

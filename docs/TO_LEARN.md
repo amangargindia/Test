@@ -5,7 +5,7 @@ A "To learn" mark keeps things you still have to study properly easy to find.
 | What | Mark it | Find it |
 |---|---|---|
 | Note | Note menu > Mark To learn, or long-press several notes and tap the cap icon | Notes tab > To learn |
-| Source | Source dialog > To learn | Sources tab > To learn |
+| Source | Source form > To learn | Sources tab > To learn |
 | Flashcard | Card editor > To learn (also for every card saved at once) | Flashcards > To learn: list and Practise |
 | Mistake | The "Learned" switch: a mistake not learned yet is To learn | Mistakes tab > To learn |
 

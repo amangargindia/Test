@@ -206,7 +206,7 @@ internal fun DocEditor(vm: AppViewModel, d: LifeItem, onDone: () -> Unit) {
     Editor("Document", onDone, canSave = title.isNotBlank(), state = listOf(title, shelf, until, number, note), onSave = {
         runCatching { d.copy(title = title.trim(), url = shelf.label, day = until, body = if (number.isBlank() && note.isBlank()) "" else LifeVault.encryptText(first.copy(user = number.trim(), note = note.trim()).json())) }.onSuccess { vm.run { vm.app.life.put(it) }; onDone() }.onFailure { vm.toast("The vault is locked. Open it, then save.") }
     }) {
-        Writing(title, { title = it }, "Name of the document", style = MaterialTheme.typography.headlineSmall, voice = false)
+        Naming(title, { title = it }, "Name of the document", voice = false)
         EditRow(shelf.icon, "Shelf", value = shelf.label, tint = shelf.tint.readableOn(MaterialTheme.colorScheme.surface), onClick = { pick = "shelf" }); EditLine()
         EditRow(Icons.Outlined.Event, "Valid until", value = until?.let { LifeLogic.dayLabel(it) } ?: "No date", onClick = { pick = "day" }) { if (until != null) IconButton(onClick = { until = null }) { Icon(Icons.Outlined.Close, "No date") } }
         if (until != null) Text("It is in the calendar, and the morning message names it 60, 30, 7 and 1 days before.", Modifier.padding(start = 60.dp, end = 20.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

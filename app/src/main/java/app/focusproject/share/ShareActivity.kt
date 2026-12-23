@@ -49,7 +49,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.lifecycle.lifecycleScope
 import app.focusproject.data.unlessCancelled
 import app.focusproject.FocusApp
 import app.focusproject.MainActivity
@@ -67,9 +66,7 @@ import app.focusproject.ui.HtmlViewerActivity
 import app.focusproject.ui.Routes
 import app.focusproject.ui.screens.SourceFiles
 import app.focusproject.ui.theme.FocusTheme
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * "Add to Focus" in the phone's share menu: text, links, pictures, PDFs, HTML pages or any other
@@ -264,7 +261,7 @@ class ShareActivity : SteadyActivity() {
             out += app.repo.saveSource(s, emptySet(), emptySet())
         } else shared.files.forEachIndexed { i, uri ->
             val base = Source(projectId = pid, title = "", kind = SourceKind.OTHER)
-            val (file, display, mime) = withContext(Dispatchers.IO) { SourceFiles.copyIn(this@ShareActivity, uri, base.id) }
+            val (file, display, mime) = SourceFiles.copyIn(this@ShareActivity, uri, base.id)
             val title = if (shared.files.size == 1 && shared.subject.isNotBlank()) shared.subject else display.substringBeforeLast('.').ifBlank { "Shared file ${i + 1}" }
             out += app.repo.saveSource(base.copy(title = title, file = file, mime = mime, kind = ShareText.kindFor(display, mime),
                 url = if (i == 0) shared.url.orEmpty() else "", description = if (i == 0) ShareText.withoutUrl(shared.text, shared.url).take(2000) else ""),

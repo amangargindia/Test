@@ -22,7 +22,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Button
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,8 +39,8 @@ import androidx.compose.ui.window.DialogProperties
 
 /**
  * Pages that open over everything: full-screen editors and sheets that come up from the bottom. They are part of the
- * same window as the rest of the app rather than pop-up windows, so they slide in and out, follow the keyboard and
- * the system bars, and are never shut by a stray tap or swipe.
+ * same window as the rest of the app rather than pop-up windows, so they slide in and out and follow the keyboard and
+ * the system bars. What was written in one is never lost to a stray tap or swipe: see [Sheet].
  */
 class OverlayHost {
     internal class Page(val sheet: Boolean) {
@@ -82,7 +85,7 @@ private fun SheetFrame(page: OverlayHost.Page) {
         Surface(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(max = maxHeight - 24.dp).offset { IntOffset(0, pulled.toInt()) }.clickable(remember { MutableInteractionSource() }, null) {},
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(Modifier.navigationBarsPadding().imePadding()) {
-                Box(Modifier.fillMaxWidth().height(28.dp).draggable(rememberDraggableState { pulled = (pulled + it).coerceAtLeast(0f) }, Orientation.Vertical, onDragStopped = { v -> if (pulled > 220f || v > 1400f) page.onDismiss() else pulled = 0f }), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().height(28.dp).draggable(rememberDraggableState { pulled = (pulled + it).coerceAtLeast(0f) }, Orientation.Vertical, onDragStopped = { v -> val away = pulled > 220f || v > 1400f; if (away) page.onDismiss(); if (!away || page.open) pulled = 0f }), contentAlignment = Alignment.Center) {
                     Box(Modifier.size(36.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(2.dp)))
                 }
                 page.content()
@@ -93,11 +96,40 @@ private fun SheetFrame(page: OverlayHost.Page) {
 
 /** Shows [content] over the whole app while this is in the composition. */
 @Composable
-fun FullPage(onDismiss: () -> Unit, content: @Composable () -> Unit) = Overlay(false, onDismiss, content)
+fun FullPage(onDismiss: () -> Unit, content: @Composable () -> Unit) = Overlay(false, onDismiss) { CompositionLocalProvider(LocalTyped provides null, content = content) } // what is written on it is its own, not the sheet's it was opened from
 
-/** Shows [content] in a sheet from the bottom while this is in the composition. [window]: opened from inside a pop-up window, which this must lie on top of. */
+/** What was typed in the text boxes of a sheet: which of them no longer hold what they began with. The boxes keep it (VoiceFields). */
+class Typed {
+    private val changed = HashMap<Any, Boolean>()
+    fun note(box: Any, differs: Boolean) { changed[box] = differs }
+    val any get() = changed.values.any { it }
+}
+val LocalTyped = staticCompositionLocalOf<Typed?> { null }
+
+/**
+ * Shows [content] in a sheet from the bottom while this is in the composition. [window]: opened from inside a pop-up
+ * window, which this must lie on top of. [writes]: something is written in it, so once anything was typed, the shade
+ * behind it, its handle and Back ask before it goes.
+ */
 @Composable
-fun Sheet(onDismiss: () -> Unit, window: Boolean = false, content: @Composable () -> Unit) = if (window) CompositionLocalProvider(LocalOverlay provides null) { Overlay(true, onDismiss, content) } else Overlay(true, onDismiss, content)
+fun Sheet(onDismiss: () -> Unit, window: Boolean = false, writes: Boolean = false, content: @Composable () -> Unit) {
+    val typed = if (writes) remember { Typed() } else null; var leaving by remember { mutableStateOf(false) }
+    val shown: @Composable () -> Unit = { CompositionLocalProvider(LocalTyped provides typed, content = content) }; val leave = { if (typed?.any == true) leaving = true else onDismiss() }
+    if (window) CompositionLocalProvider(LocalOverlay provides null) { Overlay(true, leave, shown) } else Overlay(true, leave, shown)
+    if (leaving) AskToLeave(window, { leaving = false }) { leaving = false; onDismiss() }
+}
+
+/** Something was written and not saved: asked before it is let go. */
+@Composable
+fun AskToLeave(window: Boolean = false, onStay: () -> Unit, onLeave: () -> Unit) = Sheet(onStay, window) {
+    Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Leave without saving?", style = MaterialTheme.typography.titleLarge); Text("What you changed here will be lost.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            TextButton(onClick = onLeave) { Text("Leave", color = MaterialTheme.colorScheme.error) }
+            Button(onClick = onStay) { Text("Keep editing") }
+        }
+    }
+}
 
 @Composable
 private fun Overlay(sheet: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {

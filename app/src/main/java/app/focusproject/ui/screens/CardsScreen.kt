@@ -1,5 +1,11 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.focusproject.data.upTo
+import app.focusproject.ui.life.FormDialog
+import app.focusproject.ui.life.Naming
 import app.focusproject.ui.many
 import app.focusproject.ui.appear
 import app.focusproject.ui.LocalMotion
@@ -27,7 +33,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -101,8 +106,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import app.focusproject.data.Deck
-import app.focusproject.data.Habit
-import app.focusproject.data.TaskItem
 import app.focusproject.notes.DictationState
 import app.focusproject.notes.Markdown
 import app.focusproject.notes.MicButton
@@ -247,54 +250,11 @@ fun CardsScreen(vm: AppViewModel, nav: NavHostController) {
     }
     if (settings) StudySettingsDialog(vm) { settings = false }
     pickTask?.let { what ->
-        TaskPickerDialog(vm, title = if (what == "voice") "Which task are the cards about?" else "Card for which task?", onDismiss = { pickTask = null }) { t ->
+        TaskPicker(vm, title = if (what == "voice") "Which task are the cards about?" else "Card for which task?", onDismiss = { pickTask = null }) { t ->
             pickTask = null
             nav.navigate(if (what == "voice") Routes.cardAssistant(t.id) else Routes.card(null, "new", t.id))
         }
     }
-}
-
-/** Picks a task of the active project, grouped by habit, with search. */
-@Composable
-fun TaskPickerDialog(vm: AppViewModel, title: String, onDismiss: () -> Unit, onPick: (TaskItem) -> Unit) {
-    val project by vm.activeProject.collectAsStateWithLifecycle()
-    val habitById by vm.habitById.collectAsStateWithLifecycle()
-    val taskById by vm.taskById.collectAsStateWithLifecycle()
-    val locks by vm.locks.collectAsStateWithLifecycle()
-    var q by remember { mutableStateOf("") }
-    var showLocked by remember { mutableStateOf(false) }
-    val tasks = taskById.values.filter { it.projectId == project?.id && it.deletedAt == null && (showLocked || it.id !in locks) && (q.isBlank() || it.title.contains(q, true)) }
-        .sortedWith(compareBy({ habitById[it.habitId]?.sortOrder ?: 0 }, { it.status == "DONE" }, { it.sortOrder }))
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column {
-                OutlinedTextField(q, { q = it }, label = { Text("Search tasks") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                if (locks.isNotEmpty()) TextButton(onClick = { showLocked = !showLocked }) {
-                    Text(if (showLocked) "Hide locked tasks" else "Show ${locks.size} locked task${if (locks.size == 1) "" else "s"}")
-                }
-                Gap()
-                LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                    var last: String? = null
-                    tasks.forEach { t ->
-                        if (t.habitId != last) {
-                            last = t.habitId
-                            val h: Habit? = habitById[t.habitId]
-                            item(key = "h" + t.habitId) { Text(h?.name ?: "", style = MaterialTheme.typography.labelLarge, color = h?.color?.asColor() ?: MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)) }
-                        }
-                        item(key = t.id) {
-                            Text(t.title, Modifier.fillMaxWidth().clickable { onPick(t) }.padding(vertical = 10.dp, horizontal = 4.dp),
-                                color = if (t.status == "DONE") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                    if (tasks.isEmpty()) item { Text("No tasks. Add tasks in Plan first.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
 }
 
 /** Spaced repetition settings. */
@@ -302,33 +262,25 @@ fun TaskPickerDialog(vm: AppViewModel, title: String, onDismiss: () -> Unit, onP
 fun StudySettingsDialog(vm: AppViewModel, onDismiss: () -> Unit) {
     val prefs = vm.app.prefs
     @Suppress("UNUSED_VARIABLE") val tick by prefs.changes.collectAsState()
-    var steps by remember { mutableStateOf(prefs.learningSteps) }
-    var relearn by remember { mutableStateOf(prefs.relearningSteps) }
-    AlertDialog(
-        onDismissRequest = { prefs.learningSteps = steps; prefs.relearningSteps = relearn; onDismiss() },
-        title = { Text("Study settings") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Cards are scheduled with FSRS, the algorithm Anki uses. It learns how fast you forget each card.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Gap()
-                Text("Target recall: ${(prefs.fsrsRetention * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge)
-                Slider(prefs.fsrsRetention, { prefs.fsrsRetention = (it * 100).roundToInt() / 100f }, valueRange = 0.75f..0.97f)
-                Text("Higher means you remember more and review more often. 90% suits most study.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Gap()
-                Text("New cards per day: ${prefs.newCardsPerDay}", style = MaterialTheme.typography.labelLarge)
-                Slider(prefs.newCardsPerDay.toFloat(), { prefs.newCardsPerDay = it.roundToInt() }, valueRange = 0f..200f)
-                Gap()
-                OutlinedTextField(steps, { steps = it }, label = { Text("Learning steps (minutes)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(relearn, { relearn = it }, label = { Text("Relearning steps (minutes)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Gap()
-                Text("Longest interval: ${prefs.maxIntervalDays / 365} years", style = MaterialTheme.typography.labelLarge)
-                Slider(prefs.maxIntervalDays.toFloat(), { prefs.maxIntervalDays = (it / 365).roundToInt().coerceAtLeast(1) * 365 }, valueRange = 365f..36500f)
-            }
-        },
-        confirmButton = { TextButton(onClick = { prefs.learningSteps = steps; prefs.relearningSteps = relearn; onDismiss() }) { Text("Done") } },
-    )
+    var steps by rememberSaveable { mutableStateOf(prefs.learningSteps) }; var relearn by rememberSaveable { mutableStateOf(prefs.relearningSteps) }
+    fun close() { prefs.learningSteps = steps; prefs.relearningSteps = relearn; onDismiss() }
+    // Every change counts at once, so there is nothing to lose by leaving.
+    FormDialog("Study settings", confirm = "Done", cancel = null, writes = false, icon = Icons.Outlined.School, onDismiss = ::close, onSave = ::close) {
+        Text("Cards are scheduled with FSRS, the algorithm Anki uses. It learns how fast you forget each card.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Dial("Target recall", "${(prefs.fsrsRetention * 100).roundToInt()}%", "Higher means you remember more and review more often. 90% suits most study.") { Slider(prefs.fsrsRetention, { prefs.fsrsRetention = (it * 100).roundToInt() / 100f }, valueRange = 0.75f..0.97f) }
+        Dial("New cards a day", "${prefs.newCardsPerDay}", "") { Slider(prefs.newCardsPerDay.toFloat(), { prefs.newCardsPerDay = it.roundToInt() }, valueRange = 0f..200f) }
+        Dial("Longest interval", "${prefs.maxIntervalDays / 365} years", "") { Slider(prefs.maxIntervalDays.toFloat(), { prefs.maxIntervalDays = (it / 365).roundToInt().coerceAtLeast(1) * 365 }, valueRange = 365f..36500f) }
+        OutlinedTextField(steps, { steps = it }, label = { Text("Learning steps (minutes)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(relearn, { relearn = it }, label = { Text("Relearning steps (minutes)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** A setting on a slider, with its value large beside its name. */
+@Composable
+private fun Dial(name: String, value: String, what: String, slider: @Composable () -> Unit) = Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically) { Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall); Text(value, style = MaterialTheme.typography.titleLarge) }
+    slider()
+    if (what.isNotEmpty()) Text(what, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** The cards of one task: due summary, study, add, speak, and the list. */
@@ -417,11 +369,8 @@ fun DeckScreen(vm: AppViewModel, nav: NavHostController, deckId: String) {
         }
     }
     if (rename && deck != null) {
-        var name by remember { mutableStateOf(deck!!.name) }
-        AlertDialog(onDismissRequest = { rename = false }, title = { Text("Rename deck") },
-            text = { OutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
-            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { vm.run { vm.repo.updateDeck(deckId, name, deck!!.description) }; rename = false }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { rename = false }) { Text("Cancel") } })
+        var name by rememberSaveable { mutableStateOf(deck!!.name) }
+        FormDialog("Rename deck", canSave = name.isNotBlank(), icon = Icons.Outlined.Layers, onDismiss = { rename = false }, onSave = { vm.run { vm.repo.updateDeck(deckId, name, deck!!.description) }; rename = false }) { Naming(name, { name = it }, "Name") }
     }
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
@@ -520,8 +469,8 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
     // Pages attached as context for "Explain to AI": (name, readable text).
     var material by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    fun attachText(name: String, html: String) {
-        val text = app.focusproject.study.PageText.extract(html)
+    suspend fun attachText(name: String, html: String) {
+        val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { app.focusproject.study.PageText.extract(html) }
         if (text.isBlank()) { vm.toast("Nothing readable in $name"); return }
         material = material.filter { it.first != name } + (name to text)
     }
@@ -531,7 +480,7 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val name = ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                         if (c.moveToFirst()) c.getString(0) else null } ?: "Page"
-                    name to (ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().take(3_000_000).toByteArray().decodeToString() } ?: "")
+                    name to (ctx.contentResolver.openInputStream(uri)?.use { it.upTo(3_000_000).decodeToString() } ?: "")
                 }
             }.unlessCancelled().onSuccess { (n, html) -> attachText(n, html) }.onFailure { vm.toast("Could not read the file: ${it.message}") }
         }
@@ -545,7 +494,7 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
             allSources.filter { SourceFiles.isPage(it) }.map { it.title to "sources/${it.file}" }
     }
     fun attachStored(name: String, path: String) = aiScope.launch {
-        runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { java.io.File(ctx.filesDir, path).readText() } }.unlessCancelled()
+        runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { java.io.File(ctx.filesDir, path).inputStream().use { it.upTo(3_000_000).decodeToString() } } }.unlessCancelled()
             .onSuccess { attachText(name, it) }.onFailure { vm.toast("Could not read $name") }
     }
     var explainOpen by remember { mutableStateOf(cardId == "new") }
@@ -646,7 +595,7 @@ fun CardEditorScreen(vm: AppViewModel, nav: NavHostController, deckId: String?, 
             }
         }
     }
-    if (pickTask) TaskPickerDialog(vm, "File under which task?", onDismiss = { pickTask = false }) { task = it.id; pickTask = false }
+    if (pickTask) TaskPicker(vm, "File under which task?", onDismiss = { pickTask = false }) { task = it.id; pickTask = false }
 }
 
 /** A study session over "all" due cards of the project, one task ("task:<id>") or a deck. */

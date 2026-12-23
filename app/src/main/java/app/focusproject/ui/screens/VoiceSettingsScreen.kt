@@ -1,14 +1,16 @@
 package app.focusproject.ui.screens
 
+import androidx.compose.material.icons.outlined.Check
+import app.focusproject.ui.life.EditRow
+import app.focusproject.ui.life.FindSheet
+import app.focusproject.ui.life.NothingFound
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -17,11 +19,9 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -240,26 +240,12 @@ fun VoiceSettingsScreen(vm: AppViewModel, nav: NavHostController) {
     }
 
     if (pickLanguage) {
-        var q by remember { mutableStateOf("") }
-        val options = remember(q) { (listOf("auto") + VoiceConfig.languages.sortedBy { VoiceConfig.languageName(it) })
-            .filter { q.isBlank() || VoiceConfig.languageName(it).contains(q, true) } }
-        AlertDialog(
-            onDismissRequest = { pickLanguage = false },
-            title = { Text("Spoken language") },
-            text = {
-                Column {
-                    OutlinedTextField(q, { q = it }, label = { Text("Search") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                    LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                        items(options) { code ->
-                            Text(VoiceConfig.languageName(code), Modifier.fillMaxWidth().clickable { set(VoiceConfig.load(app.prefs).copy(language = code)); pickLanguage = false }
-                                .padding(vertical = 10.dp), color = if (code == cfg.language) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { pickLanguage = false }) { Text("Close") } },
-        )
+        val all = remember { listOf("auto") + VoiceConfig.languages.sortedBy { VoiceConfig.languageName(it) } }
+        FindSheet("Spoken language", "Find a language", { pickLanguage = false }) { q ->
+            val shown = all.filter { q.isBlank() || VoiceConfig.languageName(it).contains(q, true) }
+            items(shown, key = { it }) { code -> EditRow(if (code == cfg.language) Icons.Outlined.Check else null, VoiceConfig.languageName(code), tint = MaterialTheme.colorScheme.primary, onClick = { set(VoiceConfig.load(app.prefs).copy(language = code)); pickLanguage = false }) }
+            if (shown.isEmpty()) item { NothingFound("No language has this name.") }
+        }
     }
 }
 

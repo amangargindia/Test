@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.Close
@@ -19,7 +17,6 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Checkbox
@@ -29,15 +26,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -135,41 +129,11 @@ fun TaskSelectionBar(count: Int, onClose: () -> Unit, onMove: () -> Unit, onDone
 /** Moves the selected tasks, with their notes and cards, to another habit of the project. */
 @Composable
 fun MoveTasksDialog(vm: AppViewModel, ids: Set<String>, onDone: () -> Unit, onDismiss: () -> Unit) {
-    val habits = remember { mutableStateOf<List<Pair<Habit, String>>>(emptyList()) }
-    androidx.compose.runtime.LaunchedEffect(ids) {
-        val first = ids.firstOrNull()?.let { vm.repo.dao.task(it) } ?: return@LaunchedEffect
-        habits.value = vm.repo.dao.phases(first.projectId).flatMap { ph ->
-            vm.repo.dao.habits(ph.id).filter { !Repository.isReviewHabit(it.id) }.map { it to ph.name }
-        }
+    val habits by androidx.compose.runtime.produceState(emptyList<Pair<Habit, String>>(), ids) {
+        val first = ids.firstOrNull()?.let { vm.repo.dao.task(it) } ?: return@produceState
+        value = vm.repo.dao.phases(first.projectId).flatMap { ph -> vm.repo.dao.habits(ph.id).filter { !Repository.isReviewHabit(it.id) }.map { it to ph.name } }
     }
-    var pick by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Move ${ids.size} task" + if (ids.size == 1) "" else "s") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Their notes and flashcards move with them.", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                habits.value.forEach { (h, phase) ->
-                    Row(Modifier.fillMaxWidth().clickable { pick = h.id }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(pick == h.id, { pick = h.id })
-                        Icon(habitIcon(h.icon), null, tint = h.color.asColor())
-                        HGap(8)
-                        Column {
-                            Text(h.name)
-                            if (phase.isNotBlank()) Text(phase, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = pick != null, onClick = {
-                val target = pick!!
-                vm.run { vm.repo.moveTasks(ids.toList(), target); vm.toast("Moved") }
-                onDone()
-            }) { Text("Move") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    app.focusproject.ui.life.ChoiceSheet("Move ${many(ids.size, "task")} to", habits.map { (h, phase) -> app.focusproject.ui.life.Choice(h.id, h.name, phase, habitIcon(h.icon), h.color.asColor()) }, null, onDismiss, footer = {
+        Text("Their notes and flashcards move with them.", Modifier.padding(horizontal = 24.dp, vertical = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }) { to -> onDone(); vm.run { vm.repo.moveTasks(ids.toList(), to); vm.toast("Moved to ${habits.firstOrNull { it.first.id == to }?.first?.name}") } }
 }

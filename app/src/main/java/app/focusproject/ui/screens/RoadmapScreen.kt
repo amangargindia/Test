@@ -76,7 +76,7 @@ fun RoadmapScreen(vm: AppViewModel, nav: NavHostController) {
     val times by vm.taskTimes.collectAsStateWithLifecycle()
     val rewards by vm.rewards.collectAsStateWithLifecycle()
     var phaseFilter by remember { mutableStateOf<String?>(null) }
-    var edit by remember { mutableStateOf<TaskItem?>(null) }
+    var edit by app.focusproject.ui.life.rememberOpenOf<TaskItem>()
     var adding by remember { mutableStateOf<Pair<Habit?, List<Repository.DepSpec>>?>(null) }
     var rewardSpot by remember { mutableStateOf<RewardSpot?>(null) }
 

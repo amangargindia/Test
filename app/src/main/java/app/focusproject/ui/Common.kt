@@ -4,6 +4,11 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -146,12 +151,12 @@ fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifie
 @Composable
 fun ColorPicker(selected: Long, onSelect: (Long) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        HabitPalette.forEach { (_, c) ->
+        HabitPalette.forEach { (name, c) ->
             val isSel = c == selected
             Box(
-                Modifier.size(36.dp).background(c.asColor(), CircleShape)
+                Modifier.size(36.dp).clip(CircleShape).background(c.asColor())
                     .then(if (isSel) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
-                    .clickable { onSelect(c) }
+                    .selectable(isSel, role = Role.RadioButton) { onSelect(c) }.semantics { contentDescription = name }
             )
         }
     }

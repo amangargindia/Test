@@ -360,7 +360,7 @@ fun Bar(fraction: Float, color: Color, modifier: Modifier = Modifier) {
 /** The editor of a wallet, budget, bill, subscription, debt or category. Each looks like the thing it makes. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MoneyItemDialog(vm: AppViewModel, item: LifeItem, m: MoneyData, isNew: Boolean, onTx: (MoneyTx) -> Unit, onDone: () -> Unit) {
+internal fun MoneyItemDialog(vm: AppViewModel, item: LifeItem, m: MoneyData, isNew: Boolean, onTx: (MoneyTx) -> Unit, onDone: () -> Unit) {
     if (item.kind == LifeKind.CATEGORY) { CategoryEditor(vm, item, m.cats, isNew, onDone); return }
     val life = vm.app.life; val prefs = vm.app.prefs; val today = LifeLogic.today()
     var title by rememberSaveable { mutableStateOf(item.title) }; var amount by rememberSaveable { mutableStateOf(if (item.amount != 0.0) LifeLogic.money(item.amount).replace(",", "") else "") }
@@ -380,7 +380,7 @@ private fun MoneyItemDialog(vm: AppViewModel, item: LifeItem, m: MoneyData, isNe
         onDone()
     }, actions = { if (!isNew) IconButton(onClick = { open = "delete" }) { Icon(Icons.Outlined.DeleteOutline, "Delete") } }) {
         @Composable fun big(hint: String = "0") = Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { if (LifeLogic.sign.isNotBlank()) Text(LifeLogic.sign.trim(), Modifier.padding(start = 18.dp), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Writing(amount, { amount = it.replace("\n", "") }, hint, style = MaterialTheme.typography.displaySmall, singleLine = true, keyboard = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal), voice = true) }
-        @Composable fun named(hint: String) = Writing(title, { title = it.replace("\n", "") }, hint, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.headlineSmall, singleLine = true)
+        @Composable fun named(hint: String) = Naming(title, { title = it }, hint, Modifier.padding(horizontal = 4.dp))
         @Composable fun category(type: String) { val c = m.cat[extra]; EditRow(c?.let { lookIcons[MoneyLook.of(it, m.cat).icon] } ?: Icons.Outlined.Category, "Category", value = c?.title ?: "None", tint = c?.let { lookColor(MoneyLook.of(it, m.cat).color) } ?: MaterialTheme.colorScheme.onSurfaceVariant, onClick = { open = "category:$type" }) }
         @Composable fun wallet() { val w = m.wallet[ref]; EditRow(walletIcon(w), "Wallet", value = w?.title ?: "First one", tint = if (w == null) MaterialTheme.colorScheme.onSurfaceVariant else walletColor(w), onClick = { open = "wallet" }) }
         @Composable fun repeats(options: List<Pair<String, String>>) = EditRow(Icons.Outlined.Repeat, "Repeats", value = every.firstOrNull { it.first == tag }?.second ?: tag, onClick = { open = "every:" + options.joinToString(",") { it.first } })
@@ -390,7 +390,7 @@ private fun MoneyItemDialog(vm: AppViewModel, item: LifeItem, m: MoneyData, isNe
                 named("Name of the wallet")
                 Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) { MoneyLook.wallets.forEach { (k, n) -> val w = LifeItem(kind = LifeKind.WALLET, title = n, tag = k); Tile(n, walletIcon(w), walletColor(w), tag == k, Modifier.weight(1f), 40) { tag = k } } }
                 EditLine(); EditRow(Icons.Outlined.Start, "In it before the first payment here"); big(); EditLine()
-                Writing(extra, { extra = it.replace("\n", "").uppercase() }, "Currency, such as INR", Modifier.padding(start = 4.dp), singleLine = true, icon = Icons.Outlined.CurrencyExchange, voice = false); EditLine()
+                Writing(extra, { extra = it.replace("\n", "").uppercase() }, "Currency, such as INR", singleLine = true, icon = Icons.Outlined.CurrencyExchange, voice = false); EditLine()
                 EditRow(Icons.Outlined.Functions, "Counts in the total", onClick = { flag = !flag }) { Switch(!flag, { flag = !it }) }; EditLine()
                 EditRow(Icons.Outlined.NotificationsNone, "Balance in the notifications", onClick = { notice = !notice }) { Switch(notice, { notice = it }) }
             }
@@ -411,17 +411,17 @@ private fun MoneyItemDialog(vm: AppViewModel, item: LifeItem, m: MoneyData, isNe
                 repeats(if (bill) every else every.drop(1)); EditLine(); EditRow(Icons.Outlined.CalendarToday, if (bill) "Next due" else "Renews next", value = LifeLogic.dayLabel(day), onClick = { open = "day" }); EditLine()
                 if (!bill) { EditRow(Icons.Outlined.HourglassEmpty, "Free trial until", value = trial?.let { LifeLogic.dayLabel(it) } ?: "No trial", onClick = { open = "trial" }); EditLine() }
                 category(if (bill && flag) Tx.INCOME else Tx.EXPENSE); EditLine(); wallet(); EditLine()
-                if (!bill) { Writing(url, { url = it.replace("\n", "") }, "Page to manage or cancel it", Modifier.padding(start = 4.dp), singleLine = true, icon = Icons.Outlined.Link, voice = false); EditLine() }
-                Writing(body, { body = it }, "Note", Modifier.padding(start = 4.dp), icon = Icons.Outlined.Notes)
+                if (!bill) { Writing(url, { url = it.replace("\n", "") }, "Page to manage or cancel it", singleLine = true, icon = Icons.Outlined.Link, voice = false); EditLine() }
+                Writing(body, { body = it }, "Note", icon = Icons.Outlined.Notes)
                 if (amt != null && amt > 0 && tag != "NONE") Text("Next: " + MoneyMath.coming(made, 3).joinToString(", ") { LifeLogic.dayLabel(it) } + ". " + LifeLogic.cash(LifeLogic.monthly(made) * 12) + " a year.", Modifier.padding(horizontal = 20.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 History("Paid before", m.tx.filter { it.billId == item.id }, m, onTx)
             }
             else -> {
                 Segments(listOf("They owe me", "I owe them"), if (tag == "OWE") 1 else 0, tint = tint) { tag = if (it == 1) "OWE" else "OWED" }
                 val p = m.people.firstOrNull { it.title.equals(title.removePrefix("@").trim(), true) }
-                EditRow(null, "Who", value = title.ifBlank { "Choose" }, modifier = Modifier.padding(top = 4.dp), onClick = { open = "who" }) { p?.let { Spacer(Modifier.width(10.dp)); Avatar(it, 36) } }
+                EditRow(Icons.Outlined.Person, "Who", value = title.ifBlank { "Choose" }, modifier = Modifier.padding(top = 4.dp), onClick = { open = "who" }) { p?.let { Spacer(Modifier.width(10.dp)); Avatar(it, 36) } }
                 big(); EditLine(); EditRow(Icons.Outlined.CalendarToday, "Since", value = LifeLogic.dayLabel(day), onClick = { open = "day" }); EditLine()
-                Writing(body, { body = it }, "What for", Modifier.padding(start = 4.dp), icon = Icons.Outlined.Notes); EditLine()
+                Writing(body, { body = it }, "What for", icon = Icons.Outlined.Notes); EditLine()
                 if (!isNew) EditRow(Icons.Outlined.TaskAlt, "Settled", onClick = { flag = !flag }) { Switch(flag, { flag = it }) }
                 History("Repayments", m.tx.filter { it.debtId == item.id }, m, onTx)
             }

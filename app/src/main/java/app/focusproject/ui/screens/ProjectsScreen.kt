@@ -1,5 +1,7 @@
 package app.focusproject.ui.screens
 
+import app.focusproject.ui.life.rememberOpenOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import app.focusproject.ui.glide
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,8 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
@@ -25,7 +25,6 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,10 +44,8 @@ import app.focusproject.data.Project
 import app.focusproject.data.ProjectStatus
 import app.focusproject.ui.AppViewModel
 import app.focusproject.ui.ColorDot
-import app.focusproject.ui.ColorPicker
 import app.focusproject.ui.Gap
 import app.focusproject.ui.HGap
-import app.focusproject.ui.HabitPalette
 import app.focusproject.ui.Routes
 import app.focusproject.ui.asColor
 import app.focusproject.ui.backOrHome
@@ -59,8 +56,8 @@ import app.focusproject.ui.formatDate
 fun ProjectsScreen(vm: AppViewModel, nav: NavHostController, startCreating: Boolean = false) {
     val projects by vm.projects.collectAsStateWithLifecycle()
     val running by vm.running.collectAsStateWithLifecycle()
-    var create by remember { mutableStateOf(startCreating) }
-    var edit by remember { mutableStateOf<Project?>(null) }
+    var create by rememberSaveable { mutableStateOf(startCreating) }
+    var edit by rememberOpenOf<Project>()
     var confirmComplete by remember { mutableStateOf<Project?>(null) }
     var confirmDelete by remember { mutableStateOf<Project?>(null) }
 
@@ -128,7 +125,7 @@ fun ProjectsScreen(vm: AppViewModel, nav: NavHostController, startCreating: Bool
         }
     }
 
-    if (create || edit != null) ProjectDialog(edit, onDismiss = { create = false; edit = null }) { name, desc, color, phase ->
+    if (create || edit != null) ProjectForm(edit, onDismiss = { create = false; edit = null }) { name, desc, color, phase ->
         val e = edit
         vm.run {
             if (e == null) { vm.repo.createProject(name, desc, color, phase); nav.navigate(Routes.HOME) { popUpTo(0) } }
@@ -159,31 +156,3 @@ fun ProjectsScreen(vm: AppViewModel, nav: NavHostController, startCreating: Bool
     }
 }
 
-@Composable
-private fun ProjectDialog(existing: Project?, onDismiss: () -> Unit, onSave: (String, String, Long, String) -> Unit) {
-    var name by remember { mutableStateOf(existing?.name ?: "") }
-    var desc by remember { mutableStateOf(existing?.description ?: "") }
-    var color by remember { mutableStateOf(existing?.color ?: HabitPalette[7].second) }
-    var phase by remember { mutableStateOf("Phase 1") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "New project" else "Edit project") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Gap()
-                OutlinedTextField(desc, { desc = it }, label = { Text("Description (optional)") }, modifier = Modifier.fillMaxWidth())
-                if (existing == null) {
-                    Gap()
-                    OutlinedTextField(phase, { phase = it }, label = { Text("First phase") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Gap()
-                    Text("The new project becomes the active one.", style = MaterialTheme.typography.bodySmall)
-                }
-                Gap(12)
-                ColorPicker(color) { color = it }
-            }
-        },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name, desc, color, phase) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}

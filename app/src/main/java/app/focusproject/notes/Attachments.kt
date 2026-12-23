@@ -45,6 +45,13 @@ object Attachments {
         SCHEME + name
     }
 
+    /** A new file for a camera app to write to, never the last one again: that may still be being read. What is older than a day is cleared away. */
+    fun forCamera(context: Context, ext: String = "jpg"): File {
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }; val now = System.currentTimeMillis()
+        dir.listFiles()?.forEach { if (now - it.lastModified() > 86_400_000L) it.delete() }
+        return File(dir, "shot-$now.$ext")
+    }
+
     private fun copy(context: Context, uri: Uri, ext: String): String {
         val name = UUID.randomUUID().toString() + "." + ext
         copy(context, uri, File(dir(context), name)); return name

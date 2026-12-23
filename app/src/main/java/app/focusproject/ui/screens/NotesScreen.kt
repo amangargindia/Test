@@ -5,7 +5,6 @@ import app.focusproject.ui.theme.marker
 import app.focusproject.data.unlessCancelled
 import app.focusproject.data.SourceTarget
 import app.focusproject.ui.ConfirmDelete
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Style
@@ -19,80 +18,55 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.FormatBold
-import androidx.compose.material.icons.outlined.FormatItalic
-import androidx.compose.material.icons.outlined.FormatQuote
-import androidx.compose.material.icons.outlined.InsertLink
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.ReportProblem
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StickyNote2
-import androidx.compose.material.icons.outlined.Title
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import app.focusproject.ui.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import app.focusproject.ui.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import app.focusproject.data.Note
-import app.focusproject.data.newId
-import app.focusproject.notes.DictationState
 import app.focusproject.notes.Markdown
-import app.focusproject.notes.MicButton
-import app.focusproject.notes.insertPhrase
 import app.focusproject.ui.AppViewModel
 import app.focusproject.ui.ColorDot
 import app.focusproject.ui.EmptyState
@@ -134,8 +108,8 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
         noteMistakeLinks.filter { it.mistakeId in live }.groupingBy { it.noteId }.eachCount()
     }
     var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
-    var addingSource by remember { mutableStateOf(false) }
-    var addingMistake by remember { mutableStateOf(false) }
+    var addingSource by rememberSaveable { mutableStateOf(false) }
+    var addingMistake by rememberSaveable { mutableStateOf(false) }
     var pickMistake by remember { mutableStateOf(false) }
     // AI search: ranks notes by meaning (embeddings) mixed with words; "Ask" answers from the notes.
     var aiSearch by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -342,15 +316,15 @@ fun NotesScreen(vm: AppViewModel, nav: NavHostController) {
             }
         }
     }
-    if (pickTask) TaskPickerDialog(vm, "Attach ${selected.size} note${if (selected.size == 1) "" else "s"} to", onDismiss = { pickTask = false }) { t ->
+    if (pickTask) TaskPicker(vm, "Attach ${selected.size} note${if (selected.size == 1) "" else "s"} to", onDismiss = { pickTask = false }) { t ->
         pickTask = false; refile(t.id, t.habitId)
     }
-    if (pickMistake) MistakePickerDialog(vm, "Attach ${selected.size} note${if (selected.size == 1) "" else "s"} to a mistake", onDismiss = { pickMistake = false }) { m ->
+    if (pickMistake) MistakePicker(vm, "Attach ${selected.size} note${if (selected.size == 1) "" else "s"} to a mistake", onDismiss = { pickMistake = false }) { m ->
         pickMistake = false
         val ids = selected.toList(); selected = emptySet()
         vm.run { ids.forEach { vm.repo.attachNoteToMistake(m.id, it) }; vm.toast("Attached to ${m.title}") }
     }
-    if (pickHabit) HabitPickerDialog(vm, "Attach to a habit", onDismiss = { pickHabit = false }) { h -> pickHabit = false; refile(null, h.id) }
+    if (pickHabit) HabitPicker(vm, "Attach to a habit", onDismiss = { pickHabit = false }) { h -> pickHabit = false; refile(null, h.id) }
     if (confirmDelete) app.focusproject.ui.ConfirmDelete("${selected.size} note" + if (selected.size == 1) "" else "s", null, onDismiss = { confirmDelete = false }) {
         val ids = selected.toList(); selected = emptySet(); confirmDelete = false
         vm.run { ids.forEach { vm.repo.deleteNote(it) } }
