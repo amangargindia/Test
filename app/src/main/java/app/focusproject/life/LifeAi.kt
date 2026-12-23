@@ -38,10 +38,31 @@ class LifeAi(private val app: FocusApp) {
     // ---- journal ----
 
     /** Fixes dictation slips and punctuation without changing what was said. */
-    suspend fun tidy(text: String): String = chat.complete("Tidy this journal text, which was partly dictated: fix spelling, punctuation, false starts and paragraph breaks. Keep the user's words, voice, facts, order, language, # headings, @names and #tags exactly, and marks like [[1]] exactly where they are. Do not add or leave out anything they said. Return only the text. $rules", text, json = false).trim()
+    suspend fun tidy(text: String, what: String = "journal text"): String = chat.complete("Tidy this $what, which was partly dictated: fix spelling, punctuation, false starts and paragraph breaks. Keep the user's words, voice, facts, order, language, # headings, @names and #tags exactly, and marks like [[1]] exactly where they are. Do not add or leave out anything they said. Return only the text. $rules", text, json = false).trim()
 
     /** Sorts one long entry into "# Section" parts. */
     suspend fun sections(text: String, known: List<String>): String = chat.complete("Sort this journal entry into sections, each starting with a line \"# Name\" (one or two words, such as Job, Family, Health, Study). Reuse these names where they fit: ${known.take(12).joinToString()}. Move sentences to the section they belong to, but keep every sentence, word for word, with @names, #tags and marks like [[1]]. Return only the entry. $rules", text, json = false).trim()
+
+    // ---- notes ----
+
+    /** Sorts a note under headings of its own. */
+    suspend fun headings(text: String): String = chat.complete("Give this note a clear shape: group what belongs together under short headings (\"## Name\"), make lists of what is a list, and \"- [ ] \" lines of what is still to be done. Keep every fact, name, number, @name, #tag and link, the user's own words and language, and marks like [[1]]. Add nothing. Return only the note. $rules", text, json = false).trim()
+
+    /** What a long note says, short enough to read at a glance. */
+    suspend fun gist(title: String, text: String): String = chat.complete("Say what this note says: one or two plain sentences, then up to five short points starting with \"- \", then, only if there are any, \"Open: \" and what is still undecided or to be done. Only what the note says. $rules", "$title\n\n$text", json = false).trim()
+
+    /** The things to do that a text names, as tasks to check before they are saved. */
+    suspend fun tasksIn(text: String, items: List<LifeItem>, tx: List<MoneyTx>): List<LifeQuick.Draft> {
+        val o = json("Find what the user still has to do in this note. Key: items, an array of objects with type (task, or event when it is an appointment at a time), title (short, starts with a verb, @names kept), date (YYYY-MM-DD, only when the note says or clearly means one) and time (HH:MM, only when given). Leave out what is done already (\"[x]\") and what is only an idea. An empty array when there is nothing. Today is ${LocalDate.now()} (${LocalDate.now().dayOfWeek}).", text)
+        return runCatching { o["items"]!!.jsonArray.mapNotNull { e -> val dated = !e.jsonObject["date"]?.jsonPrimitive?.contentOrNull.isNullOrBlank(); LifeQuick.fromAi(e.jsonObject, items, tx)?.let { d -> if (dated || d.item?.kind != LifeKind.TASK) d else d.copy(detail = d.item.title, item = d.item.copy(day = null, at = null)) } } }.getOrDefault(emptyList())
+    }
+
+    data class Filed(val title: String, val book: String, val tags: List<String>)
+    /** A name for a note, the notebook it fits, and tags. */
+    suspend fun file(text: String, books: List<LifeItem>): Filed {
+        val o = json("Name and file this note. Keys: title (under 60 characters, says what is in it), notebook (exactly one of the names given when one fits; else a short new name), tags (up to 3 lower-case topic words).", "Notebooks: ${books.joinToString("; ") { it.title + if (it.body.isBlank()) "" else " (${it.body.take(80)})" }.ifBlank { "none yet" }}\n\nNote:\n${text.take(6000)}")
+        return Filed(o["title"]?.jsonPrimitive?.contentOrNull.orEmpty().trim(), o["notebook"]?.jsonPrimitive?.contentOrNull.orEmpty().trim(), runCatching { o["tags"]!!.jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull } }.getOrDefault(emptyList()).map { it.removePrefix("#").trim().lowercase().replace(' ', '-') }.filter { it.isNotEmpty() })
+    }
 
     data class Reflection(val summary: String, val mood: Int, val tags: List<String>, val question: String, val people: List<String>)
     suspend fun reflect(facts: DayFacts): Reflection {
@@ -100,7 +121,8 @@ class LifeAi(private val app: FocusApp) {
 
     suspend fun person(p: LifeItem, page: LifePeople.Page): String = chat.complete("The user wants to be a good friend to ${p.title}. From their own notes write, in short Markdown: a two-sentence picture of how things are with them lately; things to ask about next time; two or three gift or plan ideas that fit what is written. Only use what is there; say so when there is little. $rules",
         "About ${p.title}: ${p.tag}. ${p.body}. Birthday ${p.extra}\n\n" + page.entries.take(14).joinToString("\n\n") { "${LifeLogic.date(it.day ?: 0)}: ${it.body.take(900)}" } + "\n\nPlans: " + page.plans.take(10).joinToString("; ") { "${it.day?.let(LifeLogic::date)} ${it.title}" } +
-            "\nPhotos: " + page.photos.take(10).joinToString("; ") { it.title } + "\nPayments: " + page.payments.take(10).joinToString("; ") { "${it.kind.lowercase()} ${LifeLogic.money(it.amount)} ${it.note}" }, json = false).trim()
+            "\nNotes: " + page.written.take(6).joinToString("; ") { LifeNotes.name(it) + ": " + LifeText.plain(it.body).take(400) } +
+                "\nPhotos: " + page.photos.take(10).joinToString("; ") { it.title } + "\nPayments: " + page.payments.take(10).joinToString("; ") { "${it.kind.lowercase()} ${LifeLogic.money(it.amount)} ${it.note}" }, json = false).trim()
 
     // ---- war mode ----
 
@@ -129,10 +151,10 @@ class LifeAi(private val app: FocusApp) {
 
     /** Everything said in one go, as drafts to check. */
     suspend fun quick(text: String, items: List<LifeItem>, tx: List<MoneyTx>): List<LifeQuick.Draft> {
-        val o = json("Turn what the user said into records. Key: items, an array of objects with key type (expense, income, journal, task, event, track, quote, person, list_item or find) and, where they apply: title, text, amount (number), category, wallet, person, date (YYYY-MM-DD), time (HH:MM), minutes, unit, list, url, avoidable, waste. " +
-            "For journal put the words in text, keeping the user's wording. For track, title is the tracker's name and durations are minutes. Never make up amounts, people or dates. Today is ${LocalDate.now()} (${LocalDate.now().dayOfWeek}).",
+        val o = json("Turn what the user said into records. Key: items, an array of objects with key type (expense, income, journal, task, event, track, quote, person, list_item, find or note) and, where they apply: title, text, amount (number), category, wallet, person, date (YYYY-MM-DD), time (HH:MM), minutes, unit, list, url, notebook, avoidable, waste. " +
+            "For journal put the words in text, keeping the user's wording. A note is something to keep that is not about a day (an idea, a plan, how something works, a code or measure to remember); put it in text, a short name in title, and in notebook the name of the one it fits, or nothing. For track, title is the tracker's name and durations are minutes. Never make up amounts, people or dates. Today is ${LocalDate.now()} (${LocalDate.now().dayOfWeek}).",
             "Expense categories: ${items.filter { it.kind == LifeKind.CATEGORY && it.tag == "EXPENSE" }.joinToString { it.title }}\nIncome categories: ${items.filter { it.kind == LifeKind.CATEGORY && it.tag == "INCOME" }.joinToString { it.title }}\nWallets: ${items.filter { it.kind == LifeKind.WALLET }.joinToString { it.title }}\n" +
-                "Trackers: ${items.filter { it.kind == LifeKind.TRACKER }.joinToString { "${it.title} (${it.extra.ifBlank { it.tag.lowercase() }})" }}\nPeople: ${items.filter { it.kind == LifeKind.PERSON }.joinToString { it.title }}\n\nThe user said: $text")
+                "Trackers: ${items.filter { it.kind == LifeKind.TRACKER }.joinToString { "${it.title} (${it.extra.ifBlank { it.tag.lowercase() }})" }}\nPeople: ${items.filter { it.kind == LifeKind.PERSON }.joinToString { it.title }}\nNotebooks: ${LifeNotes.books(items).joinToString { it.title }}\n\nThe user said: $text")
         return runCatching { o["items"]!!.jsonArray.mapNotNull { LifeQuick.fromAi(it.jsonObject, items, tx) } }.getOrDefault(emptyList())
     }
 }

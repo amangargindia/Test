@@ -131,7 +131,7 @@ object WidgetUpdater {
         Kind(TasksWidgetReceiver::class.java, study) { TasksWidget() }, Kind(CardsWidgetReceiver::class.java, study) { CardsWidget() },
         Kind(CalendarWidgetReceiver::class.java, study) { CalendarWidget() }, Kind(QuickWidgetReceiver::class.java, setOf(LOOK)) { QuickWidget() },
         Kind(WalletWidgetReceiver::class.java, life) { WalletWidget() }, Kind(QuoteWidgetReceiver::class.java, life) { QuoteWidget() },
-        Kind(LifeTodayWidgetReceiver::class.java, life) { LifeTodayWidget() },
+        Kind(LifeTodayWidgetReceiver::class.java, life) { LifeTodayWidget() }, Kind(NotesWidgetReceiver::class.java, life) { NotesWidget() },
     )
 
     private fun placed(context: Context, k: Kind) = runCatching { AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, k.receiver)).isNotEmpty() }.getOrDefault(false)
@@ -965,5 +965,38 @@ class LifeTodayWidget : GlanceAppWidget() {
         } }
     }
 }
+
+/** The notes of Life: the pinned ones and the last ones, each a tap from being open, with buttons to write and to speak. */
+class NotesWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
+    /** What a line needs: the address, the name and the notebook. */
+    internal suspend fun load(context: Context): List<Triple<String, String, String>> {
+        val items = app(context).db.life().liveItems(); val books = items.filter { it.kind == LifeKind.NOTEBOOK }.associateBy { it.id }
+        return items.filter { it.kind == LifeKind.NOTE }.sortedWith(compareByDescending<app.focusproject.data.LifeItem> { it.flag }.thenByDescending { it.updatedAt }).take(12).map { Triple(it.id, app.focusproject.life.LifeNotes.name(it), books[it.ref]?.let { b -> LifeText.plain(b.title) }.orEmpty()) }
+    }
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val colors = colors(context)
+        provideContent { Themed(colors) {
+            val notes = rememberWidgetData { load(context) } ?: return@Themed Loading()
+            val room = ((LocalSize.current.height.value - 62) / 27).toInt().coerceIn(1, 10)
+            Panel { Column(GlanceModifier.fillMaxSize()) {
+                Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(GlanceModifier.defaultWeight().clickable(openApp(context, route = "life/notes"))) { Title("Notes") }
+                    listOf(Triple(R.drawable.ic_w_mic, "Speak a note", "life/note/new?voice=1"), Triple(R.drawable.ic_w_add, "Write a note", "life/note/new")).forEach { (icon, say, route) ->
+                        Box(GlanceModifier.padding(start = 6.dp)) { Box(GlanceModifier.size(36.dp).cornerRadius(18.dp).background(GlanceTheme.colors.secondaryContainer).clickable(openApp(context, route = route)), contentAlignment = Alignment.Center) { Image(ImageProvider(icon), say, GlanceModifier.size(18.dp), colorFilter = ColorFilter.tint(GlanceTheme.colors.onSecondaryContainer)) } }
+                    }
+                }
+                Spacer(GlanceModifier.height(4.dp))
+                if (notes.isEmpty()) Label("Nothing here yet", 13.sp)
+                notes.take(room).forEach { (id, name, book) -> Row(GlanceModifier.fillMaxWidth().padding(vertical = 4.dp).clickable(openApp(context, route = "life/note/$id")), verticalAlignment = Alignment.CenterVertically) {
+                    Label(name, 13.sp, GlanceTheme.colors.onSurface, modifier = GlanceModifier.defaultWeight()); if (book.isNotBlank() && LocalSize.current.width.value > 200) Label(book.take(16), 11.sp, GlanceTheme.colors.primary, modifier = GlanceModifier.padding(start = 6.dp)) } }
+            } }
+        } }
+    }
+}
+
+class NotesWidgetReceiver : FocusWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = NotesWidget() }
 
 class LifeTodayWidgetReceiver : FocusWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = LifeTodayWidget() }

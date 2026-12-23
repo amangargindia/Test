@@ -77,7 +77,7 @@ class TypingSpeedTest {
 
     @Test fun pages() {
         fill(); val today = LifeLogic.today(); val words = "Taxi home with @Person"
-        val pages = System.getProperty("speedPages")?.split(',') ?: ("life life/entry/$today life/entry/${today - 3} life/journal life/journal?tab=People life/journal?tab=Quotes life/journal?tab=Lists life/journal?tab=Saved life/money?add=1 life/money?tab=Transactions " +
+        val pages = System.getProperty("speedPages")?.split(',') ?: ("life life/entry/$today life/entry/${today - 3} life/note/ln1 life/note/new life/notes life/journal life/journal?tab=People life/journal?tab=Quotes life/journal?tab=Lists life/journal?tab=Saved life/money?add=1 life/money?tab=Transactions " +
             "life/calendar?add=1 life/calendar?tab=Tasks life/vault life/ask?q= life/tracker/tr0 notes note/n0 note/new cards card/d/new card/d/c0 assistant task/t0 logpast/t0 projects app_blocks").split(' ')
         ActivityScenario.launch(MainActivity::class.java).use { sc ->
             lateinit var a: MainActivity; sc.onActivity { a = it }; settle()

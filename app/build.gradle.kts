@@ -14,8 +14,8 @@ android {
         applicationId = "app.focusproject"
         minSdk = 26
         targetSdk = 36
-        versionCode = 39
-        versionName = "1.31.0"
+        versionCode = 40
+        versionName = "1.34.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // Phones (64-bit ARM) and the 64-bit emulator.

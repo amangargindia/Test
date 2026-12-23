@@ -474,7 +474,7 @@ private fun remade(route: String): List<String>? = when {
     route.startsWith("life/entry/") || route.startsWith("life/day/") -> listOf("life/entry/", "life/day/")
     route.startsWith("life/report") -> listOf("life/report")
     route.startsWith("study/") -> listOf("study/")
-    route.startsWith("note/new") || ONCE.containsMatchIn(route) && !route.startsWith("card/") -> emptyList()
+    route.startsWith("note/new") || route.startsWith("life/note/new") || ONCE.containsMatchIn(route) && !route.startsWith("card/") -> emptyList()
     else -> null
 }
 private val ONCE = Regex("[?&]\\w+=1(&|$)")

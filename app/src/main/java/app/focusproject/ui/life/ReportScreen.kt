@@ -200,7 +200,7 @@ private fun ReportPage(html: String, background: Int) {
     web?.let { w -> LifecycleResumeEffect(w) { w.onResume(); onPauseOrDispose { w.onPause() } } }
 }
 
-private fun picture(context: Context, src: String, side: Int): String? = quietly("a picture of the report") {
+internal fun picture(context: Context, src: String, side: Int): String? = quietly("a picture of the report") {
     Attachments.load(context, src, side)?.let { b -> val out = java.io.ByteArrayOutputStream(); b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out); "data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP) }
 }
 
@@ -215,7 +215,7 @@ private fun load(context: Context, html: String, ready: (WebView?) -> Unit) {
     web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
 }
 
-private fun printPage(context: Context, html: String, name: String) = load(context, html) { v ->
+internal fun printPage(context: Context, html: String, name: String) = load(context, html) { v ->
     if (v == null) android.widget.Toast.makeText(context, "The page could not be made ready for printing", android.widget.Toast.LENGTH_LONG).show()
     // Some small phones have nothing to print with at all.
     else if ((context.getSystemService(Context.PRINT_SERVICE) as? PrintManager)?.let { m -> runCatching { m.print(name, v.createPrintDocumentAdapter(name), PdfFile.A4) }.isSuccess } != true) android.widget.Toast.makeText(context, "This phone cannot print. Save the report as a PDF or share it.", android.widget.Toast.LENGTH_LONG).show()

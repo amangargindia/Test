@@ -1,5 +1,6 @@
 package app.focusproject.ui.life
 
+import app.focusproject.life.LifeNotes
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -92,6 +93,8 @@ fun ItemScreen(vm: AppViewModel, nav: NavHostController, id: String) {
     when (it?.kind) {
         LifeKind.BOOK -> BookScreen(vm, nav, it, items)
         LifeKind.QUOTE -> QuoteScreen(vm, nav, it, items)
+        LifeKind.NOTE -> NoteScreen(vm, nav, it.id)
+        LifeKind.NOTEBOOK -> NotebookScreen(vm, nav, it.id)
         LifeKind.FIND -> SavedScreen(vm, nav, it, items)
         LifeKind.LISTNAME -> ListPage(vm, nav, it.title, items)
         null -> LifeScaffold("Not here", nav) { p -> Box(Modifier.padding(p)) { Hint("This is not here any more. It may be in the recycle bin.") } }
@@ -105,8 +108,12 @@ private fun linkKind(k: String) = when (k) { LifeKind.BOOK -> "book"; LifeKind.F
 @Composable
 internal fun WrittenAbout(vm: AppViewModel, nav: NavHostController, items: List<LifeItem>, i: LifeItem) {
     val l = remember(items, i.id) { LifeLinks.backlinks(items, linkKind(i.kind), i.id) }; val people = remember(items) { LifePeople.people(items) }
-    if (l.isNotEmpty()) LifeCard("Linked from", icon = Icons.Outlined.Link, tint = LifeArea.JOURNAL.color) { l.take(12).forEachIndexed { n, x -> if (n > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        Column(Modifier.fillMaxWidth().clickable { if (x.kind == LifeKind.JOURNAL) nav.navigate("life/entry/${x.day}") else LifeLinks.route(linkKind(x.kind), x.id)?.let { nav.navigate(it) } }.padding(vertical = 8.dp)) { Text(if (x.kind == LifeKind.JOURNAL) LifeLogic.dayLabel(x.day) else LifeKind.label(x.kind), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); MentionText(LifeText.plain(x.title.ifBlank { x.body }).take(300), people, maxLines = 3) } } }
+    val name = remember(i.title, i.body) { LifeText.plain(i.title).ifBlank { LifeNotes.preview(i, 60) } }
+    LifeCard(if (l.isEmpty()) "Notes about it" else "Linked from", icon = if (l.isEmpty()) LifeArea.NOTES.icon else Icons.Outlined.Link, tint = if (l.isEmpty()) LifeArea.NOTES.color else LifeArea.JOURNAL.color, action = { if (LifeLinks.route(linkKind(i.kind), i.id) != null) TextButton(onClick = { nav.newNote(title = name, text = LifeText.linkTo(linkKind(i.kind), i.id, name) + "\n\n") }) { Text("New note") } }) {
+        if (l.isEmpty()) Text("What you write about it anywhere, with @, shows here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        l.take(12).forEachIndexed { n, x -> if (n > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Column(Modifier.fillMaxWidth().clickable { nav.navigate(LifeLinks.home(x)) }.padding(vertical = 8.dp)) { Text(if (x.kind == LifeKind.JOURNAL) LifeLogic.dayLabel(x.day) else LifeKind.label(x.kind), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); MentionText(LifeLinks.wordsAbout(x, setOf("${linkKind(i.kind)}/${i.id}")).take(300), people, maxLines = 3) } }
+    }
 }
 
 /** The menu of a page about one thing. */

@@ -1191,7 +1191,7 @@ class Repository(private val db: AppDatabase) {
         }
         val life = db.life()
         life.deletedItems().filter { it.kind != LifeKind.WALLET || it.title.isNotBlank() }.forEach { i ->
-            out += TrashItem(TrashKind.LIFE, i.id, i.title.ifBlank { i.body.take(80).ifBlank { LifeKind.label(i.kind) } }, LifeKind.label(i.kind), i.deletedAt!!, "You")
+            out += TrashItem(TrashKind.LIFE, i.id, if (i.kind == LifeKind.NOTE) app.focusproject.life.LifeNotes.name(i) else i.title.ifBlank { i.body.take(80).ifBlank { LifeKind.label(i.kind) } }, LifeKind.label(i.kind), i.deletedAt!!, "You")
         }
         val names = life.everyOf(LifeKind.CATEGORY).associateBy { it.id }
         life.deletedTx().forEach { x ->
@@ -1247,7 +1247,12 @@ class Repository(private val db: AppDatabase) {
                 dao.session(g.sessionId)?.let { dao.upsertSession(recomputed(it).copy(updatedAt = t)) }
                 onSegmentsChanged?.invoke()
             }
-            TrashKind.LIFE -> db.life().item(id)?.let { db.life().put(it.copy(deletedAt = null, updatedAt = t)) }
+            TrashKind.LIFE -> db.life().item(id)?.let { i ->
+                db.life().put(i.copy(deletedAt = null, updatedAt = t))
+                // A notebook comes back with the notes that went with it, and a note with the notebook it is in.
+                if (i.kind == LifeKind.NOTEBOOK) db.life().deletedItems().filter { it.kind == LifeKind.NOTE && it.ref == id && near(it.deletedAt, i.deletedAt) }.map { it.copy(deletedAt = null, updatedAt = t) }.let { if (it.isNotEmpty()) db.life().insertItems(it) }
+                if (i.kind == LifeKind.NOTE) i.ref?.let { db.life().item(it) }?.takeIf { it.deletedAt != null }?.let { db.life().put(it.copy(deletedAt = null, updatedAt = t)) }
+            }
             TrashKind.MONEY -> db.life().tx(id)?.let { db.life().putTx(it.copy(deletedAt = null, updatedAt = t)) }
             TrashKind.OTHER -> db.life().trashEntry(id)?.let { e ->
                 (onRestoreOther ?: error("This cannot be put back here")).invoke(e)

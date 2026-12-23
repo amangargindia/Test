@@ -169,16 +169,20 @@ class LifeStore(private val app: FocusApp) {
                 }
             }
             val inText = LifeText.pictures(e?.body.orEmpty()).toSet()
-            dao.ofKindOn(LifeKind.PHOTO, from).filter { along || it.url in inText }.map { it.copy(day = to, updatedAt = System.currentTimeMillis()) }.let { if (it.isNotEmpty()) { dao.insertItems(it); changed() } }
+            dao.ofKindOn(LifeKind.PHOTO, from).filter { it.ref == null && along || it.url in inText }.map { it.copy(day = to, updatedAt = System.currentTimeMillis()) }.let { if (it.isNotEmpty()) { dao.insertItems(it); changed() } }
             }
         }
     }
 
-    private suspend fun outOfText(p: LifeItem) = entryLock.withLock { val e = p.day?.let { journal(it) } ?: return@withLock; val t = LifeText.without(e.body, p.url); if (t != e.body) put(e.copy(body = t)) }
-    /** A photo goes to the recycle bin, and out of the entry it is in. */
+    private suspend fun outOfText(p: LifeItem) {
+        // A photo in a note has a day of its own, and may be in that day's entry as well.
+        p.ref?.let { id -> noteLock.withLock { note(id)?.let { n -> val t = LifeText.without(n.body, p.url); if (t != n.body) put(n.copy(body = t)) } } }
+        entryLock.withLock { val e = p.day?.let { journal(it) } ?: return@withLock; val t = LifeText.without(e.body, p.url); if (t != e.body) put(e.copy(body = t)) }
+    }
+    /** A photo goes to the recycle bin, and out of the entry or the note it is in. */
     suspend fun deletePhoto(p: LifeItem) { delete(p.id); outOfText(p) }
     /** A photo belongs to another day. */
-    suspend fun movePhoto(p: LifeItem, day: Long) { if (day == p.day) return; outOfText(p); put(p.copy(day = day)) }
+    suspend fun movePhoto(p: LifeItem, day: Long) { if (day == p.day) return; if (p.ref == null) outOfText(p); put(p.copy(day = day)) }
 
     /** Adds text to a day's entry (made if there is none), at the end or in the section named [section]. */
     suspend fun addToJournal(day: Long, text: String, section: String? = null, mood: Int? = null): LifeItem = editEntry(day) { e ->
@@ -187,6 +191,48 @@ class LifeStore(private val app: FocusApp) {
         // A name that cannot be a heading must not cost the words: they go to the end then.
         val body = (if (name.isEmpty()) null else named(b))?.let { s -> LifeSections.replace(b, s, (LifeSections.text(b, s).trimEnd() + "\n" + text).trim()) } ?: (e.body.trimEnd() + "\n\n" + text).trim()
         e.copy(body = body, amount = mood?.toDouble() ?: e.amount)
+    }
+
+    // ---- notes and notebooks ----
+
+    private val noteLock = Mutex()
+    suspend fun note(id: String): LifeItem? = dao.item(id)?.takeIf { it.kind == LifeKind.NOTE && it.deletedAt == null }
+
+    /** Changes a note, making it in notebook [book] if there is none with this id. One change at a time, as for a day's entry. */
+    suspend fun editNote(id: String, book: String? = null, change: (LifeItem) -> LifeItem): LifeItem = noteLock.withLock { val old = dao.item(id); val n = old ?: LifeItem(id = id, kind = LifeKind.NOTE, ref = book); change(n).let { if (it == old) it else put(it) } }
+
+    /**
+     * Saves what is in the editor, as [saveEntryText] does for a day: what was added to the note meanwhile stays, after the
+     * user's text. A note is only made once something is in it, in notebook [book]. Returns the text now stored.
+     */
+    suspend fun saveNoteText(id: String, body: String, base: String, book: String? = null): String = noteLock.withLock {
+        val e = dao.item(id); if (e == null && body.isBlank()) return@withLock body
+        val now = e?.body ?: ""
+        val text = if (now != base && now != body && now.startsWith(base)) body.trimEnd() + now.removePrefix(base) else body
+        if (e == null || text != now) put((e ?: LifeItem(id = id, kind = LifeKind.NOTE, ref = book)).copy(body = text))
+        text
+    }
+
+    /** Adds text to the end of a note. */
+    suspend fun addToNote(id: String, text: String): LifeItem = editNote(id) { it.copy(body = (it.body.trimEnd() + "\n\n" + text.trim()).trim()) }
+
+    /** Puts notes in another notebook, or in none. When they were changed stays as it was for whoever sorts by it. */
+    suspend fun moveNotes(ids: Collection<String>, book: String?) = noteLock.withLock { app.db.withTransaction { ids.forEach { id -> dao.item(id)?.takeIf { it.kind == LifeKind.NOTE && it.ref != book }?.let { put(it.copy(ref = book)) } } } }
+
+    /** The notebook with this name, made if there is none. Not [exact]: one whose name has it in it will do. */
+    suspend fun notebookNamed(name: String, exact: Boolean = false): LifeItem = noteLock.withLock {
+        val all = dao.ofKind(LifeKind.NOTEBOOK)
+        (if (exact) all.firstOrNull { it.title.trim().equals(name.trim(), true) } else LifeNotes.named(all, name)) ?: put(LifeItem(kind = LifeKind.NOTEBOOK, title = name.trim(), amount2 = LifeNotes.nextColor(all).toDouble(), extra = LifeNotes.COVERS[0]))
+    }
+
+    /** A notebook goes to the recycle bin: with its notes, which come back with it, or without them, and then they are in no notebook. */
+    suspend fun deleteNotebook(id: String, withNotes: Boolean) = noteLock.withLock {
+        val now = System.currentTimeMillis()
+        app.db.withTransaction {
+            dao.ofKind(LifeKind.NOTE).filter { it.ref == id }.map { if (withNotes) it.copy(deletedAt = now, updatedAt = now) else it.copy(ref = null, updatedAt = now) }.let { if (it.isNotEmpty()) dao.insertItems(it) }
+            dao.item(id)?.let { dao.put(it.copy(deletedAt = now, updatedAt = now)) }
+        }
+        changed()
     }
 
     private val seedLock = Mutex()

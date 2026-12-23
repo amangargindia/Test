@@ -32,7 +32,7 @@ class PageSpeedTest {
         val app = ApplicationProvider.getApplicationContext<Application>() as FocusApp; val today = LifeLogic.today()
         runBlocking { BusyLife.fill(app) }; app.prefs.onboardingDone = true; AssistantPrefs(app).keyPromptDismissedAt = 1L
         val pages = System.getProperty("speedPages")?.split(',') ?: ("home plan stats notes note/n0 cards calendar timeline habit/b0 task/t0 projects settings trash life life/journal life/journal?tab=Photos life/journal?tab=People life/journal?tab=Books " +
-            "life/journal?tab=Quotes life/journal?tab=Lists life/journal?tab=Saved life/entry/$today life/day/${today - 3} life/person/pp1 life/money life/money?tab=Transactions life/money?tab=Planning life/money?tab=Reports life/money?tab=Budgets life/money?tab=Wallets " +
+            "life/journal?tab=Quotes life/journal?tab=Lists life/journal?tab=Saved life/entry/$today life/day/${today - 3} life/person/pp1 life/notes life/notes?tab=All life/notes?tab=Notebooks life/notebook/nb1 life/note/ln1 life/money life/money?tab=Transactions life/money?tab=Planning life/money?tab=Reports life/money?tab=Budgets life/money?tab=Wallets " +
             "life/money?tab=Categories life/habits life/habits?tab=Goals life/tracker/tr0 life/calendar?tab=Day life/calendar?tab=Week life/calendar?tab=Month life/calendar?tab=Tasks life/vault life/ask?q=walk life/settings").split(' ')
         val main = Thread.currentThread(); val out = StringBuilder()
         // Not in the Android library the tests are compiled against, but the simulator runs on a Java that has it.

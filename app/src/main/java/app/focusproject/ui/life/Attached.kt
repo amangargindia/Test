@@ -125,7 +125,7 @@ private fun ratioOf(src: String): Float? = rememberPicture(src, 900)?.let { it.w
 
 /** Photos and videos attached at one place: one alone is shown whole, several are cards to swipe through. */
 @Composable
-fun PictureSet(items: List<Pair<String, String>>, modifier: Modifier = Modifier, height: Dp = 250.dp, edge: Dp = 20.dp, onMenu: ((Int) -> Unit)? = null, onOpen: (Int) -> Unit) {
+fun PictureSet(items: List<Pair<String, String>>, modifier: Modifier = Modifier, height: Dp = 250.dp, edge: Dp = 20.dp, tint: Color = LifeArea.JOURNAL.color, onMenu: ((Int) -> Unit)? = null, onOpen: (Int) -> Unit) {
     if (items.isEmpty()) return
     Column(modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         if (items.size == 1) {
@@ -148,7 +148,7 @@ fun PictureSet(items: List<Pair<String, String>>, modifier: Modifier = Modifier,
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 if (items.size <= 12) items.indices.forEach { i -> val on = i == pager.currentPage
                     val w by androidx.compose.animation.core.animateDpAsState(if (on) 18.dp else 6.dp, tween((LocalMotion.current * 400).toInt()), label = "dot")
-                    Box(Modifier.padding(horizontal = 2.5.dp).size(w, 6.dp).background(if (on) LifeArea.JOURNAL.color else MaterialTheme.colorScheme.outlineVariant, CircleShape)) }
+                    Box(Modifier.padding(horizontal = 2.5.dp).size(w, 6.dp).background(if (on) tint else MaterialTheme.colorScheme.outlineVariant, CircleShape)) }
                 else Text("${pager.currentPage + 1} of ${items.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             val ms = (LocalMotion.current * 360).toInt()
@@ -203,24 +203,20 @@ internal fun mmss(ms: Long) = "${ms / 60_000}:${"%02d".format(ms / 1000 % 60)}"
 
 /** A recording where it was made: play it, move through it, and its menu. */
 @Composable
-fun SoundLine(f: File?, name: String, sounds: SoundPlayer, modifier: Modifier = Modifier, note: String = "", progress: Float? = null, onMenu: (() -> Unit)? = null, onError: (String) -> Unit = {}) {
+fun SoundLine(f: File?, name: String, sounds: SoundPlayer, modifier: Modifier = Modifier, note: String = "", tint: Color = LifeArea.JOURNAL.color, progress: Float? = null, onMenu: (() -> Unit)? = null, onError: (String) -> Unit = {}) {
     val on = f != null && sounds.playing == f.path; val length = remember(f?.path, f?.length()) { f?.let { Recordings.length(it) } ?: 0L }
     val busy by Shrink.working.collectAsState()
-    Row(modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(20.dp)).background(LifeArea.JOURNAL.color.copy(alpha = 0.10f)).padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(42.dp).clip(CircleShape).background(if (f == null) MaterialTheme.colorScheme.surfaceContainerHighest else LifeArea.JOURNAL.color).clickable(enabled = f != null) { if (!sounds.toggle(f!!)) onError("The recording could not be played") }, contentAlignment = Alignment.Center) {
+    Row(modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(20.dp)).background(tint.copy(alpha = 0.10f)).padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(42.dp).clip(CircleShape).background(if (f == null) MaterialTheme.colorScheme.surfaceContainerHighest else tint).clickable(enabled = f != null) { if (!sounds.toggle(f!!)) onError("The recording could not be played") }, contentAlignment = Alignment.Center) {
             Icon(if (f == null) Icons.Outlined.GraphicEq else if (on && !sounds.paused) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (on && !sounds.paused) "Pause" else "Play recording", tint = Color.White)
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(name.ifBlank { "Recording" }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (on) Slider(sounds.at.toFloat(), { sounds.seek(it.toInt()) }, Modifier.fillMaxWidth().height(24.dp), valueRange = 0f..length.toFloat().coerceAtLeast(1f), colors = SliderDefaults.colors(thumbColor = LifeArea.JOURNAL.color, activeTrackColor = LifeArea.JOURNAL.color))
+            if (on) Slider(sounds.at.toFloat(), { sounds.seek(it.toInt()) }, Modifier.fillMaxWidth().height(24.dp), valueRange = 0f..length.toFloat().coerceAtLeast(1f), colors = SliderDefaults.colors(thumbColor = tint, activeTrackColor = tint))
             val p = progress ?: f?.let { busy[it.path] }
-            if (p != null) LinearProgressIndicator({ p }, Modifier.fillMaxWidth().padding(vertical = 4.dp), color = LifeArea.JOURNAL.color)
+            if (p != null) LinearProgressIndicator({ p }, Modifier.fillMaxWidth().padding(vertical = 4.dp), color = tint)
             Text(if (f == null) "This recording is not on this phone" else (if (on) mmss(sounds.at.toLong()) + " of " else "") + mmss(length) + if (note.isBlank()) "" else "  ·  $note", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (onMenu != null) IconButton(onClick = onMenu) { Icon(Icons.Outlined.MoreHoriz, "What to do with this recording") }
     }
 }
-
-/** The file behind a recording's address, for a day of the journal. */
-@Composable
-fun dayRecording(day: Long, file: String, tick: Int = 0): File? { val context = LocalContext.current; return remember(day, file, tick) { Recordings.find(context, journalAudio(day), file) } }

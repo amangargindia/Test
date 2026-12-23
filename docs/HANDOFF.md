@@ -236,8 +236,9 @@ it is a real Android 11. `tools/emulator.sh` downloads, starts and calms one. Th
 
 ## 7. Where things stand
 
-- **Latest release:** 1.31.0 (versionCode 39). See `docs/RELEASE_1_31.md` and the end of `docs/LIFE_PROJECT.md`.
-- **Branch:** the sessions that made 1.30 and 1.31 could push only to `claude/busy-ride-gyfs9w`. Its pull request (#5)
+- **Latest release:** 1.34.0 (versionCode 40), notes and notebooks in Life. See `docs/RELEASE_1_34.md` and the end of `docs/LIFE_PROJECT.md`.
+  The file given to the user is this branch joined with `claude/vigilant-mendel-halswb` (#7, Focus 1.33.0 with the Russian project).
+- **Branch:** the sessions that made 1.30, 1.31 and 1.34 could push only to `claude/busy-ride-gyfs9w`. Its pull request (#5)
   goes into `claude/vibrant-newton-eni1lp`. If it is not merged yet, start from `claude/busy-ride-gyfs9w`.
 - **Simulator limits:** at phone sizes Robolectric never settles on a Material dialog that holds a text field, even
   an empty one outside this app (the app's own pages and sheets are fine), nor on a bar that moves without end. While a test waits

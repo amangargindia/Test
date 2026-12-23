@@ -286,6 +286,12 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quote" />
         </receiver>
+        <receiver android:name=".widget.NotesWidgetReceiver" android:exported="true" android:label="@string/widget_notes_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_notes" />
+        </receiver>
         <receiver android:name=".widget.LifeTodayWidgetReceiver" android:exported="true" android:label="@string/widget_life_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

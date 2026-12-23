@@ -1,5 +1,7 @@
 package app.focusproject.ui.life
 
+import app.focusproject.life.LifeText
+import app.focusproject.life.LifeNotes
 import app.focusproject.ui.openFirst
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,6 +41,7 @@ import java.time.LocalDate
 enum class LifeSet(val label: String, val sub: String, val icon: ImageVector, val tint: Color) {
     HOME("Front page and reminders", "First cards, morning message, round ball, what the AI may read", Icons.Outlined.Tune, Color(0xFF5E35B1)),
     JOURNAL("Journal", "Mood, the day's facts, recordings", LifeArea.JOURNAL.icon, LifeArea.JOURNAL.color),
+    NOTES("Notes", "Cards or a list, order, the notebook for new notes", LifeArea.NOTES.icon, LifeArea.NOTES.color),
     FILES("Attachments", "Size of photos, videos and recordings, and making old ones smaller", Icons.Outlined.Compress, Color(0xFFD81B60)),
     MONEY("Money", "Wallets, categories, currency, balance in the notifications", LifeArea.MONEY.icon, LifeArea.MONEY.color),
     CALENDAR("Calendar", "First day of the week, new events, what is shown, days off", LifeArea.CALENDAR.icon, LifeArea.CALENDAR.color),
@@ -64,6 +67,7 @@ private fun Pages(vm: AppViewModel, nav: NavHostController, page: LifeSet?) {
                 }
                 LifeSet.HOME -> { FrontPage(vm); Reminders(vm); BallCard(vm); AiCard(vm) }
                 LifeSet.JOURNAL -> JournalSet(vm, nav)
+                LifeSet.NOTES -> NotesSet(vm, nav)
                 LifeSet.FILES -> AttachmentSizes(vm)
                 LifeSet.MONEY -> MoneySet(vm, nav)
                 LifeSet.CALENDAR -> CalendarSet(vm)
@@ -151,6 +155,27 @@ private fun JournalSet(vm: AppViewModel, nav: NavHostController) {
     LifeCard("Attachments", icon = Icons.Outlined.AttachFile, tint = LifeSet.FILES.tint) {
         SwitchLine("Keep the recording when I dictate", "It stays under the words that were spoken", audio) { audio = it; p.lifeKeepAudio = it }
         DoorLine("Size of photos, videos and recordings", "And making what is attached already smaller") { nav.navigate("life/settings?area=FILES") }
+    }
+}
+
+@Composable
+private fun NotesSet(vm: AppViewModel, nav: NavHostController) {
+    val p = vm.app.prefs; val items by vm.app.life.items.collectAsState(); val tick by p.changes.collectAsState(); val books = remember(items) { LifeNotes.books(items).sortedBy { it.title.lowercase() } }; val tint = LifeArea.NOTES.color; val context = LocalContext.current
+    key(tick) {
+        LifeCard("The page", icon = Icons.Outlined.GridView, tint = tint) {
+            ChoiceLine("Show notes as", "", listOf(Choice("CARDS", "Cards", "With their first lines and photo", Icons.Outlined.GridView, tint), Choice("LIST", "A list", "More on the screen", Icons.Outlined.ViewAgenda, tint)), p.notesView) { p.notesView = it }
+            ChoiceLine("Order of the notes", "Pinned ones are always first", LifeNotes.SORTS.map { (k, n) -> Choice(k, n) }, p.notesSort) { p.notesSort = it }
+            ChoiceLine("Order of the notebooks", "", LifeNotes.BOOK_SORTS.map { (k, n) -> Choice(k, n) }, p.notebookOrder) { p.notebookOrder = it }
+        }
+        LifeCard("Writing", icon = Icons.Outlined.Edit, tint = tint) {
+            ChoiceLine("New notes go into", "When you begin one outside a notebook", listOf(Choice("", "No notebook", icon = Icons.Outlined.LayersClear), Choice("LAST", "The one used last", icon = Icons.Outlined.History)) + books.map { Choice(it.id, LifeText.plain(it.title), icon = coverIcon(it.extra), tint = bookColor(it)) }, p.noteBook.takeIf { b -> b == "LAST" || books.any { it.id == b } }.orEmpty()) { p.noteBook = it }
+            ChoiceLine("A note opens", "A tap on the text begins to write either way", listOf(Choice("READ", "For reading"), Choice("WRITE", "For writing")), p.noteOpens) { p.noteOpens = it }
+            SwitchLine("Keep the recording when I dictate", "It stays under the words that were spoken", p.noteAudio) { p.noteAudio = it }
+        }
+        LifeCard("Everything", icon = Icons.Outlined.Folder, tint = tint) {
+            DoorLine("Notebooks", "Their name, colour and cover", "${books.size}") { nav.navigate("life/notes?tab=Notebooks") }
+            DoorLine("Export every note", "A folder for each notebook, for any other note app") { LifeExport.shareZip(context, LifeExport.noteFiles(items), "Notes") }
+        }
     }
 }
 

@@ -18,4 +18,6 @@
     <string name="widget_quote_description">A quote from your own list. Tap for another.</string>
     <string name="widget_life_name">Life today</string>
     <string name="widget_life_description">Today\'s plans, birthdays and bills, with buttons to write, speak, pay and add a task.</string>
+    <string name="widget_notes_name">Notes</string>
+    <string name="widget_notes_description">Your pinned and latest notes from Life, with buttons to write one or speak one.</string>
 </resources>
