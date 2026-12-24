@@ -23,6 +23,8 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.maxHeapSize = "3g"
+            // The whole trace of a failure, so that one that happens only on GitHub can be understood from its log.
+            it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
             it.maxParallelForks = (project.findProperty("testForks") ?: "1").toString().toInt()
             // -PrussianShots=<folder> makes the screen tests save a picture of every page.
             it.systemProperty("russian.shots", (project.findProperty("russianShots") ?: "").toString())

@@ -66,6 +66,8 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.maxHeapSize = "3g"
+            // The whole trace of a failure, so that one that happens only on GitHub can be understood from its log.
+            it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
             // -PtestForks=3 runs the test classes in that many processes at once; each has its own data.
             it.maxParallelForks = (project.findProperty("testForks") ?: "1").toString().toInt()
             // Optional: -PlifeShots=<folder> makes LifeFlowTest save a picture of every Life screen.
