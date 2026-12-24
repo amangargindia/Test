@@ -236,6 +236,10 @@ it is a real Android 11. `tools/emulator.sh` downloads, starts and calms one. Th
 
 ## 7. Where things stand
 
+- **The Russian project (since 1.32, tabs of Focus since 1.33):** Rus Reader in a module of its own, on branch
+  `claude/vigilant-mendel-halswb` (#7), which has all of `claude/busy-ride-gyfs9w` up to 1.34.0 in it. Read
+  `docs/RUSSIAN_PROJECT.md`, `docs/RELEASE_1_32.md` and `RELEASE_1_33.md`. Another build called 1.31.0 (pull request #6, from
+  `claude/inspiring-galileo-0iz6b1`) has database 18, which this line (17) cannot open: do not install over it.
 - **Latest release:** 1.34.0 (versionCode 40), notes and notebooks in Life. See `docs/RELEASE_1_34.md` and the end of `docs/LIFE_PROJECT.md`.
   The file given to the user is this branch joined with `claude/vigilant-mendel-halswb` (#7, Focus 1.33.0 with the Russian project).
 - **Branch:** the sessions that made 1.30, 1.31 and 1.34 could push only to `claude/busy-ride-gyfs9w`. Its pull request (#5)
@@ -245,5 +249,5 @@ it is a real Android 11. `tools/emulator.sh` downloads, starts and calms one. Th
   for the database, it must also call `rule.waitForIdle()`, or what follows on the main thread never runs.
 - **A first start** shows the "Connect an AI" page over Home. A test that opens `MainActivity` taps "Later", or sets
   `AssistantPrefs(app).keyPromptDismissedAt` first.
-- **Not built yet:** encryption of journal and money rows, Kindle highlight sync, the Russian project.
+- **Not built yet:** encryption of journal and money rows and Kindle highlight sync.
 - **Saved ideas:** `docs/IDEAS.md`.

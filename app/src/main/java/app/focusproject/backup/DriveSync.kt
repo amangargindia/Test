@@ -1,5 +1,6 @@
 package app.focusproject.backup
 
+import app.focusproject.addons.AddOns
 import app.focusproject.ui.screens.SourceFiles
 import android.app.Activity
 import android.content.Context
@@ -169,7 +170,7 @@ class DriveSync(private val app: FocusApp, private val open: (suspend () -> Driv
 
     /** The folders of files that belong to the data, by the name they have in the backup. */
     private fun roots(): Map<String, File> = mapOf("attachments" to Attachments.dir(app), "sources" to SourceFiles.dir(app),
-        "recordings" to File(app.filesDir, "recordings"), "life-docs" to File(app.filesDir, "life-docs"))   // documents are already encrypted with the vault passphrase
+        "recordings" to File(app.filesDir, "recordings"), "life-docs" to File(app.filesDir, "life-docs")) + AddOns.files(app)   // documents are already encrypted with the vault passphrase
 
     /** Sends the pictures, recordings, sources and documents Drive does not have yet. True when some wait for Wi-Fi. */
     private fun sendFiles(drive: DriveApi, folder: String): Boolean {
@@ -227,7 +228,9 @@ class DriveSync(private val app: FocusApp, private val open: (suspend () -> Driv
     }
 
     /** Replaces all data (and, with [withSettings], the settings) with a backup from Drive, and brings back the files this phone does not have. */
-    suspend fun restore(remote: Remote, withSettings: Boolean) = withContext(Dispatchers.IO) {
+    suspend fun restore(remote: Remote, withSettings: Boolean) = withContext(Dispatchers.IO) { AddOns.restoring { bring(remote, withSettings) } }
+
+    private suspend fun bring(remote: Remote, withSettings: Boolean) {
         val drive = drive()
         var snap: Snapshot? = null
         var settings: JsonObject? = null

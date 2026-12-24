@@ -112,6 +112,8 @@ class FocusApp : Application(), androidx.work.Configuration.Provider {
         repo.onDataChanged = { name -> changed(*if (alsoNotes.containsMatchIn(name)) arrayOf(Changes.STUDY, Changes.NOTES) else arrayOf(Changes.STUDY)); if (name in ofLife) changed(Changes.LIFE); if (name.endsWith("Project")) WidgetUpdater.request(this, setOf(WidgetUpdater.LOOK)) }
         repo.onSegmentsChanged = { if (prefs.calendarId >= 0) calendar.requestSync() }
 
+        app.focusproject.addons.AddOns.all.forEach { it.start(this) }
+
         createChannels()
         // Alarms and jobs for later. Setting them asks the phone's own services a dozen times, so not on the thread that draws.
         appScope.launch {

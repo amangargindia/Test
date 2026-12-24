@@ -66,10 +66,14 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
             it.maxHeapSize = "3g"
+            // The whole trace of a failure, so that one that happens only on GitHub can be understood from its log.
+            it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
             // -PtestForks=3 runs the test classes in that many processes at once; each has its own data.
             it.maxParallelForks = (project.findProperty("testForks") ?: "1").toString().toInt()
             // Optional: -PlifeShots=<folder> makes LifeFlowTest save a picture of every Life screen.
             it.systemProperty("life.shots", (project.findProperty("lifeShots") ?: "").toString())
+            // -PfocusShots=<folder>: pictures of the project switcher and the Russian project (V132Test).
+            it.systemProperty("focus.shots", (project.findProperty("focusShots") ?: "").toString())
             // The Life screen walk-through shares the on-disk app data with AppFlowTest, so the two cannot run in one JVM.
             // Run it on its own: ./gradlew testDebugUnitTest -PlifeFlow -PtestForks=3 --tests "app.focusproject.LifeFlow*"
             // Each walk starts a fresh app, so each has a process of its own.
@@ -112,6 +116,8 @@ ksp {
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.10.01")
+    // The project "Russian"; see docs/RUSSIAN_PROJECT.md for taking it out.
+    implementation(project(":russian"))
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")

@@ -6,4 +6,6 @@ build/
 .kotlin/
 captures/
 app/.cxx/
+tools/live/*.json
+!tools/live/map.json
 __pycache__/

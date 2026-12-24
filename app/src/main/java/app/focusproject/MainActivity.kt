@@ -37,6 +37,7 @@ class MainActivity : SteadyActivity() {
         // Built again by Android, or opened from the list of recent apps, it still carries what it was first opened for:
         // that was done then, and doing it again would jump to a widget's page out of nowhere.
         if (savedInstanceState == null && (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) handle(intent)
+        app.focusproject.addons.AddOns.pin(this)
         windowed.value = app.focusproject.strict.StrictLock.of(this).active && (isInMultiWindowMode || isInPictureInPictureMode)
         setContent {
             FocusTheme {

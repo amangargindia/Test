@@ -77,7 +77,15 @@ fun ProjectsScreen(vm: AppViewModel, nav: NavHostController, startCreating: Bool
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Gap(12)
             }
-            items(projects, key = { it.id }) { p ->
+            items(app.focusproject.addons.AddOns.all, key = { "addon-" + it.id }) { a ->
+                Card(onClick = { app.focusproject.addons.AddOns.show(a) }, Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ColorDot(a.color, 16); HGap(12)
+                        Column { Text(a.name, style = MaterialTheme.typography.titleMedium); Text(a.status(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                }
+            }
+            items(projects.filter { vm.addOnProject.owner(it.id) == null }, key = { it.id }) { p ->
                 val active = p.status == ProjectStatus.ACTIVE
                 var menu by remember { mutableStateOf(false) }
                 Card(

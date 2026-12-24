@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Card
@@ -88,7 +89,7 @@ import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StatsScreen(vm: AppViewModel, nav: NavHostController) {
+fun StatsScreen(vm: AppViewModel, nav: NavHostController, onBack: (() -> Unit)? = null) {
     var period by rememberSaveable { mutableStateOf(Period.WEEK) }
     var anchor by rememberSaveable { mutableStateOf(LocalDate.now()) }
     app.focusproject.ui.FollowToday(anchor, { it }) { anchor = it }
@@ -118,7 +119,7 @@ fun StatsScreen(vm: AppViewModel, nav: NavHostController) {
     val habitColor = { id: String -> habitById[id]?.color?.asColor() ?: Color.Gray }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Statistics") }, actions = {
+        TopAppBar(title = { Text("Statistics") }, navigationIcon = { if (onBack != null) IconButton(onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } }, actions = {
             TextButton(onClick = { nav.navigate(Routes.TIMELINE) }) { Icon(Icons.Outlined.ViewTimeline, null); HGap(6); Text("Timeline") }
             TextButton(onClick = { nav.navigate(Routes.LOGS) }) { Icon(Icons.Outlined.History, null); HGap(6); Text("Logs") }
         })

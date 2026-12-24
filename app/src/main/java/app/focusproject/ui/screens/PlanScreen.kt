@@ -26,6 +26,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -113,9 +116,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.HorizontalDivider
 
+/** The plan. [inside] an add-on it is also the Focus page: today on top, and the buttons on the page instead of a bar. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
+fun PlanScreen(vm: AppViewModel, nav: NavHostController, inside: Boolean = false) {
     val project by vm.activeProject.collectAsStateWithLifecycle()
     val phases by vm.phases.collectAsStateWithLifecycle()
     val phase by vm.selectedPhase.collectAsStateWithLifecycle()
@@ -150,9 +154,32 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
     var openLocked by rememberSaveable { mutableStateOf(listOf<String>()) }; var openDone by rememberSaveable { mutableStateOf(listOf<String>()) }
     val select: (TaskItem) -> Unit = { t -> selected = if (t.id in selected) selected - t.id else selected + t.id }
 
+    val phaseOptions: @Composable () -> Unit = {
+        if (phase != null) Box {
+            IconButton(onClick = { phaseMenu = true }) { Icon(Icons.Outlined.MoreVert, "Phase options") }
+            DropdownMenu(phaseMenu, { phaseMenu = false }) {
+                DropdownMenuItem(text = { Text("Edit phase") }, onClick = { phaseMenu = false; editPhase = phase })
+                DropdownMenuItem(text = { Text("Reward for finishing this phase") }, onClick = { phaseMenu = false; rewardSpot = RewardSpot(app.focusproject.data.RewardTarget.PHASE, phase!!.id, phase!!.name) })
+                project?.let { p -> DropdownMenuItem(text = { Text("Reward for finishing the project") }, onClick = { phaseMenu = false; rewardSpot = RewardSpot(app.focusproject.data.RewardTarget.PROJECT, p.id, p.name) }) }
+                if (phase!!.status != PhaseStatus.DONE)
+                    DropdownMenuItem(text = { Text("Mark phase done") }, onClick = { phaseMenu = false; vm.run {
+                        val opened = vm.repo.setPhaseStatus(phase!!.id, PhaseStatus.DONE)
+                        if (opened.isNotEmpty()) vm.toast("Unlocked: " + opened.joinToString(", ") { it.name })
+                    } })
+                else
+                    DropdownMenuItem(text = { Text("Reopen phase") }, onClick = { phaseMenu = false; vm.run { vm.repo.setPhaseStatus(phase!!.id, PhaseStatus.ACTIVE) } })
+                DropdownMenuItem(text = { Text("Delete phase") }, onClick = {
+                    phaseMenu = false
+                    val ph = phase!!
+                    confirmDelete = "Delete ${ph.name}? Its habits and tasks are hidden. Logged sessions are kept." to { vm.run { vm.repo.deletePhase(ph.id) } }
+                })
+            }
+        }
+    }
     Scaffold(
+        contentWindowInsets = if (inside) androidx.compose.foundation.layout.WindowInsets(0) else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
         topBar = {
-            if (selected.isNotEmpty()) app.focusproject.ui.TaskSelectionBar(selected.size,
+            if (selected.isNotEmpty()) app.focusproject.ui.TaskSelectionBar(selected.size, inside = inside,
                 onClose = { selected = emptySet() },
                 onMove = { moving = true },
                 onDone = { val ids = selected.toList(); selected = emptySet(); vm.run { vm.repo.setTasksDone(ids, true) } },
@@ -167,31 +194,12 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
                         selected = emptySet(); vm.run { vm.repo.deleteTasks(ids) }
                     }
                 },
-            ) else TopAppBar(
+            ) else if (!inside) TopAppBar(
                 title = { Text("Plan") },
                 actions = {
                     IconButton(onClick = { nav.navigate(Routes.CALENDAR) }) { Icon(Icons.Outlined.CalendarMonth, "Calendar") }
                     IconButton(onClick = { nav.navigate(Routes.ROADMAP) }) { Icon(Icons.Outlined.AccountTree, "Roadmap") }
-                    if (phase != null) Box {
-                        IconButton(onClick = { phaseMenu = true }) { Icon(Icons.Outlined.MoreVert, "Phase options") }
-                        DropdownMenu(phaseMenu, { phaseMenu = false }) {
-                            DropdownMenuItem(text = { Text("Edit phase") }, onClick = { phaseMenu = false; editPhase = phase })
-                            DropdownMenuItem(text = { Text("Reward for finishing this phase") }, onClick = { phaseMenu = false; rewardSpot = RewardSpot(app.focusproject.data.RewardTarget.PHASE, phase!!.id, phase!!.name) })
-                            project?.let { p -> DropdownMenuItem(text = { Text("Reward for finishing the project") }, onClick = { phaseMenu = false; rewardSpot = RewardSpot(app.focusproject.data.RewardTarget.PROJECT, p.id, p.name) }) }
-                            if (phase!!.status != PhaseStatus.DONE)
-                                DropdownMenuItem(text = { Text("Mark phase done") }, onClick = { phaseMenu = false; vm.run {
-                                    val opened = vm.repo.setPhaseStatus(phase!!.id, PhaseStatus.DONE)
-                                    if (opened.isNotEmpty()) vm.toast("Unlocked: " + opened.joinToString(", ") { it.name })
-                                } })
-                            else
-                                DropdownMenuItem(text = { Text("Reopen phase") }, onClick = { phaseMenu = false; vm.run { vm.repo.setPhaseStatus(phase!!.id, PhaseStatus.ACTIVE) } })
-                            DropdownMenuItem(text = { Text("Delete phase") }, onClick = {
-                                phaseMenu = false
-                                val ph = phase!!
-                                confirmDelete = "Delete ${ph.name}? Its habits and tasks are hidden. Logged sessions are kept." to { vm.run { vm.repo.deletePhase(ph.id) } }
-                            })
-                        }
-                    }
+                    phaseOptions()
                 },
             )
         },
@@ -204,6 +212,7 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
         },
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp)) {
+            if (inside) item(key = "today") { TodayTop(vm, nav, project?.id, phaseOptions) }
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     phases.forEach { p ->
@@ -229,6 +238,9 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
                     Text("Goal: $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                 }
                 Gap(8)
+            }
+            if (inside && habits.isNotEmpty() && habits.all { app.focusproject.data.Repository.isReviewHabit(it.id) }) item(key = "hint") {
+                Text("Add a habit such as Listening, then tasks in it. Each task can be timed.", Modifier.padding(4.dp, 4.dp, 4.dp, 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (habits.isEmpty()) item {
                 EmptyState(Icons.Outlined.Checklist, "No habits yet", "A habit is a category such as Mathematics. Tasks such as Class 6 go inside it.")
@@ -325,6 +337,39 @@ fun PlanScreen(vm: AppViewModel, nav: NavHostController) {
             confirmButton = { TextButton(onClick = { action(); confirmDelete = null }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
         )
+    }
+}
+
+/** The top of the Focus page inside an add-on: today's numbers, what comes next, and small buttons for the rest. */
+@Composable
+private fun TodayTop(vm: AppViewModel, nav: NavHostController, projectId: String?, phaseOptions: @Composable () -> Unit) {
+    val facts by vm.focusFacts.collectAsStateWithLifecycle(); val off = app.focusproject.ui.rememberOffDays(vm.app.prefs)
+    Column(Modifier.padding(top = 8.dp, bottom = 8.dp)) {
+        LockBanner(); HeldSummary()
+        CardPiece(first = true, last = true) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                app.focusproject.ui.LabeledValue("Focus today", formatDuration(facts.todayMs))
+                app.focusproject.ui.LabeledValue("Sessions", "${facts.sessionsToday}")
+                app.focusproject.ui.LabeledValue("Day streak", "${facts.streak}")
+            }
+            // On a narrow phone the buttons share what is left instead of pushing the last one out.
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { nav.navigate(Routes.STATS) }) { Icon(Icons.Outlined.BarChart, null, Modifier.size(18.dp)); HGap(6); Text("Stats", maxLines = 1, softWrap = false) }
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
+                    Row(Modifier.weight(1f), Arrangement.End, Alignment.CenterVertically) {
+                        val each = Modifier.weight(1f, fill = false)
+                        IconButton(onClick = { vm.assistantOpen.value = true }, each) { Icon(Icons.Outlined.AutoAwesome, "Assistant") }
+                        IconButton(onClick = { nav.navigate("kpis") }, each) { Icon(Icons.Outlined.Insights, "KPIs") }
+                        IconButton(onClick = { nav.navigate(Routes.CALENDAR) }, each) { Icon(Icons.Outlined.CalendarMonth, "Calendar") }
+                        IconButton(onClick = { nav.navigate(Routes.ROADMAP) }, each) { Icon(Icons.Outlined.AccountTree, "Roadmap") }
+                        Box(each) { phaseOptions() }
+                    }
+                }
+            }
+        }
+        app.focusproject.ui.life.NextPlan(vm, Modifier.padding(top = 8.dp))
+        off[app.focusproject.ui.LocalDay.current]?.let { app.focusproject.ui.OffDayBanner(it, Modifier.padding(top = 8.dp)) }
+        KpiTodayCard(vm, nav, projectId)
     }
 }
 

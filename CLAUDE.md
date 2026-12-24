@@ -6,6 +6,9 @@ The Android app is in `app/` (package `app.focusproject`). Hierarchy: Project > 
 the branch (`claude/vibrant-newton-eni1lp`, because `main` is empty), the build, test and release flow, the
 user's standing rules, and where things stand.
 
+The project **Russian** (Rus Reader on the phone) is the module `russian/`; read `docs/RUSSIAN_PROJECT.md` before touching it.
+Keep it removable: nothing in `app/` may use it except `addons/RussianAddOn.kt`, and it may not use anything of Focus.
+
 ## Standing rules
 - Never use emoji in the app or docs; use SVG / Material vector icons.
 - Never put keys, PINs, app passwords or personal details in this repo, or in requests to outside services.

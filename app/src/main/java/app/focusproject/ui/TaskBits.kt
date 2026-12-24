@@ -112,8 +112,9 @@ fun SubtaskChecklist(vm: AppViewModel, subs: List<Subtask>, startPadding: Int = 
 /** Top bar shown while tasks are selected with a long press. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TaskSelectionBar(count: Int, onClose: () -> Unit, onMove: () -> Unit, onDone: () -> Unit, onDelete: () -> Unit, onStar: (() -> Unit)? = null) {
+fun TaskSelectionBar(count: Int, onClose: () -> Unit, onMove: () -> Unit, onDone: () -> Unit, onDelete: () -> Unit, onStar: (() -> Unit)? = null, inside: Boolean = false) {
     TopAppBar(
+        windowInsets = if (inside) androidx.compose.foundation.layout.WindowInsets(0) else TopAppBarDefaults.windowInsets,
         title = { Text("$count selected") },
         navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "End selection") } },
         actions = {

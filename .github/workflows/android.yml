@@ -28,4 +28,6 @@ jobs:
         if: failure()
         with:
           name: test-reports
-          path: app/build/reports/tests
+          path: |
+            app/build/reports/tests
+            russian/build/reports/tests
