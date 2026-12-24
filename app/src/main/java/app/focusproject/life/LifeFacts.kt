@@ -27,14 +27,14 @@ data class DayFacts(
     val studyDone: List<Done> = emptyList(), val mistakes: List<String> = emptyList(), val kpis: List<String> = emptyList(),
     val quotes: List<LifeItem> = emptyList(), val books: List<LifeItem> = emptyList(), val finds: List<LifeItem> = emptyList(),
     val photos: List<LifeItem> = emptyList(), val warlogs: List<LifeItem> = emptyList(), val timeLogs: List<Slice> = emptyList(),
-    val off: String? = null,
+    val off: String? = null, val pages: List<LifeItem> = emptyList(),
 ) {
     data class Slice(val name: String, val minutes: Long, val color: Int)
     /** A study task finished on the day: where it belongs, when it was finished and the time that went into it that day. */
     data class Done(val id: String, val title: String, val project: String, val habit: String, val color: Int, val at: Long, val minutes: Long)
 
     val isEmpty get() = focusMin == 0L && cards == 0 && notes.isEmpty() && studyDone.isEmpty() && mistakes.isEmpty() && kpis.isEmpty() && quotes.isEmpty() && books.isEmpty() && finds.isEmpty() &&
-        photos.isEmpty() && warlogs.isEmpty() && timeLogs.isEmpty() && off == null && life.journal == null && life.tx.isEmpty() && life.tasks.isEmpty() && life.tracks.isEmpty() && life.slips.isEmpty() &&
+        photos.isEmpty() && warlogs.isEmpty() && timeLogs.isEmpty() && off == null && pages.isEmpty() && life.journal == null && life.tx.isEmpty() && life.tasks.isEmpty() && life.tracks.isEmpty() && life.slips.isEmpty() &&
         life.bills.isEmpty() && life.birthdays.isEmpty()
 
     /** The day in words, for the AI and the search index. */
@@ -45,7 +45,8 @@ data class DayFacts(
         if (focusMin > 0) appendLine("Studied ${LifeLogic.minutes(focusMin)} in $sessions session${if (sessions == 1) "" else "s"}: " + byTask.take(8).joinToString("; ") { "${it.name} ${LifeLogic.minutes(it.minutes)}" })
         if (cards > 0) appendLine("Flashcards: $cards answered, ${cardsRight * 100 / cards}% remembered")
         if (studyDone.isNotEmpty()) appendLine("Study tasks finished: " + studyDone.joinToString("; ") { it.title })
-        if (notes.isNotEmpty()) appendLine("Notes written or changed: " + notes.take(12).joinToString("; ") { it.second })
+        if (notes.isNotEmpty()) appendLine("Study notes written or changed: " + notes.take(12).joinToString("; ") { it.second })
+        if (pages.isNotEmpty()) appendLine("Notes begun: " + pages.take(8).joinToString("; ") { LifeNotes.name(it) })
         if (mistakes.isNotEmpty()) appendLine("Mistakes logged: " + mistakes.joinToString("; "))
         if (kpis.isNotEmpty()) appendLine("KPIs: " + kpis.joinToString("; "))
         if (life.spent > 0 || life.earned > 0) appendLine("Money: spent ${LifeLogic.money(life.spent)}, received ${LifeLogic.money(life.earned)}" + life.tx.filter { it.note.isNotBlank() }.take(12).joinToString("") { "; ${it.note} ${LifeLogic.money(it.amount)}" + (if (it.waste) " (waste)" else if (it.avoidable) " (avoidable)" else "") })
@@ -93,7 +94,7 @@ object LifeFacts {
         val done = sorted(tasks.values.filter { it.deletedAt == null && it.status == TaskStatus.DONE && it.completedAt != null && it.completedAt in start until end }) { it.completedAt!! }
         val kpis = dao.kpisBetween(from, to).groupBy { it.day }
         val off = OffDays.load(app.prefs)
-        val kept = sorted(li.filter { (it.kind == LifeKind.QUOTE || it.kind == LifeKind.BOOK || it.kind == LifeKind.FIND) && it.createdAt in start until end }) { it.createdAt }
+        val kept = sorted(li.filter { (it.kind == LifeKind.QUOTE || it.kind == LifeKind.BOOK || it.kind == LifeKind.FIND || it.kind == LifeKind.NOTE) && it.createdAt in start until end }) { it.createdAt }
         // What a day holds beside its summary, and the time logs that touch it: one started before midnight is on both days.
         val shown = HashMap<Long, ArrayList<LifeItem>>(); val timed = Array(n) { ArrayList<LifeItem>() }
         li.forEach { i ->
@@ -126,7 +127,7 @@ object LifeFacts {
                 kept[k].filter { it.kind == LifeKind.QUOTE }, kept[k].filter { it.kind == LifeKind.BOOK }, kept[k].filter { it.kind == LifeKind.FIND },
                 here.filter { it.kind == LifeKind.PHOTO }, here.filter { it.kind == LifeKind.WARLOG },
                 life.tracks.filter { it.at != null && it.ref != null }.groupBy { it.ref!! }.map { (_, l) -> DayFacts.Slice(l.first().title, l.sumOf { LifeLogic.timeMinutes(it, now) }.toLong(), color(l.first())) }.sortedByDescending { it.minutes },
-                off[LifeLogic.date(d)])
+                off[LifeLogic.date(d)], kept[k].filter { it.kind == LifeKind.NOTE })
         }
     }
 }

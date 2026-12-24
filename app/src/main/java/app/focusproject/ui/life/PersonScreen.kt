@@ -96,7 +96,7 @@ fun PersonScreen(vm: AppViewModel, nav: NavHostController, id: String) {
     val people = remember(items) { LifePeople.people(items) }; val byId = remember(items) { items.associateBy { it.id } }
     val page by produceState<LifePeople.Page?>(null, items, tx, id) { value = withContext(Dispatchers.Default) { LifePeople.page(p, items, tx, vm.repo.dao.notesNaming(), vm.repo.dao.tasksNaming()) } }
     var edit by rememberSaveable { mutableStateOf(false) }; var event by rememberOpen(); var photo by remember { mutableStateOf<String?>(null) }; var pay by rememberSaveable { mutableStateOf(false) }; var editTx by rememberOpenTx(); var delete by remember { mutableStateOf(false) }
-    var summary by rememberSaveable(id) { mutableStateOf("") }; var allEntries by rememberSaveable { mutableStateOf(false) }; val job = rememberAiJob(vm)
+    var summary by rememberSaveable(id) { mutableStateOf("") }; var allEntries by rememberSaveable { mutableStateOf(false) }; var allNotes by rememberSaveable { mutableStateOf(false) }; val job = rememberAiJob(vm)
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris -> if (uris.isNotEmpty()) vm.run { addTaken(vm, context, uris, "@${p.title}") } }
     val wallets = items.filter { it.kind == LifeKind.WALLET }; val walletById = wallets.associateBy { it.id }; val toPerson: (LifeItem) -> Unit = { if (it.id != id) nav.navigate("life/person/${it.id}") }
 
@@ -117,13 +117,17 @@ fun PersonScreen(vm: AppViewModel, nav: NavHostController, id: String) {
                     last?.let { l -> val late = p.amount >= 1 && today - l >= p.amount; Fact(Icons.Outlined.WavingHand, tint, if (late) "Get in touch" else "Last time", LifeLogic.dayLabel(l), Modifier.weight(1f)) }
                 }
             } }
-            if (p.body.isNotBlank()) item(key = "notes") { LifeCard("Notes", onClick = { edit = true }) { MentionText(p.body, people, style = MaterialTheme.typography.bodyLarge, onPerson = toPerson) } }
+            if (p.body.isNotBlank()) item(key = "about") { LifeCard("About", onClick = { edit = true }) { MentionText(p.body, people, style = MaterialTheme.typography.bodyLarge, onPerson = toPerson) } }
             val g = page ?: return@LazyColumn
             item(key = "ai") {
                 LifeCard("Catch up", icon = Icons.Outlined.AutoAwesome, tint = LifeArea.JOURNAL.color, action = { if (job.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else TextButton(onClick = { job.start { ai -> summary = ai.person(p, g) } }) { Text(if (summary.isBlank()) "Write with AI" else "Again") } }) {
                     if (summary.isBlank()) Text("How things are with them, what to ask about, and gift ideas, from your own notes.", color = MaterialTheme.colorScheme.onSurfaceVariant) else MarkdownView(summary)
                 }
             }
+            item(key = "notes") { LifeCard("Notes", icon = LifeArea.NOTES.icon, tint = LifeArea.NOTES.color, action = { TextButton(onClick = { nav.newNote(title = "", text = "@${p.title} ") }) { Text("New") } }) {
+                if (g.written.isEmpty()) Text("Notes that name them with @ show here.", color = MaterialTheme.colorScheme.onSurfaceVariant) else NoteLines(if (allNotes) g.written else g.written.take(5), items) { nav.navigate("life/note/${it.id}") }
+                if (g.written.size > 5) TextButton(onClick = { allNotes = !allNotes }) { Text(if (allNotes) "Show fewer" else "Show all ${g.written.size}") }
+            } }
             if (g.photos.isNotEmpty()) item(key = "photos") { LifeCard("Photos", icon = Icons.Outlined.PhotoLibrary, tint = Shelf.PHOTOS.tint) { Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { g.photos.take(30).forEach { x -> Thumb(x.url, LifeText.plain(x.title), Modifier.size(140.dp)) { photo = x.id } } } } }
             val open = g.debts.filter { !it.flag }
             if (g.payments.isNotEmpty() || g.debts.isNotEmpty()) item(key = "money") {
@@ -156,7 +160,7 @@ fun PersonScreen(vm: AppViewModel, nav: NavHostController, id: String) {
             }
             if (g.other.isNotEmpty()) item(key = "other") { LifeCard("Elsewhere") { g.other.take(20).forEach { o -> val to = LifeLinks.route(when (o.kind) { LifeKind.BOOK, LifeKind.FIND, LifeKind.QUOTE -> "book"; LifeKind.GOAL -> "goal"; LifeKind.TRACKER -> "tracker"; else -> "" }, o.id)
                 Column(Modifier.fillMaxWidth().then(if (to != null) Modifier.clickable { nav.navigate(to) } else Modifier).padding(vertical = 6.dp)) { Text(LifeKind.label(o.kind), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(LifeText.plain(o.title.ifBlank { o.body }), maxLines = 2, overflow = TextOverflow.Ellipsis) } } } }
-            if (g.entries.isEmpty() && g.photos.isEmpty() && g.plans.isEmpty() && g.payments.isEmpty() && g.debts.isEmpty()) item(key = "hint") { Hint("Nothing about ${p.title} yet. Write @${p.title} in the journal, an event, a payment, a note or a photo's caption, and it shows here.") }
+            if (g.entries.isEmpty() && g.written.isEmpty() && g.photos.isEmpty() && g.plans.isEmpty() && g.payments.isEmpty() && g.debts.isEmpty()) item(key = "hint") { Hint("Nothing about ${p.title} yet. Write @${p.title} in the journal, an event, a payment, a note or a photo's caption, and it shows here.") }
             item(key = "end") { Gap(40) }
         }
     }

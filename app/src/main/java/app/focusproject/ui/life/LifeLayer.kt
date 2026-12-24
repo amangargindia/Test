@@ -2,6 +2,8 @@ package app.focusproject.ui.life
 
 import app.focusproject.ui.NO_PAGE
 import app.focusproject.ui.openPage
+import app.focusproject.ui.shows
+import app.focusproject.ui.LocalOverlay
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.map
 import androidx.compose.ui.graphics.graphicsLayer
@@ -42,9 +44,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -88,22 +92,25 @@ private fun LifeRoot(vm: AppViewModel, nav: NavHostController, open: AppViewMode
     if (!read) { Surface(Modifier.fillMaxSize()) { BackHandler { vm.closeLife() } }; return }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
-    val bar = listOf(LifeArea.HOME, LifeArea.JOURNAL, LifeArea.MONEY, LifeArea.HABITS, LifeArea.CALENDAR)
+    val bar = listOf(LifeArea.HOME, LifeArea.JOURNAL, LifeArea.NOTES, LifeArea.MONEY, LifeArea.HABITS, LifeArea.CALENDAR)
     val current = bar.firstOrNull { it.route == route?.substringBefore('?') }
     val motion = Motion(LocalMotion.current)
     // Written after the first composition; a rotation must not open the page again.
     var done by rememberSaveable { mutableLongStateOf(0L) }
+    // Whether a form is open here, perhaps half written; still known when Life was put away with it and is opened again.
+    val overlay = LocalOverlay.current; var form by rememberSaveable { mutableStateOf(false) }; val unfinished = form
     CompositionLocalProvider(LocalCloseLife provides { vm.closeLife() }) {
         Surface(Modifier.fillMaxSize()) {
             BackHandler { vm.closeLife() }
             Scaffold(contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0), bottomBar = {
                 if (current != null) Column {
                     running()
+                    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380
                     NavigationBar {
                         bar.forEach { a ->
                             val lift by androidx.compose.animation.core.animateFloatAsState(if (a == current) 1.12f else 1f, androidx.compose.animation.core.spring(0.45f, 380f), label = "tab")
-                            NavigationBarItem(selected = a == current, onClick = { if (a != current) nav.toArea(a.route) }, icon = { Icon(a.icon, a.label, Modifier.graphicsLayer { scaleX = lift; scaleY = lift }) }, label = { Text(a.label, maxLines = 1) },
-                                colors = NavigationBarItemDefaults.colors(selectedIconColor = a.color, indicatorColor = a.color.copy(alpha = 0.18f)))
+                            NavigationBarItem(selected = a == current, onClick = { if (a != current) nav.toArea(a.route) }, icon = { Icon(a.icon, a.label, Modifier.graphicsLayer { scaleX = lift; scaleY = lift }) }, label = { Text(a.label, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible, letterSpacing = 0.sp, fontSize = if (narrow) 10.5.sp else 12.sp) },
+                                colors = NavigationBarItemDefaults.colors(selectedIconColor = a.ink, indicatorColor = a.color.copy(alpha = 0.18f)))
                         }
                     }
                 }
@@ -123,6 +130,9 @@ private fun LifeRoot(vm: AppViewModel, nav: NavHostController, open: AppViewMode
                         page("life/person/{id}", LifeArea.JOURNAL) { e -> PersonScreen(vm, nav, e.arg("id")) }
                         page("life/item/{id}", LifeArea.JOURNAL) { e -> ItemScreen(vm, nav, e.arg("id")) }
                         page("life/photos?at={at}&q={q}", LifeArea.JOURNAL, text("at", "q")) { e -> PhotoViewer(vm, nav, e.arg("at"), e.arg("q")) }
+                        page("life/notes?tab={tab}&q={q}", LifeArea.NOTES, text("tab", "q")) { e -> NotesScreen(vm, nav, e.arg("tab"), e.arg("q")) }
+                        page("life/notebook/{id}", LifeArea.NOTES) { e -> NotebookScreen(vm, nav, e.arg("id")) }
+                        page("life/note/{id}?voice={voice}&book={book}&title={title}&text={text}", LifeArea.NOTES, text("voice", "book", "title", "text")) { e -> NoteScreen(vm, nav, e.arg("id"), e.arg("voice") == "1", e.arg("book"), e.arg("title"), e.arg("text")) }
                         page("life/money?tab={tab}&add={add}", LifeArea.MONEY, text("tab", "add")) { e -> MoneyScreen(vm, nav, e.arg("tab"), e.arg("add") == "1") }
                         page("life/habits?tab={tab}&add={add}", LifeArea.HABITS, text("tab", "add")) { e -> HabitsScreen(vm, nav, e.arg("tab"), e.arg("add") == "1") }
                         page("life/tracker/{id}", LifeArea.HABITS) { e -> TrackerScreen(vm, nav, e.arg("id")) }
@@ -130,7 +140,7 @@ private fun LifeRoot(vm: AppViewModel, nav: NavHostController, open: AppViewMode
                         page("life/calendar?tab={tab}&add={add}&item={item}", LifeArea.CALENDAR, text("tab", "add", "item")) { e -> LifeCalendarScreen(vm, nav, e.arg("tab"), e.arg("add"), e.arg("item")) }
                         page("life/vault?tab={tab}", LifeArea.VAULT, text("tab")) { e -> VaultScreen(vm, nav, e.arg("tab")) }
                         composable("life/report?day={day}&kind={kind}", listOf(navArgument("day") { defaultValue = "" }, navArgument("kind") { defaultValue = "DAY" })) { e -> ReportScreen(vm, nav, day(e.arg("day")), e.arg("kind")) }
-                        composable("life/ask?q={q}", text("q")) { e -> AskScreen(vm, nav, e.arg("q")) }
+                        composable("life/ask?q={q}&book={book}", text("q", "book")) { e -> AskScreen(vm, nav, e.arg("q"), e.arg("book")) }
                         composable("life/settings?area={area}", text("area")) { e -> LifeSettingsScreen(vm, nav, e.arg("area")) }
                     }
                     LaunchedEffect(open.nonce) {
@@ -138,10 +148,13 @@ private fun LifeRoot(vm: AppViewModel, nav: NavHostController, open: AppViewMode
                         done = open.nonce
                         // No address: just come back to where it was.
                         if (open.route.isBlank()) return@LaunchedEffect
-                        if (bar.any { it.route == open.route.substringBefore('?') }) nav.toArea(open.route) else if (!nav.openPage(open.route)) vm.toast(NO_PAGE)
+                        // A tap on a widget does not throw away what is half written: the form that is asked for is open already, or its page stays underneath.
+                        if (unfinished && (open.route == "life" || nav.shows(open.route))) return@LaunchedEffect
+                        if (bar.any { it.route == open.route.substringBefore('?') }) nav.toArea(open.route, unfinished) else if (!nav.openPage(open.route, unfinished)) vm.toast(NO_PAGE)
                     }
+                    LaunchedEffect(overlay) { snapshotFlow { overlay?.busy == true }.collect { form = it } }
                     // Not where writing or the hours of a day fill the page from edge to edge: it would sit on the words.
-                    if (route != null && listOf("life/ask", "life/calendar", "life/entry", "life/day", "life/photos").none { route.startsWith(it) }) AiButton(vm, Modifier.align(Alignment.CenterStart), edge = true)
+                    if (route != null && listOf("life/ask", "life/calendar", "life/entry", "life/day", "life/note/", "life/photos").none { route.startsWith(it) }) AiButton(vm, Modifier.align(Alignment.CenterStart), edge = true)
                 }
             }
         }
@@ -152,10 +165,10 @@ private fun androidx.navigation.NavBackStackEntry.arg(name: String): String = ar
 
 private fun day(s: String?): Long = s?.toLongOrNull() ?: LifeLogic.today()
 
-/** Opens one of the main areas: each keeps its own place, and Back from it goes to the Life home page. */
-internal fun NavHostController.toArea(route: String) {
+/** Opens one of the main areas: each keeps its own place, and Back from it goes to the Life home page, or with [keep] to the page in front now. */
+internal fun NavHostController.toArea(route: String, keep: Boolean = false) {
     if (route == "life") { popBackStack("life", inclusive = false); return }
     // A page asked for by name (a tab, an add form) must open on that page, not where the area was left.
     val exact = '?' in route
-    navigate(route) { popUpTo(graph.findStartDestination().id) { saveState = !exact }; launchSingleTop = !exact; restoreState = !exact }
+    navigate(route) { if (!exact || !keep) popUpTo(graph.findStartDestination().id) { saveState = !exact }; launchSingleTop = !exact; restoreState = !exact }
 }

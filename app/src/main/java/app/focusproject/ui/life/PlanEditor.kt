@@ -1,5 +1,7 @@
 package app.focusproject.ui.life
 
+import app.focusproject.life.LifeNotes
+import app.focusproject.life.LifeLinks
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import app.focusproject.ui.theme.marker
@@ -159,8 +161,14 @@ private fun EventPage(vm: AppViewModel, d: PlanDraft, shownDay: Long?, all: List
             if (d.place.isNotBlank()) IconButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(d.place))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { vm.toast("No map app here") } }) { Icon(Icons.Outlined.Map, "Show on the map") }
         }
         EditLine()
-        if (event) { EditRow(Icons.Outlined.Palette, "Colour") {}; Row(Modifier.padding(start = 60.dp, bottom = 10.dp)) { ColorPick(d.hue + 1) { if (it > 0) d.hue = it - 1 } }; EditLine() }
+        if (event) { EditRow(Icons.Outlined.Palette, "Colour") {}; Row(Modifier.padding(start = 52.dp, bottom = 10.dp)) { ColorPick(d.hue + 1) { if (it > 0) d.hue = it - 1 } }; EditLine() }
         Writing(d.body, { d.body = it }, "Notes. Type @ to link people, tasks, habits, projects", minLines = 4, icon = Icons.AutoMirrored.Outlined.Notes)
+        // What was kept about it: the notes of a meeting, the plan of a trip.
+        if (d.exists) { val kind = if (d.item.kind == LifeKind.EVENT) "event" else "todo"; val kept = remember(all, d.item.id) { LifeLinks.backlinks(all, kind, d.item.id).filter { it.kind == LifeKind.NOTE }.sortedByDescending { it.updatedAt } }
+            EditLine()
+            kept.take(3).forEachIndexed { i, n -> EditRow(if (i == 0) LifeArea.NOTES.icon else null, LifeNotes.name(n), value = whenShort(n.updatedAt), tint = LifeArea.NOTES.ink, onClick = { if (d.canSave) d.save(vm); onDone(); vm.openLife("life/note/${n.id}") }) }
+            EditRow(if (kept.isEmpty()) LifeArea.NOTES.icon else null, if (kept.isEmpty()) "Write a note about it" else "Another note", onClick = { if (d.canSave) d.save(vm); val name = LifeText.plain(d.name.ifBlank { d.item.title }); onDone(); vm.openLife(newNoteAt(title = name + (shownDay ?: d.day)?.takeIf { event }?.let { ", " + LifeLogic.dayLabel(it) }.orEmpty(), text = LifeText.linkTo(kind, d.item.id, name) + "\n\n")) })
+        }
         Spacer(Modifier.height(40.dp))
     }
     PlanPickers(vm, d, pick) { pick = "" }

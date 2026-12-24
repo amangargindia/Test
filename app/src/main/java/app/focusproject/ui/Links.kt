@@ -29,9 +29,9 @@ fun AppLinks(vm: AppViewModel, content: @Composable () -> Unit) {
 
 /**
  * How a text looks while it is being written: @names in colour, and a link as its name only, with the address behind it
- * hidden. The text itself is not changed.
+ * hidden. With [live] Markdown looks like what it will be. The text itself is not changed.
  */
-class WritingLook(private val people: List<LifeItem>, private val known: Color, private val unknown: Color, private val marks: List<IntRange> = emptyList(), private val mark: Color = Color.Unspecified) : VisualTransformation {
+class WritingLook(private val people: List<LifeItem>, private val known: Color, private val unknown: Color, private val marks: List<IntRange> = emptyList(), private val mark: Color = Color.Unspecified, private val live: Color? = null, private val quiet: Color = Color.Unspecified) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val links = if ("](focus:" in text.text) LifeText.link.findAll(text.text).toList() else emptyList()
         // Pieces of the text that stay, in order: what is between links, and the names of the links.
@@ -40,6 +40,8 @@ class WritingLook(private val people: List<LifeItem>, private val known: Color, 
         fun keep(a: Int, b: Int, rawEnd: Int = b, style: SpanStyle? = null) { pieces += Piece(a, b, n, rawEnd); out.append(text.subSequence(a, b)); style?.let { out.addStyle(it, n, n + b - a) }; n += b - a }
         links.forEach { m -> if (m.range.first > i) keep(i, m.range.first); keep(m.range.first + 1, m.range.first + 1 + m.groupValues[1].length, m.range.last + 1, SpanStyle(color = known, fontWeight = FontWeight.SemiBold, background = known.copy(alpha = 0.12f))); i = m.range.last + 1 }
         if (i < text.length || pieces.isEmpty()) keep(i, text.length)
+        // Headings, lists and bold words look like themselves while they are written; the signs stay, but step back.
+        live?.let { c -> LiveText.styles(out.toAnnotatedString().text, c, quiet).forEach { (s, a, b) -> out.addStyle(s, a, b) } }
         val total = n
         val map = if (links.isEmpty()) OffsetMapping.Identity else object : OffsetMapping {
             override fun originalToTransformed(offset: Int): Int { val p = pieces.lastOrNull { offset >= it.from } ?: return 0; return (p.at + (offset.coerceAtMost(p.to) - p.from)).coerceIn(0, total) }
@@ -53,7 +55,7 @@ class WritingLook(private val people: List<LifeItem>, private val known: Color, 
         marks.forEach { r -> if (r.last < text.length) { val a = map.originalToTransformed(r.first); val b = map.originalToTransformed(r.last + 1); if (b > a) out.addStyle(SpanStyle(background = mark), a, b) } }
         return TransformedText(out.toAnnotatedString(), map)
     }
-    override fun equals(other: Any?) = other is WritingLook && other.people === people && other.known == known && other.marks == marks
+    override fun equals(other: Any?) = other is WritingLook && other.people === people && other.known == known && other.marks == marks && other.live == live
     override fun hashCode() = people.size * 31 + marks.hashCode()
 }
 

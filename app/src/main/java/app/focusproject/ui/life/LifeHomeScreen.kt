@@ -73,7 +73,7 @@ import java.util.Locale
 
 /** The cards of the front page. Each can be left out in the settings of Life. */
 enum class HomeCard(val label: String, val icon: ImageVector, val area: LifeArea) {
-    TODAY("Today", Icons.Outlined.Today, LifeArea.JOURNAL), MONEY("Money", LifeArea.MONEY.icon, LifeArea.MONEY), HABITS("Habits", LifeArea.HABITS.icon, LifeArea.HABITS), COMING("Coming up", LifeArea.CALENDAR.icon, LifeArea.CALENDAR),
+    TODAY("Today", Icons.Outlined.Today, LifeArea.JOURNAL), MONEY("Money", LifeArea.MONEY.icon, LifeArea.MONEY), HABITS("Habits", LifeArea.HABITS.icon, LifeArea.HABITS), COMING("Coming up", LifeArea.CALENDAR.icon, LifeArea.CALENDAR), NOTES("Notes", LifeArea.NOTES.icon, LifeArea.NOTES),
     REVIEW("How yesterday went", Icons.Outlined.Assessment, LifeArea.HOME), QUOTE("A quote you kept", Icons.Outlined.FormatQuote, LifeArea.JOURNAL), PEOPLE("Get in touch", Icons.Outlined.People, LifeArea.JOURNAL), MEMORIES("On this day", Icons.Outlined.History, LifeArea.JOURNAL);
     companion object { fun hidden(text: String) = text.split(',').mapNotNull { n -> entries.firstOrNull { it.name == n } }.toSet() }
 }
@@ -99,6 +99,7 @@ fun LifeHomeScreen(vm: AppViewModel, nav: NavHostController) {
             card(HomeCard.MONEY) { MoneyHome(vm, nav, m) }
             card(HomeCard.HABITS) { HabitsCard(vm, nav, items, today) }
             card(HomeCard.COMING) { ComingUp(vm, nav, items, today) }
+            card(HomeCard.NOTES) { NotesCard(nav, items) }
             val review = items.filter { it.kind == LifeKind.REVIEW && it.tag == "DAY" && it.day != null && it.day!! in today - 2..today - 1 && it.title.isNotBlank() }.maxByOrNull { it.day!! }
             card(HomeCard.REVIEW, review != null) { review?.let { r -> LifeCard("How ${LifeLogic.dayWords(r.day)} went", icon = Icons.Outlined.Assessment, tint = LifeArea.HOME.color, onClick = { nav.navigate("life/report?day=${r.day}&kind=DAY") }) { Text(r.title, style = MaterialTheme.typography.bodyLarge) } } }
             val quotes = items.filter { it.kind == LifeKind.QUOTE && it.body.isNotBlank() }.let { q -> q.filter { it.flag }.ifEmpty { q } }
@@ -122,6 +123,15 @@ private fun Week(items: List<LifeItem>, off: Map<LocalDate, String>, today: Long
     }) { onDay(it.toEpochDay()) }
 }
 
+/** The notes that are pinned and the ones changed last, with a way to begin one. */
+@Composable
+private fun NotesCard(nav: NavHostController, items: List<LifeItem>) {
+    val all = remember(items) { items.filter { it.kind == LifeKind.NOTE }.sortedWith(compareByDescending<LifeItem> { it.flag }.thenByDescending { it.updatedAt }) }
+    LifeCard("Notes", icon = LifeArea.NOTES.icon, tint = LifeArea.NOTES.color, onClick = { nav.toArea("life/notes") }, action = { IconButton(onClick = { nav.newNote(voice = true) }) { Icon(Icons.Outlined.Mic, "Speak a note") }; IconButton(onClick = { nav.newNote() }) { Icon(Icons.Outlined.Edit, "Write a note") } }) {
+        if (all.isEmpty()) Text("Ideas, plans, lists: anything that is not about one day.", color = MaterialTheme.colorScheme.onSurfaceVariant) else NoteLines(all.take(3), items) { nav.navigate("life/note/${it.id}") }
+    }
+}
+
 /** Everything that is not a page of its own: report, export, the recycle bin and settings. */
 @Composable
 private fun LifeMenu(vm: AppViewModel, nav: NavHostController, items: List<LifeItem>, tx: List<MoneyTx>, onOff: () -> Unit) {
@@ -138,9 +148,9 @@ private fun LifeMenu(vm: AppViewModel, nav: NavHostController, items: List<LifeI
     }
 }
 
-private fun draftLook(d: LifeQuick.Draft): Pair<ImageVector, Color> = when (d.label) {
+internal fun draftLook(d: LifeQuick.Draft): Pair<ImageVector, Color> = when (d.label) {
     "Expense" -> Icons.Outlined.NorthEast to LifeArea.MONEY.color; "Income" -> Icons.Outlined.SouthWest to LifeArea.MONEY.color; "Event" -> Icons.Outlined.Event to LifeArea.CALENDAR.color; "Task" -> Icons.Outlined.TaskAlt to LifeArea.CALENDAR.color
-    "Tracker" -> Icons.Outlined.Insights to LifeArea.HABITS.color; "Quote" -> Icons.Outlined.FormatQuote to LifeArea.JOURNAL.color; "Person" -> Icons.Outlined.PersonAdd to LifeArea.JOURNAL.color; "List" -> Icons.Outlined.Checklist to LifeArea.JOURNAL.color; "Find" -> Icons.Outlined.BookmarkBorder to LifeArea.JOURNAL.color; else -> LifeArea.JOURNAL.icon to LifeArea.JOURNAL.color
+    "Tracker" -> Icons.Outlined.Insights to LifeArea.HABITS.color; "Quote" -> Icons.Outlined.FormatQuote to LifeArea.JOURNAL.color; "Note" -> LifeArea.NOTES.icon to LifeArea.NOTES.color; "Person" -> Icons.Outlined.PersonAdd to LifeArea.JOURNAL.color; "List" -> Icons.Outlined.Checklist to LifeArea.JOURNAL.color; "Find" -> Icons.Outlined.BookmarkBorder to LifeArea.JOURNAL.color; else -> LifeArea.JOURNAL.icon to LifeArea.JOURNAL.color
 }
 
 /**
@@ -150,16 +160,23 @@ private fun draftLook(d: LifeQuick.Draft): Pair<ImageVector, Color> = when (d.la
 @Composable
 private fun QuickAdd(vm: AppViewModel, items: List<LifeItem>, tx: List<MoneyTx>) {
     var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }; var read by remember { mutableStateOf<List<LifeQuick.Draft>?>(null) }; val job = rememberAiJob(vm); val people = remember(items) { LifePeople.people(items) }; val focus = LocalFocusManager.current
-    val lines = LifeQuick.lines(text.text); val own = remember(text.text, items, tx) { lines.map { LifeQuick.local(it, items, tx) } }; val smart = LifeAi(vm.app).ready
-    val shown = read ?: if (lines.isNotEmpty() && (own.all { it != null } || !smart)) own.zip(lines).map { (d, l) -> d ?: LifeQuick.Draft("Journal", l, journal = l) } else null
+    val smart = LifeAi(vm.app).ready
+    fun understood(t: String) = t to LifeQuick.lines(t).let { l -> l.map { LifeQuick.local(it, items, tx) }.zip(l) }
+    fun drafts(own: List<Pair<LifeQuick.Draft?, String>>) = if (own.isNotEmpty() && (own.all { it.first != null } || !smart)) own.map { (d, l) -> d ?: LifeQuick.Draft("Journal", l, journal = l) } else null
+    // Read away from the screen, so no letter waits for it. What is shown can be a letter behind; what is saved never is.
+    var own by remember { mutableStateOf(understood("")) }
+    LaunchedEffect(text.text, items, tx) { val t = text.text; own = withContext(Dispatchers.Default) { understood(t) } }
+    val shown = read ?: remember(own, smart) { drafts(own.second) }
     val left = remember(shown) { mutableStateListOf<Int>() }
     fun ask() = job.start { ai -> read = ai.quick(text.text, items, tx).ifEmpty { vm.toast("Nothing to save was found in that"); null } }
-    fun save() { val chosen = shown.orEmpty().filterIndexed { i, _ -> i !in left }; if (chosen.isEmpty()) return; text = TextFieldValue(); read = null; focus.clearFocus(); vm.run { saveDrafts(vm, chosen); vm.toast("Added: ${chosen.joinToString { it.label.lowercase() }}") } }
+    // Left first, emptied then: a field that is left hands back what it holds, and the line would be in the box again.
+    fun save(all: List<LifeQuick.Draft>) { val chosen = all.filterIndexed { i, _ -> i !in left }; if (chosen.isEmpty()) return; focus.clearFocus(); text = TextFieldValue(); read = null; vm.run { saveDrafts(vm, chosen); vm.toast("Added: ${chosen.joinToString { it.label.lowercase() }}") } }
+    fun send() { val now = read ?: if (own.first == text.text) shown else { left.clear(); drafts(understood(text.text).second) }; if (now == null) ask() else save(now) }
     Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) { Column(Modifier.animateContentSize()) {
         mentionOffer(text, people, items) { text = it }?.let { Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) { it() } }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Writing(text, { text = wholeLinks(text, it); read = null }, "300 on lunch, call @Asha at 5, slept 7 h", Modifier.weight(1f), look = WritingLook(people, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary))
-            if (job.busy) CircularProgressIndicator(Modifier.padding(14.dp).size(20.dp), strokeWidth = 2.dp) else if (text.text.isNotBlank()) FilledIconButton(onClick = { if (shown == null) ask() else save() }, Modifier.padding(end = 8.dp)) { Icon(if (shown == null) Icons.Outlined.AutoAwesome else Icons.AutoMirrored.Outlined.Send, if (shown == null) "Read it with AI" else "Add") }
+            if (job.busy) CircularProgressIndicator(Modifier.padding(14.dp).size(20.dp), strokeWidth = 2.dp) else if (text.text.isNotBlank()) FilledIconButton(onClick = { send() }, Modifier.padding(end = 8.dp)) { Icon(if (shown == null) Icons.Outlined.AutoAwesome else Icons.AutoMirrored.Outlined.Send, if (shown == null) "Read it with AI" else "Add") }
         }
         AnimatedVisibility(shown != null && text.text.isNotBlank()) { Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) { shown.orEmpty().forEachIndexed { i, d -> val on = i !in left; val (icon, tint) = draftLook(d)
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(enabled = shown.orEmpty().size > 1) { if (on) left += i else left -= i }.padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { AreaDot(icon, if (on) tint.readableOn(MaterialTheme.colorScheme.surface) else MaterialTheme.colorScheme.outline, 34)
@@ -168,16 +185,16 @@ private fun QuickAdd(vm: AppViewModel, items: List<LifeItem>, tx: List<MoneyTx>)
     } }
 }
 
-/** Saves checked drafts; trackers the AI named for the first time are made once. */
+/** Saves checked drafts; trackers and notebooks named for the first time are made once. */
 internal suspend fun saveDrafts(vm: AppViewModel, drafts: List<LifeQuick.Draft>) {
     val life = vm.app.life
     val made = HashMap<String, String>()
     drafts.forEach { d ->
-        d.newTracker?.let { t -> made.getOrPut(t.title.lowercase()) { life.put(t).id } }
+        d.made?.let { t -> made.getOrPut(t.kind + t.title.lowercase()) { life.put(t).id } }
         when {
             d.journal != null -> life.addToJournal(d.day, d.journal)
             d.tx != null -> life.putTx(d.tx)
-            d.item != null -> life.put(LifePlan.defaults(d.newTracker?.let { d.item.copy(ref = made[it.title.lowercase()]) } ?: d.item, vm.app.prefs.eventMinutes, vm.app.prefs.eventRemind))
+            d.item != null -> life.put(LifePlan.defaults(d.made?.let { d.item.copy(ref = made[it.kind + it.title.lowercase()]) } ?: d.item, vm.app.prefs.eventMinutes, vm.app.prefs.eventRemind))
         }
     }
 }

@@ -152,6 +152,13 @@ class Prefs(context: Context) {
     /** The mood row and the day's facts above the journal text. */
     var journalMood by Yes("journalMood", true)
     var journalFacts by Yes("journalFacts", true)
+    /** Notes: as cards or as a list, in which order, the order of the notebooks, where a new note goes (empty: in none, "LAST": the notebook used last), whether a tap opens it to read or to write, and whether dictation is kept as sound. */
+    var notesView by Str("notesView", "CARDS")
+    var notesSort by Str("notesSort", "CHANGED")
+    var notebookOrder by Str("notebookOrder", "USED")
+    var noteBook by Str("noteBook", "")
+    var noteOpens by Str("noteOpens", "READ")
+    var noteAudio by Yes("noteAudio", true)
     /** When event reminders were last looked at. */
     var planAlarmAt: Long
         get() = sp.getLong("planAlarmAt", 0L)

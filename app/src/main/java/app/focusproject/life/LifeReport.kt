@@ -375,6 +375,7 @@ private class ReportPage(
             if (read.isNotEmpty()) box("Books finished, ${read.size}", read.take(20).joinToString("", "<table class='list'>", "</table>") { "<tr><td>${esc(it.title)}${if (it.extra.isBlank()) "" else " <span class='mute small'>${esc(it.extra)}</span>"}</td><td class='n state'>${if (it.amount > 0) "${f(it.amount)} of 5" else ""}</td></tr>" })
             if (books.isNotEmpty()) box("Books added", points(books.take(12).map { it.title }))
             if (quotes.isNotEmpty()) box("Quotes", quotes.take(if (year) 8 else 6).joinToString("") { "<blockquote>${esc(it.body.take(400))}${if (it.title.isBlank()) "" else "<cite>${esc(it.title)}</cite>"}</blockquote>" } + more(quotes.size, if (year) 8 else 6), "long")
+            val pages = facts.flatMap { it.pages }.distinctBy { it.id }; if (pages.isNotEmpty()) box("Notes begun, ${pages.size}", points(pages.take(12).map { LifeNotes.name(it) }) + more(pages.size, 12))
             if (finds.isNotEmpty()) box("Saved, ${finds.size}", points(finds.take(12).map { it.title.ifBlank { it.url } }) + more(finds.size, 12))
         }
     }

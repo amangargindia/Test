@@ -1,5 +1,9 @@
 package app.focusproject.ui.life
 
+import androidx.compose.material.icons.outlined.Notes
+import androidx.compose.material.icons.outlined.NoteAdd
+import androidx.compose.material.icons.outlined.Book
+import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -149,6 +153,7 @@ val LocalCloseLife = staticCompositionLocalOf<() -> Unit> { {} }
 enum class LifeArea(val route: String, val label: String, val icon: ImageVector, val color: Color) {
     HOME("life", "Today", Icons.Outlined.WbSunny, Color(0xFFF4A100)),
     JOURNAL("life/journal", "Journal", Icons.Outlined.AutoStories, Color(0xFF7E57C2)),
+    NOTES("life/notes", "Notes", Icons.Outlined.StickyNote2, Color(0xFFC2185B)),
     MONEY("life/money", "Money", Icons.Outlined.AccountBalanceWallet, Color(0xFF0B8043)),
     HABITS("life/habits", "Habits", Icons.Outlined.LocalFireDepartment, Color(0xFFE8590C)),
     CALENDAR("life/calendar", "Calendar", Icons.Outlined.CalendarMonth, Color(0xFF1E88E5)),
@@ -158,6 +163,7 @@ enum class LifeArea(val route: String, val label: String, val icon: ImageVector,
 /** The picture of a kind of thing, and the part of Life it belongs to. */
 fun kindLook(kind: String): Pair<ImageVector, LifeArea> = when (kind) {
     LifeKind.JOURNAL -> LifeArea.JOURNAL.icon to LifeArea.JOURNAL; LifeKind.PERSON -> Icons.Outlined.Person to LifeArea.JOURNAL; LifeKind.PHOTO -> Icons.Outlined.Photo to LifeArea.JOURNAL
+    LifeKind.NOTE -> LifeArea.NOTES.icon to LifeArea.NOTES; LifeKind.NOTEBOOK -> Icons.Outlined.Book to LifeArea.NOTES
     LifeKind.BOOK -> Icons.Outlined.MenuBook to LifeArea.JOURNAL; LifeKind.QUOTE -> Icons.Outlined.FormatQuote to LifeArea.JOURNAL; LifeKind.LISTITEM, LifeKind.LISTNAME -> Icons.Outlined.Checklist to LifeArea.JOURNAL; LifeKind.FIND -> Icons.Outlined.Bookmark to LifeArea.JOURNAL
     LifeKind.TASK -> Icons.Outlined.TaskAlt to LifeArea.CALENDAR; LifeKind.EVENT -> Icons.Outlined.Event to LifeArea.CALENDAR
     LifeKind.TRACKER, LifeKind.TRACK -> Icons.Outlined.Insights to LifeArea.HABITS; LifeKind.BADHABIT, LifeKind.SLIP, LifeKind.WARLOG -> Icons.Outlined.Shield to LifeArea.HABITS; LifeKind.GOAL -> Icons.Outlined.Flag to LifeArea.HABITS
@@ -197,6 +203,7 @@ val LifeArea.minis: List<MiniPage> get() = when (this) {
     LifeArea.HOME -> listOf(MiniPage("Ask", "life/ask", Icons.Outlined.AutoAwesome), MiniPage("Report", "life/report", Icons.Outlined.Assessment), MiniPage("Settings", "life/settings", Icons.Outlined.Settings))
     LifeArea.JOURNAL -> listOf(MiniPage("Write", "life/entry/today", Icons.Outlined.Edit), MiniPage("Speak", "life/entry/today?voice=1", Icons.Outlined.Mic), MiniPage("My day", "life/day/today", Icons.Outlined.WbSunny), MiniPage("People", "life/journal?tab=People", Icons.Outlined.People), MiniPage("Lists", "life/journal?tab=Lists", Icons.Outlined.Checklist),
         MiniPage("Quotes", "life/journal?tab=Quotes", Icons.Outlined.FormatQuote), MiniPage("Photos", "life/journal?tab=Photos", Icons.Outlined.PhotoLibrary), MiniPage("Books", "life/journal?tab=Books", Icons.Outlined.MenuBook), MiniPage("Saved", "life/journal?tab=Collections", Icons.Outlined.Bookmark))
+    LifeArea.NOTES -> listOf(MiniPage("New", "life/note/new", Icons.Outlined.NoteAdd), MiniPage("Speak", "life/note/new?voice=1", Icons.Outlined.Mic), MiniPage("Notebooks", "life/notes?tab=Notebooks", Icons.Outlined.Book), MiniPage("All notes", "life/notes?tab=All", Icons.Outlined.Notes))
     LifeArea.MONEY -> listOf(MiniPage("Add", "life/money?add=1", Icons.Outlined.Add), MiniPage("Payments", "life/money?tab=Transactions", Icons.Outlined.ReceiptLong), MiniPage("Budgets", "life/money?tab=Budgets", Icons.Outlined.Savings), MiniPage("Renewals", "life/money?tab=Subscriptions", Icons.Outlined.Autorenew),
         MiniPage("Bills", "life/money?tab=Bills", Icons.Outlined.EventRepeat), MiniPage("Debts", "life/money?tab=Debts", Icons.Outlined.Handshake), MiniPage("Reports", "life/money?tab=Reports", Icons.Outlined.PieChart), MiniPage("Wallets", "life/money?tab=Wallets", Icons.Outlined.AccountBalanceWallet))
     LifeArea.HABITS -> listOf(MiniPage("Trackers", "life/habits?tab=Trackers", Icons.Outlined.Timer), MiniPage("War mode", "life/habits?tab=War%20mode", Icons.Outlined.Shield), MiniPage("Goals", "life/habits?tab=Goals", Icons.Outlined.Flag))
@@ -205,10 +212,10 @@ val LifeArea.minis: List<MiniPage> get() = when (this) {
 }
 
 
-/** Every Life page: a title bar with Back where there is somewhere to go back to, and a cross that closes Life. */
+/** Every Life page: a title bar with Back where there is somewhere to go back to, and a cross that closes Life. While things are being chosen on it, [onStop] ends that and stands in place of both. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LifeScaffold(title: String, nav: NavHostController, root: Boolean = false, settings: LifeArea? = null, onTitle: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}, fab: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
+fun LifeScaffold(title: String, nav: NavHostController, root: Boolean = false, settings: LifeArea? = null, onTitle: (() -> Unit)? = null, onStop: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}, fab: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
     val close = LocalCloseLife.current
     // A long date or name becomes a little smaller before it is cut off.
     val size = MaterialTheme.typography.titleLarge.fontSize.let { full -> remember(full) { TextAutoSize.StepBased(16.sp, full, 1.sp) } }
@@ -217,9 +224,10 @@ fun LifeScaffold(title: String, nav: NavHostController, root: Boolean = false, s
             if (onTitle == null) Text(title, autoSize = size, maxLines = 1, overflow = TextOverflow.Ellipsis)
             else Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onTitle).padding(end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) { Text(title, Modifier.weight(1f, fill = false), autoSize = size, maxLines = 1, overflow = TextOverflow.Ellipsis); Icon(Icons.Outlined.ArrowDropDown, null) }
         }, navigationIcon = {
-            if (root) IconButton(onClick = close) { Icon(Icons.Outlined.KeyboardArrowDown, "Close Life") }
+            if (onStop != null) IconButton(onClick = onStop) { Icon(Icons.Outlined.Close, "Stop choosing") }
+            else if (root) IconButton(onClick = close) { Icon(Icons.Outlined.KeyboardArrowDown, "Close Life") }
             else IconButton(onClick = { if (!nav.popBackStack()) close() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-        }, actions = { actions(); settings?.let { a -> IconButton(onClick = { nav.navigate("life/settings?area=${a.name}") }) { Icon(Icons.Outlined.Settings, "${a.label} settings") } }; if (!root) IconButton(onClick = close) { Icon(Icons.Outlined.Close, "Close Life") } })
+        }, actions = { actions(); if (onStop == null) settings?.let { a -> IconButton(onClick = { nav.navigate("life/settings?area=${a.name}") }) { Icon(Icons.Outlined.Settings, "${a.label} settings") } }; if (!root && onStop == null) IconButton(onClick = close) { Icon(Icons.Outlined.Close, "Close Life") } })
     }, floatingActionButton = fab, content = content)
 }
 

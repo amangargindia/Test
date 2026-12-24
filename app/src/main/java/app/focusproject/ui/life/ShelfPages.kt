@@ -1,5 +1,6 @@
 package app.focusproject.ui.life
 
+import app.focusproject.life.LifeNotes
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -92,6 +93,8 @@ fun ItemScreen(vm: AppViewModel, nav: NavHostController, id: String) {
     when (it?.kind) {
         LifeKind.BOOK -> BookScreen(vm, nav, it, items)
         LifeKind.QUOTE -> QuoteScreen(vm, nav, it, items)
+        LifeKind.NOTE -> NoteScreen(vm, nav, it.id)
+        LifeKind.NOTEBOOK -> NotebookScreen(vm, nav, it.id)
         LifeKind.FIND -> SavedScreen(vm, nav, it, items)
         LifeKind.LISTNAME -> ListPage(vm, nav, it.title, items)
         null -> LifeScaffold("Not here", nav) { p -> Box(Modifier.padding(p)) { Hint("This is not here any more. It may be in the recycle bin.") } }
@@ -105,8 +108,12 @@ private fun linkKind(k: String) = when (k) { LifeKind.BOOK -> "book"; LifeKind.F
 @Composable
 internal fun WrittenAbout(vm: AppViewModel, nav: NavHostController, items: List<LifeItem>, i: LifeItem) {
     val l = remember(items, i.id) { LifeLinks.backlinks(items, linkKind(i.kind), i.id) }; val people = remember(items) { LifePeople.people(items) }
-    if (l.isNotEmpty()) LifeCard("Linked from", icon = Icons.Outlined.Link, tint = LifeArea.JOURNAL.color) { l.take(12).forEachIndexed { n, x -> if (n > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        Column(Modifier.fillMaxWidth().clickable { if (x.kind == LifeKind.JOURNAL) nav.navigate("life/entry/${x.day}") else LifeLinks.route(linkKind(x.kind), x.id)?.let { nav.navigate(it) } }.padding(vertical = 8.dp)) { Text(if (x.kind == LifeKind.JOURNAL) LifeLogic.dayLabel(x.day) else LifeKind.label(x.kind), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); MentionText(LifeText.plain(x.title.ifBlank { x.body }).take(300), people, maxLines = 3) } } }
+    val name = remember(i.title, i.body) { LifeText.plain(i.title).ifBlank { LifeNotes.preview(i, 60) } }
+    LifeCard(if (l.isEmpty()) "Notes about it" else "Linked from", icon = if (l.isEmpty()) LifeArea.NOTES.icon else Icons.Outlined.Link, tint = if (l.isEmpty()) LifeArea.NOTES.color else LifeArea.JOURNAL.color, action = { if (LifeLinks.route(linkKind(i.kind), i.id) != null) TextButton(onClick = { nav.newNote(title = name, text = LifeText.linkTo(linkKind(i.kind), i.id, name) + "\n\n") }) { Text("New note") } }) {
+        if (l.isEmpty()) Text("What you write about it anywhere, with @, shows here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        l.take(12).forEachIndexed { n, x -> if (n > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Column(Modifier.fillMaxWidth().clickable { nav.navigate(LifeLinks.home(x)) }.padding(vertical = 8.dp)) { Text(if (x.kind == LifeKind.JOURNAL) LifeLogic.dayLabel(x.day) else LifeKind.label(x.kind), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); MentionText(LifeLinks.wordsAbout(x, setOf("${linkKind(i.kind)}/${i.id}")).take(300), people, maxLines = 3) } }
+    }
 }
 
 /** The menu of a page about one thing. */
@@ -219,12 +226,14 @@ internal fun BookEditor(vm: AppViewModel, b: LifeItem, items: List<LifeItem>, on
 
 private val grounds = listOf(0xFF4527A0 to 0xFF7E57C2, 0xFF00695C to 0xFF26A69A, 0xFF283593 to 0xFF5C6BC0, 0xFF6D4C41 to 0xFFA1887F, 0xFFAD1457 to 0xFFEC407A, 0xFF37474F to 0xFF78909C).map { Color(it.first) to Color(it.second) }
 private fun ground(q: LifeItem) = grounds[Math.floorMod(q.id.hashCode(), grounds.size)]
-private fun by(q: LifeItem, items: List<LifeItem>): String = listOfNotNull(q.title.takeIf { it.isNotBlank() }?.let { LifeText.plain(it).removePrefix("@") }, items.firstOrNull { it.id == q.ref }?.title?.takeIf { !it.equals(q.title, true) }).joinToString(", ")
+private fun by(q: LifeItem, items: List<LifeItem>): String = listOfNotNull(q.title.takeIf { it.isNotBlank() }?.let { LifeText.plain(it).removePrefix("@") }, q.ref?.let { r -> items.firstOrNull { it.id == r } }?.title?.takeIf { !it.equals(q.title, true) }).joinToString(", ")
 
 @Composable
 internal fun QuotesPage(vm: AppViewModel, nav: NavHostController, startAdd: Boolean) {
     val items by vm.app.life.items.collectAsState(); val all = remember(items) { items.filter { it.kind == LifeKind.QUOTE } }; var new by rememberSaveable { mutableStateOf(startAdd) }; var q by rememberSaveable { mutableStateOf("") }
-    val shown = remember(all, q) { all.filter { q.isBlank() || it.body.contains(q, true) || by(it, items).contains(q, true) }.sortedByDescending { it.flag } }
+    // Who said each one, worked out once and not again for every letter that is typed.
+    val who = remember(all) { val from = all.mapNotNullTo(HashSet()) { it.ref }; val books = items.filter { it.id in from }; all.associate { it.id to by(it, books) } }
+    val shown = remember(all, q) { all.filter { q.isBlank() || it.body.contains(q, true) || who[it.id].orEmpty().contains(q, true) }.sortedByDescending { it.flag } }
     LifeScaffold("Quotes", nav, fab = { AddFab(Shelf.QUOTES.tint, "Add a quote") { new = true } }) { pad ->
         LazyColumn(Modifier.padding(pad)) {
             if (all.isEmpty()) item { Hint("Lines worth keeping, from books and from people. One of them greets you on the Life home page each day.") }
@@ -233,7 +242,7 @@ internal fun QuotesPage(vm: AppViewModel, nav: NavHostController, startAdd: Bool
                 Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).appear(shown.indexOf(x)).clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(a, b))).clickable { nav.navigate("life/item/${x.id}") }) {
                     // Beside the words, never under them.
                     Icon(Icons.Outlined.FormatQuote, null, Modifier.padding(start = 14.dp, top = 14.dp).size(30.dp), tint = Color.White.copy(alpha = 0.55f))
-                    Column(Modifier.padding(start = 56.dp, end = 20.dp, top = 18.dp, bottom = 18.dp)) { Text(LifeText.plain(x.body), style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Normal, color = Color.White, maxLines = 8, overflow = TextOverflow.Ellipsis); by(x, items).takeIf { it.isNotBlank() }?.let { Text(it, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.88f)) } }
+                    Column(Modifier.padding(start = 56.dp, end = 20.dp, top = 18.dp, bottom = 18.dp)) { Text(LifeText.plain(x.body), style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Normal, color = Color.White, maxLines = 8, overflow = TextOverflow.Ellipsis); who[x.id]?.takeIf { it.isNotBlank() }?.let { Text(it, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.88f)) } }
                     if (x.flag) Icon(Icons.Outlined.Star, "Favourite", Modifier.align(Alignment.BottomEnd).padding(16.dp).size(20.dp), tint = Color(0xFFFFD54F))
                 } }
             item { Gap(90) }

@@ -29,7 +29,7 @@ object LifeWhen {
     private val NUM = "\\d+(?:\\.\\d+)?|" + numbers.keys.sortedByDescending { it.length }.joinToString("|")
     private const val CLOCK = "\\d{1,2}(?:[:.]\\d{2})?(?:\\s*(?:am|pm|a\\.m\\.|p\\.m\\.))?|noon|midnight"
     private const val HARD = "\\d{1,2}(?:[:.]\\d{2})?\\s*(?:am|pm|a\\.m\\.|p\\.m\\.)|\\d{1,2}:\\d{2}|noon|midnight"
-    private fun re(s: String) = Regex(s, RegexOption.IGNORE_CASE)
+    private fun re(s: String) = Patterns.anyCase(s)
 
     /** A number in a plan. More than a hundred years of days is a slip of the thumb. */
     private fun num(s: String): Double = s.trim().lowercase().let { numbers[it]?.toDouble() ?: it.toDoubleOrNull() ?: 1.0 }.coerceIn(0.0, 36_500.0)
@@ -56,7 +56,7 @@ object LifeWhen {
         val chars = text.toCharArray()
         fun blank(r: IntRange) { for (i in r) if (i in chars.indices) chars[i] = '\u0000' }
         LifeText.link.findAll(text).forEach { blank(it.range) }
-        Regex("[@#]\\p{L}[\\p{L}\\p{N}_'-]*").findAll(text).forEach { blank(it.range) }
+        Patterns.of("[@#]\\p{L}[\\p{L}\\p{N}_'-]*").findAll(text).forEach { blank(it.range) }
         fun find(r: Regex): MatchResult? = r.find(String(chars))
         fun use(m: MatchResult) { spans += m.range; blank(m.range) }
 
@@ -155,10 +155,10 @@ object LifeWhen {
 
         // ---- place ----
         var place = ""
-        Regex("$B(?i:at|in)\\s+((?:the\\s+)?\\p{Lu}[\\p{L}\\p{N}'&.-]*(?:\\s+(?:of|the|and|de|\\p{Lu}[\\p{L}\\p{N}'&.-]*|\\d+))*)(?=\\s*(?:\u0000|,|$)|\\s+(?:with|for)\\b)").findAll(String(chars)).lastOrNull()?.let { m -> if ('\u0000' !in m.groupValues[1]) { place = m.groupValues[1].trim(' ', ',', '.'); use(m) } }
+        Patterns.of("$B(?i:at|in)\\s+((?:the\\s+)?\\p{Lu}[\\p{L}\\p{N}'&.-]*(?:\\s+(?:of|the|and|de|\\p{Lu}[\\p{L}\\p{N}'&.-]*|\\d+))*)(?=\\s*(?:\u0000|,|$)|\\s+(?:with|for)\\b)").findAll(String(chars)).lastOrNull()?.let { m -> if ('\u0000' !in m.groupValues[1]) { place = m.groupValues[1].trim(' ', ',', '.'); use(m) } }
 
         val left = StringBuilder(); text.forEachIndexed { i, c -> if (spans.none { i in it }) left.append(c) else if (left.isNotEmpty() && left.last() != ' ') left.append(' ') }
-        val title = left.toString().replace(Regex("\\s+"), " ").replace(Regex("\\s+([,.])"), "$1").replace(Regex("[,;]\\s*(?=[,;])"), "").trim(' ', ',', ';', '-').replace(Regex("\\s+(?:on|at|from|by|in|due|for|,)$", RegexOption.IGNORE_CASE), "").trim(' ', ',', '.')
+        val title = left.toString().replace(Patterns.of("\\s+"), " ").replace(Patterns.of("\\s+([,.])"), "$1").replace(Patterns.of("[,;]\\s*(?=[,;])"), "").trim(' ', ',', ';', '-').replace(Patterns.anyCase("\\s+(?:on|at|from|by|in|due|for|,)$"), "").trim(' ', ',', '.')
         return Plan(title, day, time, minutes, rule, place, remind, endDay, until, spans.sortedBy { it.first }, said)
     }
 

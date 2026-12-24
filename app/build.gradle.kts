@@ -14,10 +14,8 @@ android {
         applicationId = "app.focusproject"
         minSdk = 26
         targetSdk = 36
-        // The same code as 1.31.0 on purpose, so either can be put over the other: they share a database. The other build called
-        // 1.31.0 (pull request #6) has a newer one, which this app cannot open; with an equal code that build can be put back.
-        versionCode = 39
-        versionName = "1.33.0"
+        versionCode = 40
+        versionName = "1.34.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // Phones (64-bit ARM) and the 64-bit emulator.

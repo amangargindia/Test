@@ -133,19 +133,21 @@ object LifeKind {
     const val BILL = "bill"              // title, amount, day = next due, tag = NONE|WEEKLY|MONTHLY|YEARLY, flag = income, ref = wallet, extra = category id, at = the day of the month it was first due when that is 29-31
     const val SUBSCRIPTION = "subscription" // title, amount, day = next charge, tag = WEEKLY|MONTHLY|QUARTERLY|YEARLY, flag = cancelled, ref = wallet, extra = category id, url = link, body = note, at = trial ends (a time), or the day of the month as for a bill (a number up to 31)
     const val DEBT = "debt"              // title = person, amount = total, tag = OWE|OWED, flag = closed, body = note
-    const val PHOTO = "photo"            // url = att: address, title = caption (with @people), day, ref = journal entry id (or none)
+    const val PHOTO = "photo"            // url = att: address, title = caption (with @people), day, ref = the note it is in (none: it is the day's)
     const val DOC = "doc"                // title, extra = stored file name, tag = mime, day = valid until, url = shelf, amount = size in bytes, body = its number and note, encrypted
     const val REVIEW = "review"          // a report's review: title = its headline, tag = DAY|WEEK|MONTH|YEAR, day = first day, body = JSON
+    const val NOTE = "lifenote"          // title, body, ref = notebook (none = loose), flag = pinned. A photo in it is a PHOTO row with ref = the note
+    const val NOTEBOOK = "notebook"      // title, body = what it is for, amount2 = colour (1 = the first of EVENT_COLORS), extra = name of its picture, url = a link to what it belongs to
     const val PASSWORD = "password"      // title, url, tag = LOGIN|CARD|WIFI|NOTE, flag = favourite, extra = encrypted {user, password, note}
 
-    val searchable = listOf(JOURNAL, PERSON, BOOK, QUOTE, FIND, LISTITEM, TASK, EVENT, TRACKER, BADHABIT, GOAL, DOC, PASSWORD, BILL, DEBT, SUBSCRIPTION, PHOTO, WARLOG, TRACK, SLIP)
+    val searchable = listOf(JOURNAL, PERSON, BOOK, QUOTE, FIND, LISTITEM, TASK, EVENT, TRACKER, BADHABIT, GOAL, DOC, PASSWORD, BILL, DEBT, SUBSCRIPTION, PHOTO, WARLOG, TRACK, SLIP, NOTE, NOTEBOOK)
 
     /** What a kind is called in the app. */
     fun label(kind: String): String = when (kind) {
         JOURNAL -> "Journal entry"; PERSON -> "Person"; BOOK -> "Book"; QUOTE -> "Quote"; FIND -> "Find"; LISTITEM -> "List item"; LISTNAME -> "List"
         TASK -> "Life task"; EVENT -> "Event"; TRACKER -> "Tracker"; TRACK -> "Tracker log"; BADHABIT -> "War mode"; SLIP -> "Slip"; WARLOG -> "War log"
         GOAL -> "Goal"; WALLET -> "Wallet"; CATEGORY -> "Category"; BUDGET -> "Budget"; BILL -> "Bill"; SUBSCRIPTION -> "Subscription"; DEBT -> "Debt"
-        PHOTO -> "Photo"; DOC -> "Document"; PASSWORD -> "Password"; REVIEW -> "Report review"; else -> kind.replaceFirstChar { it.uppercase() }
+        PHOTO -> "Photo"; DOC -> "Document"; PASSWORD -> "Password"; NOTE -> "Note"; NOTEBOOK -> "Notebook"; REVIEW -> "Report review"; else -> kind.replaceFirstChar { it.uppercase() }
     }
 }
 

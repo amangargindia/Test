@@ -35,8 +35,9 @@ object MoneyLook {
     fun chosen(extra: String): Look? = extra.takeIf { it.startsWith("look:") }?.split(':')?.let { p -> Look(p.getOrElse(1) { "other" }, p.getOrNull(2)?.toIntOrNull() ?: -1) }?.takeIf { it.icon in byName }
     fun write(l: Look) = "look:${l.icon}:${l.color}"
 
+    private val NOT_LETTERS = Regex("[^\\p{L}]+")
     fun guess(name: String): Look? {
-        val words = name.lowercase().split(Regex("[^\\p{L}]+")).filter { it.length > 1 }
+        val words = name.lowercase().split(NOT_LETTERS).filter { it.length > 1 }
         // A word early in the name says more about it than a later one: "Food and drink", "Gifts and donations".
         words.forEach { w -> icons.firstOrNull { w in it.third.split(' ') }?.let { return Look(it.first, it.second) } }
         return null

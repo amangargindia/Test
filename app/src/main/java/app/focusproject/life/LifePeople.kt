@@ -158,7 +158,7 @@ object LifePeople {
 
     data class Page(
         val entries: List<LifeItem>, val photos: List<LifeItem>, val plans: List<LifeItem>, val other: List<LifeItem>,
-        val debts: List<LifeItem>, val payments: List<MoneyTx>, val notes: List<Note>, val studyTasks: List<TaskItem>,
+        val debts: List<LifeItem>, val payments: List<MoneyTx>, val notes: List<Note>, val studyTasks: List<TaskItem>, val written: List<LifeItem> = emptyList(),
     ) {
         /** The latest day anything with them happened. */
         fun lastDay(today: Long = LifeLogic.today()): Long? =
@@ -178,6 +178,8 @@ object LifePeople {
             tx.filter { p.id in names.inPayment(it) }.sortedByDescending { it.day },
             notes.filter { it.deletedAt == null && p.id in names.inText(it.title, it.body) }.sortedByDescending { it.updatedAt },
             tasks.filter { it.deletedAt == null && p.id in names.inText(it.title, it.notes) }.sortedByDescending { it.updatedAt },
+            // Notes that name them, and every note of a notebook that is about them.
+            items.filter { it.kind == LifeKind.NOTEBOOK && "(focus:person/${p.id})" in it.url }.mapTo(HashSet()) { it.id }.let { theirs -> items.filter { it.kind == LifeKind.NOTE && (it.ref in theirs || about(it)) } }.sortedByDescending { it.updatedAt },
         )
     }
 

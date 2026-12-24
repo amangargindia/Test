@@ -1,5 +1,6 @@
 package app.focusproject.life
 
+import app.focusproject.data.newId
 import app.focusproject.FocusApp
 import app.focusproject.api.Actions
 import app.focusproject.api.Actions.Action
@@ -75,6 +76,7 @@ object LifeActions {
             if (wars.isNotEmpty()) appendLine("Habits being broken (days clean): " + wars.joinToString("; ") { "${it.title} ${LifeLogic.runDays(it)}" })
             val trackers = items.filter { it.kind == LifeKind.TRACKER }
             if (trackers.isNotEmpty()) appendLine("Trackers: " + trackers.joinToString("; ") { tr -> "${tr.title} (${tr.tag.lowercase()})" + if (items.any { it.kind == LifeKind.TRACK && it.ref == tr.id && it.day == today }) " logged today" else " not logged today" })
+            LifeNotes.books(items).takeIf { it.isNotEmpty() }?.let { l -> appendLine("Notebooks: " + l.take(20).joinToString("; ") { it.title }) }
             val j = items.firstOrNull { it.kind == LifeKind.JOURNAL && it.day == today }
             appendLine(if (j != null) "Journal: written today." else "Journal: nothing written today.")
         }.ifBlank { "Life is empty." }
@@ -86,6 +88,9 @@ object LifeActions {
         suspend fun all(kind: String): List<LifeItem> = app.db.life().ofKind(kind)
         suspend fun named(kind: String, name: String): LifeItem? =
             all(kind).let { l -> l.firstOrNull { LifeText.plain(it.title).equals(name.trim(), true) } ?: l.firstOrNull { LifeText.plain(it.title).contains(name.trim(), true) } }
+
+        suspend fun noteNamed(name: String): LifeItem { val n = name.trim(); val l = all(LifeKind.NOTE)
+            return l.firstOrNull { it.id == n } ?: l.firstOrNull { LifeNotes.name(it).equals(n, true) } ?: l.filter { n.length > 2 && LifeNotes.name(it).contains(n, true) }.maxByOrNull { it.updatedAt } ?: error("No note \"$n\"") }
 
         return listOf(
             Action("life_overview", "Start here for anything about the user's Life project (money, journal, birthdays, bills, trackers, habits to break). Life is separate from the study projects.", emptyList(), false) {
@@ -102,7 +107,7 @@ object LifeActions {
                     put("facts", LifeDay.line(sm))
                 }
             },
-            Action("life_search", "Search everything in Life (journal, people, quotes, finds, lists, tasks, bills, transactions). Passwords are never searched.", listOf(s("query", "Words to look for", true)), false) { a ->
+            Action("life_search", "Search everything in Life (journal, notes, people, quotes, finds, lists, tasks, bills, transactions). Passwords are never searched.", listOf(s("query", "Words to look for", true)), false) { a ->
                 val (items, tx) = life.search(a.str("query"))
                 buildJsonObject {
                     put("items", buildJsonArray { items.take(40).forEach { add(brief(it)) } })
@@ -187,6 +192,26 @@ object LifeActions {
                 val d = day(a); life.addToJournal(d, a.str("text"), mood = a.intOrNull("mood")?.coerceIn(1, 5))
                 a.strOrNull("title")?.let { t -> life.editEntry(d) { e -> if (e.title.isBlank()) e.copy(title = t.trim()) else e } }
                 ok("Journal updated")
+            },
+            Action("list_notebooks", "The user's notebooks in Life, with how many notes are in each, and the names of the notes in one. These are general notes (ideas, plans, how things work), apart from the journal and from study notes.", listOf(s("notebook", "Name of one notebook, to list its notes")), false) { a ->
+                val items = life.itemsNow(); val books = LifeNotes.books(items); val by = LifeNotes.byBook(items); val one = a.strOrNull("notebook")?.takeIf { it.isNotBlank() }?.let { LifeNotes.named(items, it) ?: error("No notebook \"$it\"") }
+                fun line(n: LifeItem) = buildJsonObject { put("id", n.id); put("title", LifeNotes.name(n)); put("changed", LifeLogic.date(LifeLogic.dayOf(n.updatedAt)).toString()); if (n.flag) put("pinned", true) }
+                buildJsonObject {
+                    if (one == null) put("notebooks", buildJsonArray { books.forEach { b -> add(buildJsonObject { put("name", b.title); put("notes", by[b.id].orEmpty().size); if (b.body.isNotBlank()) put("about", b.body.take(200)); LifeNotes.belongs(b)?.let { put("belongs_to", "${it.sub} ${it.name}") } }) } })
+                    put(if (one == null) "in_no_notebook" else "notes", buildJsonArray { LifeNotes.sort(by[one?.id].orEmpty(), "CHANGED").take(80).forEach { add(line(it)) } })
+                }
+            },
+            Action("read_life_note", "Read a note in Life in full, by its title or id. Find it with life_recall, life_search or list_notebooks first.", listOf(s("note", "Title or id", true)), false) { a ->
+                val n = noteNamed(a.str("note")); val items = life.itemsNow()
+                buildJsonObject { put("id", n.id); put("title", LifeNotes.name(n)); items.firstOrNull { it.id == n.ref }?.let { put("notebook", it.title) }; put("text", LifeText.plain(n.body).take(20_000)) }
+            },
+            Action("write_life_note", "Write a new note in Life, or add to one that is there (the text goes under what is in it; nothing is ever replaced). Markdown: # headings, - lists, - [ ] things to do, @Name for people. For what happened today use journal_entry.", listOf(s("text", "What to write", true), s("title", "Title of a new note"), s("add_to", "Title or id of the note to add to"), s("notebook", "Notebook; made if there is none with that name"), b("pinned", "Keep it at the top")), true) { a ->
+                val old = a.strOrNull("add_to")?.takeIf { it.isNotBlank() }?.let { noteNamed(it) }; val book = a.strOrNull("notebook")?.takeIf { it.isNotBlank() }?.let { life.notebookNamed(it) }
+                val n = life.editNote(old?.id ?: newId()) { it.copy(title = it.title.ifBlank { a.strOrNull("title")?.trim().orEmpty() }, body = (it.body.trimEnd() + "\n\n" + a.str("text").trim()).trim(), ref = book?.id ?: it.ref, flag = it.flag || a.boolOrNull("pinned") == true) }
+                ok((if (old == null) "Note \"${LifeNotes.name(n)}\" saved" else "Added to \"${LifeNotes.name(n)}\"") + (book?.let { " in ${it.title}" } ?: ""))
+            },
+            Action("move_life_note", "Put a note in another notebook (made if it is not there yet).", listOf(s("note", "Title or id", true), s("notebook", "Notebook name", true)), true) { a ->
+                val n = noteNamed(a.str("note")); val b = life.notebookNamed(a.str("notebook")); life.moveNotes(listOf(n.id), b.id); ok("\"${LifeNotes.name(n)}\" is in ${b.title}")
             },
             Action("add_person", "Add a person, or complete one who is there already: birthday (YYYY-MM-DD, or --MM-DD when the year is unknown) and notes.", listOf(s("name", "Name", true), s("birthday", "Birthday"), s("notes", "Notes, gift ideas")), true) { a ->
                 val born = a.strOrNull("birthday")?.trim().orEmpty(); require(born.isEmpty() || LifeLogic.birthday(LifeItem(kind = LifeKind.PERSON, extra = born)) != null) { "\"$born\" is not a birthday. Use YYYY-MM-DD or --MM-DD." }

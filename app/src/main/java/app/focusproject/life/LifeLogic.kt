@@ -166,11 +166,29 @@ object LifeLogic {
     /** The category used before for a note like this one: the same words first, then the most words in common. */
     fun guessCategory(note: String, kind: String, tx: List<MoneyTx>): String? {
         val words = wordsOf(note).ifEmpty { return null }
-        return tx.filter { it.kind == kind && it.categoryId != null && it.note.isNotBlank() }.map { it.categoryId!! to wordsOf(it.note) }
-            .filter { (_, w) -> w.any { it in words } }.groupBy({ it.first }, { (_, w) -> if (w == words) 3.0 else w.count { it in words }.toDouble() / maxOf(w.size, words.size) })
-            .maxByOrNull { it.value.sum() }?.key
+        return paidFor(tx).guess(words, kind)
     }
-    private fun wordsOf(s: String): Set<String> = s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 2 && it !in setOf("the", "and", "for", "with", "from") }.toSet()
+
+    // A list of transactions is replaced, never changed, so what was read from one holds for as long as it is the same list.
+    @Volatile private var paid: Pair<java.lang.ref.WeakReference<List<MoneyTx>>, PaidFor>? = null
+    private fun paidFor(tx: List<MoneyTx>): PaidFor = paid?.takeIf { it.first.get() === tx }?.second ?: PaidFor(tx).also { paid = java.lang.ref.WeakReference(tx) to it }
+
+    /** Which words were written under which category. A typed letter then looks up its own words instead of reading every note again. */
+    private class PaidFor(tx: List<MoneyTx>) {
+        private class Seen(val at: Int, val category: String, val words: Set<String>, val times: Int)
+        private val byWord = HashMap<String, ArrayList<Seen>>()
+        init {
+            var at = 0
+            tx.filter { it.categoryId != null && it.note.isNotBlank() }.groupingBy { Triple(it.kind, it.categoryId!!, it.note) }.eachCount().forEach { (k, times) ->
+                val seen = Seen(at++, k.second, wordsOf(k.third), times); seen.words.forEach { byWord.getOrPut(k.first + " " + it) { ArrayList(2) }.add(seen) }
+            }
+        }
+        fun guess(words: Set<String>, kind: String): String? = words.flatMap { byWord["$kind $it"].orEmpty() }.distinct().sortedBy { it.at }.groupingBy { it.category }
+            .fold(0.0) { sum, s -> sum + s.times * if (s.words == words) 3.0 else s.words.count { it in words }.toDouble() / maxOf(s.words.size, words.size) }.maxByOrNull { it.value }?.key
+    }
+    private val BETWEEN_WORDS = Regex("[^\\p{L}\\p{N}]+")
+    private val SMALL_WORDS = setOf("the", "and", "for", "with", "from")
+    private fun wordsOf(s: String): Set<String> = s.lowercase().split(BETWEEN_WORDS).filterTo(LinkedHashSet()) { it.length > 2 && it !in SMALL_WORDS }
 
     /** What is still open on a debt after its repayments. */
     fun debtOpen(d: LifeItem, tx: List<MoneyTx>): Double = d.amount - tx.filter { it.debtId == d.id }.sumOf { it.amount }

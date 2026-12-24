@@ -1,6 +1,6 @@
 # The Life project
 
-Built since 1.28 and reworked in 1.30 and 1.31. **What is built, and how, is at the end of this page** (the Status
+Built since 1.28, reworked in 1.30 and 1.31, with notes since 1.34. **What is built, and how, is at the end of this page** (the Status
 sections). Everything before that is the plan as it was discussed, kept because it says why things are as they are.
 
 ## The idea
@@ -283,12 +283,14 @@ See `docs/RELEASE_1_31.md`. Still not built: encryption of journal and money row
 | Movement | `glide()`, `appear()`, `FoldingRows`, `rememberTick`, `counted`; all follow `LocalMotion` | `ui/Motion.kt` |
 | Text with names and links | `MentionText`, `LifeText.plain` for previews | `ui/life/LifeKit.kt`, `life/` |
 | A text field | `app.focusproject.ui.OutlinedTextField` and `TextField`, not Material's: they have the microphone, offer names on @, and keep links whole | `ui/VoiceFields.kt` |
+| A page to write on, with photos, recordings, @ and AI | `rememberPaper`, `PaperBody`, `PaperTools`, `PaperOverlays`: the journal and notes both use them | `ui/life/Paper.kt` |
+| Notes inside another page's card | `NoteLines`; a new one: `nav.newNote(...)` | `ui/life/NotesKit.kt` |
 | "Where else is this?" | `InLife`, `NextPlan`, `LifeLinks.around` | `ui/life/InLife.kt`, `life/` |
 | A web page | `SteadyClient`, `webOr` | `ui/WebPages.kt` |
 
 ### Links between things
 Any text can hold `[name](focus:kind/id)`. Kinds: task, habit, project, note, event, todo, book, goal, tracker, find,
-list, person, day. Writing @ offers them. `LifeLinks.route` turns one into a page, and a thing's page lists every text
+list, person, day, lifenote, notebook. Writing @ offers them. `LifeLinks.route` turns one into a page, and a thing's page lists every text
 that links to it, so nothing about a link is stored twice.
 
 ### Plans
@@ -309,3 +311,16 @@ Passwords and vault documents never reach the index.
 ### Safe changes
 A change that first reads and then writes goes through `LifeStore`, inside a transaction or a lock (`setDone`,
 `payBill`, `skipDue`, `repay`), and looks at the row as it is stored now, not as the screen had it.
+
+## Status: notes added in 1.34.0
+
+See `docs/RELEASE_1_34.md`.
+
+- **Rows:** a note is a `LifeItem` of kind `lifenote` (title, body, `ref` = its notebook, `flag` = pinned), a notebook of
+  kind `notebook` (title, body = what it is for, `amount2` = colour, `extra` = cover, `url` = a link to what it belongs
+  to). No table was added, so search, links, backups and the recycle bin know them.
+- **A photo in a note** is a PHOTO row with `ref` = the note. Moving a journal day leaves it alone.
+- **What is worked out from a note's text** (name, preview, boxes, order, search) is in `life/LifeNotes.kt`, without Android, tested in `NotesTest`.
+- **Saving** goes through `LifeStore.editNote` and `saveNoteText`, one at a time: what the assistant or the quick box adds while a note is open stays.
+- **Not the same as study notes** (`notes` table, `ui/screens/NotesScreen.kt`): those belong to a project and go to the Kindle. "Copy to study notes" makes one from a Life note.
+- **Pages:** `NotesScreen.kt` (first page, notebooks), `NotePage.kt` (one note), `NotesHtml.kt` (the PDF). `NotesPagesTest` opens all of them in light, dark and on a small phone.

@@ -15,13 +15,18 @@ class LifeTalk(private val app: FocusApp) {
     val said = mutableStateListOf<Pair<String, LifeIndex.Answer?>>()
     val busy get() = said.lastOrNull()?.let { it.second == null } ?: false
 
-    fun ask(question: String, notes: Boolean) {
+    /** The notebook the talk is about, or none for all of Life. Another one begins a new talk. */
+    var book: String? = null; private set
+    fun about(id: String?) { if (id != book && !busy) { said.clear(); book = id } }
+
+    /** [within]: the notes to answer from, when the talk is about one notebook. */
+    fun ask(question: String, notes: Boolean, within: Set<String>? = null) {
         val q = question.trim(); if (busy || q.isEmpty()) return
         val earlier = said.mapNotNull { (a, b) -> b?.let { a to it.text } }
         said += q to null; val at = said.size - 1
         app.appScope.launch(Dispatchers.Main) {
             var why = "No answer came back"
-            val a = quietly("Ask") { try { app.lifeIndex.ask(q, earlier, notes) } catch (e: java.io.IOException) { why = e.message ?: why; null } } ?: LifeIndex.Answer(why, emptyList(), null)
+            val a = quietly("Ask") { try { app.lifeIndex.ask(q, earlier, notes, within) } catch (e: java.io.IOException) { why = e.message ?: why; null } } ?: LifeIndex.Answer(why, emptyList(), null)
             if (said.getOrNull(at)?.let { it.first == q && it.second == null } == true) said[at] = q to a
         }
     }

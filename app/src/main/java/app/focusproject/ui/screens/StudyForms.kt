@@ -613,7 +613,7 @@ private fun modeIcon(m: NoteAiMode) = when (m) { NoteAiMode.WRITE -> Icons.Outli
  * wanted are unticked, and the rest are saved under the note's task or habit with the note as source.
  */
 @Composable
-internal fun NoteCardsPage(vm: AppViewModel, title: String, text: String, fromSelection: Boolean, taskId: String?, habitId: String?, noteId: String, topic: String?, onSetup: () -> Unit, onDismiss: () -> Unit) {
+internal fun NoteCardsPage(vm: AppViewModel, title: String, text: String, fromSelection: Boolean, taskId: String?, habitId: String?, noteId: String?, topic: String?, onSetup: () -> Unit, onDismiss: () -> Unit) {
     val ai = remember { AiSettings(vm.app) }; val taskById by vm.taskById.collectAsStateWithLifecycle()
     var drafts by remember { mutableStateOf<List<app.focusproject.study.Draft>?>(null) }; var keep by remember { mutableStateOf(setOf<Int>()) }; var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }; var target by remember { mutableStateOf(taskId) }; var pick by remember { mutableStateOf(false) }; val cards = drafts

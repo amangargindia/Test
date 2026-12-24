@@ -195,6 +195,7 @@ fun AppRoot(activity: MainActivity) {
 
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
+    val overlay = remember { OverlayHost() }
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
     val running by vm.running.collectAsStateWithLifecycle()
@@ -205,6 +206,15 @@ fun AppRoot(activity: MainActivity) {
     var earned by remember { mutableStateOf<List<EarnedReward>>(emptyList()) }
     LaunchedEffect(Unit) { vm.repo.earnedRewards.collect { earned = earned + it } }
     earned.firstOrNull()?.let { e -> RewardEarnedDialog(vm, e) { earned = earned.drop(1) } }
+
+    // What a tap from outside asks for may lie right under Life already. Nothing moves there then, so Life makes room here.
+    LaunchedEffect(activity.routeRequest.value) { if (activity.routeRequest.value?.route?.startsWith("life") == false) vm.closeLife() }
+    LaunchedEffect(request) {
+        if (request == null) return@LaunchedEffect
+        if (route == Routes.TIMER) vm.closeLife()
+        // The session has ended since, and an old widget still showed it: the wish to end it must not wait for the next one.
+        if (vm.repo.dao.runningSession() == null) activity.timerRequest.value = null
+    }
 
     // Notification taps open the timer.
     LaunchedEffect(request) {
@@ -220,8 +230,8 @@ fun AppRoot(activity: MainActivity) {
         vm.addOnProject.owner(vm.activeProject.value?.id)?.let { a -> addOnPage(r.route)?.let { vm.closeLife(); AddOns.show(a, it); return@LaunchedEffect } }
         AddOns.hide(); vm.underAddOn = null
         if (r.route.startsWith("life")) vm.openLife(r.route)
-        else if (r.route.startsWith("start/") && vm.repo.dao.runningSession() != null) nav.navigate(Routes.TIMER)
-        else if (!nav.openPage(r.route)) vm.toast(NO_PAGE)
+        else if (r.route.startsWith("start/") && vm.repo.dao.runningSession() != null) nav.openPage(Routes.TIMER)
+        else if (!nav.openPage(r.route, overlay.busy)) vm.toast(NO_PAGE)
     }
     // Life lies on top of this screen; going anywhere else on the study side puts it away.
     val lifeOpen by vm.life.collectAsStateWithLifecycle()
@@ -231,7 +241,8 @@ fun AppRoot(activity: MainActivity) {
     var inLife by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (inLife && vm.life.value == null) vm.openLife() }
     LaunchedEffect(lifeOpen) { inLife = lifeOpen != null }
-    LaunchedEffect(Unit) { vm.appRoutes.collect { if (!nav.openPage(it)) vm.toast(NO_PAGE) } }
+    // Where nothing moved (that page was under Life already), Back from the next page must not lead to Life or an add-on.
+    LaunchedEffect(Unit) { vm.appRoutes.collect { if (!nav.openPage(it, overlay.busy)) vm.toast(NO_PAGE); vm.cameFromLife = false; vm.fromAddOn = null } }
     androidx.compose.runtime.DisposableEffect(nav) {
         var first = true
         val l = androidx.navigation.NavController.OnDestinationChangedListener { _, d, _ ->
@@ -276,7 +287,6 @@ fun AppRoot(activity: MainActivity) {
     // Statistics opened from an add-on lead back there, not to the tabs of Focus.
     val showBar = route in tabs.map { it.route } && !(route == Routes.STATS && vm.underAddOn != null)
 
-    val overlay = remember { OverlayHost() }
     val prefsTick by app.prefs.changes.collectAsStateWithLifecycle()
     val pace = remember(prefsTick) { app.prefs.animationScale }
     val noAmounts = remember(prefsTick) { app.prefs.moneyHidden }
@@ -487,12 +497,34 @@ internal const val NO_PAGE = "That page is not there any more"
  * in a note), so one that leads nowhere says so (false) instead of closing the app.
  *
  * Another note, day or task gets a page of its own, even when the same kind of page is on top already: reusing that one
- * ("single top") would keep what it remembers, and so still show the first note.
+ * ("single top") would keep what it remembers, and so still show the first note. And an address that asks for something to
+ * be done ([remade]) does it each time, also when its page is still open from the last time. With [keep], a form is open
+ * on the page in front, perhaps half written: that page stays underneath, whatever comes.
  */
-internal fun NavHostController.openPage(route: String): Boolean = try {
-    if (currentBackStackEntry?.let { e -> showsPage(e.destination.route, e.arguments, route) { e.destination.arguments[it]?.defaultValue?.toString() } } != true) navigate(route)
+internal fun NavHostController.openPage(route: String, keep: Boolean = false): Boolean = try {
+    val top = currentBackStackEntry; val old = remade(route)
+    val here = top != null && (shows(route) || old.orEmpty().any { top.destination.route?.startsWith(it) == true })
+    if (!here || keep && old != null) navigate(route) else if (old != null) navigate(route) { popUpTo(top!!.destination.id) { inclusive = true } }
     true
 } catch (e: IllegalArgumentException) { android.util.Log.w("Focus", "No page for this address", e); false }
+
+/** Whether the page in front is the one at this address. */
+internal fun NavHostController.shows(route: String) = currentBackStackEntry?.let { e -> showsPage(e.destination.route, e.arguments, route) { e.destination.arguments[it]?.defaultValue?.toString() } } == true
+
+/**
+ * For addresses that are more than a place to come back to: the beginnings of the pages that make room for them (these save by
+ * themselves). A page about a day may be showing another day by now: opened yesterday as "today", or moved there by hand, and what is
+ * written next would land under the wrong date. Cards that are due, a blank note and a recording ("=1") are begun each time.
+ * Not a new flashcard: that is saved by hand, so the one in front is still being written.
+ */
+private fun remade(route: String): List<String>? = when {
+    route.startsWith("life/entry/") || route.startsWith("life/day/") -> listOf("life/entry/", "life/day/")
+    route.startsWith("life/report") -> listOf("life/report")
+    route.startsWith("study/") -> listOf("study/")
+    route.startsWith("note/new") || route.startsWith("life/note/new") || ONCE.containsMatchIn(route) && !route.startsWith("card/") -> emptyList()
+    else -> null
+}
+private val ONCE = Regex("[?&]\\w+=1(&|$)")
 
 private val ARG = Regex("""\{(\w+)\}""")
 

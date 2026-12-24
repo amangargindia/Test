@@ -72,7 +72,7 @@ Other facts:
    m=re.search(r'tests=\"(\d+)\".*?failures=\"(\d+)\".*?errors=\"(\d+)\"',open(x).read());t+=int(m[1]);f+=int(m[2]);e+=int(m[3])
   print(t,f,e)"
   ```
-  At 1.31.0 the counts were 321 tests, 0 failures, 0 errors.
+  At 1.34.0 the counts were 349 tests, 0 failures, 0 errors.
 - **APK:** `app/build/outputs/apk/release/app-release.apk`. It is signed with the fixed key in `app/signing/`, so
   updates install over older versions.
 - **CI:** `.github/workflows/android.yml` runs the tests and the release build on every push.
@@ -91,6 +91,8 @@ Other facts:
   Adding `-PseedTo=/tmp/seed.db` only writes that database to a file, to load into an emulator.
   `--tests "app.focusproject.PageSpeedTest"` opens every page twice to warm up, and the third time prints what it cost
   the main thread and which functions took it (`-PspeedPages=life/journal,life/money` for a few pages only).
+  `--tests "app.focusproject.TypingSpeedTest"` types into every text field and prints what a letter cost the main thread
+  (`app/build/typing-pages.txt`, `typing-forms.txt`); 3 to 10 ms is usual, more means a letter looks through a whole list.
 
 ### On an emulator
 
@@ -162,7 +164,7 @@ it is a real Android 11. `tools/emulator.sh` downloads, starts and calms one. Th
 | Background work | `power/`: `Housekeeping.kt` (the one job; it steps aside while Focus is on the screen), `Changes.kt` (what changed since), `Awake.kt` (screen on or off, and `calm()`: the first page is drawn), `WorkLog.kt` (what the Battery page shows) |
 | Backups | `backup/BackupManager.kt`: `focus-<time>-<kind>.json.gz`, in the app and in the user's folder (before 1.31 plain `.json`; both are read). `backup/DriveSync.kt`: Google Drive |
 | A damaged database | `data/Damage.kt`: the file is kept in `files/damaged/`, Focus starts again with the recovery page. Never let Android delete it (its default) |
-| Opening a page | `NavHostController.openPage(address)` for anything that comes from outside; `vm.openLife(...)` for Life |
+| Opening a page | `NavHostController.openPage(address)` for anything that comes from outside; `vm.openLife(...)` for Life. An address that begins something, or a page about a day, belongs in `remade` (`AppRoot.kt`), or a tap finds the old page again; a page with an open form always stays underneath (`OutsideTest`) |
 | Timer | `timer/` and the floating bubble in `bubble/` |
 | Kindle sync | `cloud/` (`StackDoc.kt`, `CloudSync.kt`), rules in `docs/SYNC.md` |
 | Tests | `app/src/test/java/app/focusproject/`, Robolectric |
@@ -175,6 +177,9 @@ it is a real Android 11. `tools/emulator.sh` downloads, starts and calms one. Th
 - **Statistics:** pages ask `StatsPage` and `FocusFacts`, which add up in SQL or once per change, not per frame.
 - **Who is named where:** ask `LifePeople.names(people)` and go through the texts once (`seen`, `albums`, `inPayment`). Never
   build `LifePeople.page` for each person, and never look through a whole list inside a loop over another (`PeopleTest`).
+- What is worked out from typed text runs at every letter: away from the main thread when it reads a list (`QuickAdd`, `TxDialog`),
+  with patterns from `Patterns`, which builds each once. What is saved is read from the whole text again (`QuickBoxTest`).
+- To empty a field and leave it: `focus.clearFocus()` first. A field that is left hands back what it holds.
 - **Nothing ticks unseen:** clocks use `rememberNow`; services stop when the screen is off. Never listen to your own
   saved state and write into it from the same loop: that was the battery bug of 1.30 (`BatteryTest`).
 - **Cancelling is not failing:** use `quietly(...)` or `unlessCancelled()` where a coroutine catches everything.
@@ -231,12 +236,13 @@ it is a real Android 11. `tools/emulator.sh` downloads, starts and calms one. Th
 
 ## 7. Where things stand
 
-- **1.33.0, the Russian project:** Rus Reader in a module of its own, on branch `claude/vigilant-mendel-halswb`, built on
-  1.31.0 of `claude/busy-ride-gyfs9w`. Read `docs/RUSSIAN_PROJECT.md`, `docs/RELEASE_1_32.md` and `RELEASE_1_33.md`. Its versionCode is
-  still **39**, so 1.31.0 and 1.33.0 can be put over each other. Another build called 1.31.0 (pull request #6, from
+- **The Russian project (since 1.32, tabs of Focus since 1.33):** Rus Reader in a module of its own, on branch
+  `claude/vigilant-mendel-halswb` (#7), which has all of `claude/busy-ride-gyfs9w` up to 1.34.0 in it. Read
+  `docs/RUSSIAN_PROJECT.md`, `docs/RELEASE_1_32.md` and `RELEASE_1_33.md`. Another build called 1.31.0 (pull request #6, from
   `claude/inspiring-galileo-0iz6b1`) has database 18, which this line (17) cannot open: do not install over it.
-- **Latest release:** 1.31.0 (versionCode 39). See `docs/RELEASE_1_31.md` and the end of `docs/LIFE_PROJECT.md`.
-- **Branch:** the sessions that made 1.30 and 1.31 could push only to `claude/busy-ride-gyfs9w`. Its pull request (#5)
+- **Latest release:** 1.34.0 (versionCode 40), notes and notebooks in Life. See `docs/RELEASE_1_34.md` and the end of `docs/LIFE_PROJECT.md`.
+  The file given to the user is this branch joined with `claude/vigilant-mendel-halswb` (#7, Focus 1.33.0 with the Russian project).
+- **Branch:** the sessions that made 1.30, 1.31 and 1.34 could push only to `claude/busy-ride-gyfs9w`. Its pull request (#5)
   goes into `claude/vibrant-newton-eni1lp`. If it is not merged yet, start from `claude/busy-ride-gyfs9w`.
 - **Simulator limits:** at phone sizes Robolectric never settles on a Material dialog that holds a text field, even
   an empty one outside this app (the app's own pages and sheets are fine), nor on a bar that moves without end. While a test waits
